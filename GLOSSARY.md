@@ -56,6 +56,10 @@ _Avoid_: Target, pass mark, baseline
 Darrell's dated conclusion from a **Check-in** or packaging read, kept with the numbers it was based on.
 _Avoid_: Verdict (the review hub's word for approving production work), takeaway, decision
 
+**Readout**:
+A dated written conclusion from the numbers made before **Calls** existed. Kept as history and read by agents, never shown or counted as a Call.
+_Avoid_: Call, report, analysis
+
 **Content creation repo**:
 The repository where videos and posts are planned and produced, currently named `youtube-research`. It reads from this repo.
 _Avoid_: Content repo, research repo
