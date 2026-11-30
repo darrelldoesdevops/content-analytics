@@ -53,7 +53,7 @@ An outside reference value from a teacher's material (Maria Wendt, Lana Kearney)
 _Avoid_: Target, pass mark, baseline
 
 **Call**:
-Darrell's dated conclusion from a **Check-in** or packaging read, kept with the numbers it was based on.
+Darrell's dated conclusion from a **Check-in** or packaging read, kept with the numbers it was based on. Written as what worked, what didn't and what to repeat.
 _Avoid_: Verdict (the review hub's word for approving production work), takeaway, decision
 
 **Readout**:
