@@ -21,11 +21,11 @@ A set of **Pieces** planned together, published over a few days and judged toget
 _Avoid_: Round, drop, series
 
 **Check-in**:
-A scheduled reading point after a **Post** is published: 24 hours, 72 hours or 7 days.
+A point after a **Post** is published at which it is judged: 7 days, and 28 days once it has settled. Views alone are also judged at 24 hours.
 _Avoid_: Review, window, snapshot
 
 **Observation**:
-One **Post**'s numbers at one **Check-in**. A number not yet read is missing, never zero.
+One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point
 
 **Job**:
