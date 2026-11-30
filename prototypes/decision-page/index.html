@@ -3,37 +3,142 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PROTOTYPE · decision page</title>
-<!-- PROTOTYPE, throw away. Three competing layouts of the decision page against real numbers, switched by ?variant=A|B|C. Calls are not saved. -->
+<title>PROTOTYPE · decision page looks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#1b1d22;--mute:#5d6470;--faint:#9aa1ad;--line:#e3e6eb;--bg:#f7f8fa;--card:#fff;--blue:#1f5fbf;--amber:#8a5a00}
 *{box-sizing:border-box}
-body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
-h1,h2,h3{margin:0;font-weight:650}
-h1{font-size:22px}h2{font-size:17px}h3{font-size:14px}
-a{color:var(--blue);cursor:pointer;text-decoration:none}a:hover{text-decoration:underline}
-.mute{color:var(--mute)}.faint{color:var(--faint)}.small{font-size:12px}
-.num{font-variant-numeric:tabular-nums}
-.m{display:inline-block;min-width:44px;padding:1px 6px;border-radius:4px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
-.m.nr{background:none;color:var(--faint);font-weight:400;font-style:italic}
-table{border-collapse:collapse}
-td,th{padding:5px 8px;text-align:left;vertical-align:top}
-th{font-size:12px;color:var(--mute);font-weight:600}
-tr+tr td{border-top:1px solid var(--line)}
-textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;min-height:56px}
-button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid #c9ced6;background:#fff;cursor:pointer}
-button.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
-.pill{display:inline-block;padding:0 7px;border-radius:10px;background:#eceef2;color:var(--mute);font-size:12px}
-.legend{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--mute)}
-#switcher{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:999px;padding:6px 8px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.35);z-index:99;font-size:13px}
-#switcher button{background:#333;color:#fff;border:0;border-radius:999px;width:30px;height:30px;padding:0}
-#switcher span{min-width:210px;text-align:center}
-/* drawer for piece page */
-#drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,96vw);background:#fff;box-shadow:-8px 0 30px rgba(0,0,0,.15);overflow:auto;padding:20px 24px 80px;transform:translateX(105%);transition:transform .18s;z-index:50}
+body{margin:0}
+button{font:inherit;cursor:pointer}
+textarea{font:inherit}
+#switcher{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:999px;padding:6px 8px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.35);z-index:99;font:13px -apple-system,sans-serif}
+#switcher button{background:#333;color:#fff;border:0;border-radius:999px;width:30px;height:30px}
+#switcher span{min-width:220px;text-align:center}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,96vw);overflow:auto;padding:22px 26px 90px;transform:translateX(105%);transition:transform .2s;z-index:60;box-shadow:-10px 0 40px rgba(0,0,0,.18)}
 #drawer.open{transform:none}
-.pp-grid td{min-width:150px}
-.metric-row{display:flex;justify-content:space-between;gap:8px;padding:1px 0}
-.metric-row.lead{font-weight:600}
+
+/* ================= P · Postmortem ================= */
+.skin-P{--bg:#fbfbf8;--ink:#16181d;--mute:#5b616b;--faint:#a0a5ad;--rule:#dcdfe4;--blue:#1f5fbf;--amber:#b88a00;--card:#fff;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){.skin-P{--bg:#121417;--ink:#e9ebee;--mute:#9aa1ab;--faint:#5d636c;--rule:#2a2e34;--blue:#6ea4ff;--amber:#e3b52c;--card:#181b1f}}
+.skin-P #drawer{background:var(--card)}
+.P-wrap{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+.P-rail{border-right:1px solid var(--rule);padding:28px 18px;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;color:var(--mute)}
+.P-rail h4{font:600 11px/1 -apple-system,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:0 0 12px}
+.P-ev{position:relative;padding:0 0 14px 16px;border-left:1px solid var(--rule);cursor:pointer}
+.P-ev:before{content:"";position:absolute;left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:1.5px solid var(--faint)}
+.P-ev.done:before{background:var(--mute);border-color:var(--mute)}
+.P-ev.now{color:var(--ink)}.P-ev.now:before{background:var(--blue);border-color:var(--blue)}
+.P-ev b{display:block;font:600 13px/1.35 -apple-system,sans-serif;color:inherit}
+.P-main{max-width:980px;padding:30px 48px 120px}
+.P-status{display:flex;gap:0;border:1px solid var(--rule);border-radius:6px;overflow:hidden;font:12px "JetBrains Mono",monospace;margin-bottom:26px;background:var(--card)}
+.P-status div{padding:8px 14px;border-right:1px solid var(--rule)}.P-status div:last-child{border:0}
+.P-status span{display:block;font:600 10px -apple-system,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.P-main h1{font-size:30px;line-height:1.2;letter-spacing:-.01em;margin:0 0 6px;font-weight:700}
+.P-h2{font:600 11px/1 -apple-system,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin:34px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--rule)}
+.P-chips button{background:none;border:1px solid var(--rule);color:var(--mute);border-radius:4px;padding:4px 10px;margin:0 6px 6px 0;font-size:13px}
+.P-chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.P-plot text{fill:var(--mute);font:11px "JetBrains Mono",monospace}
+.P-tbl{width:100%;border-collapse:collapse;font-size:13px}
+.P-tbl td,.P-tbl th{padding:7px 10px;border:1px solid var(--rule);text-align:left}
+.P-tbl th{font:600 10px -apple-system,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);background:var(--card)}
+.P-tbl td.n{font-family:"JetBrains Mono",monospace;text-align:right}
+.P-x{font:600 13px "JetBrains Mono",monospace}
+.P-nr{color:var(--faint);font-style:italic}
+.P-call{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.P-call label{font:600 11px -apple-system,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.P-call textarea{width:100%;min-height:90px;margin-top:6px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:4px;padding:10px}
+.P-btn{background:var(--ink);color:var(--bg);border:0;border-radius:4px;padding:9px 16px;font-weight:600}
+.P-btn.ghost{background:none;color:var(--ink);border:1px solid var(--rule)}
+.P-nav{display:flex;justify-content:space-between;align-items:center;margin-top:30px}
+.skin-P a{color:var(--blue);cursor:pointer}
+
+/* ================= R · Pull request review ================= */
+.skin-R{--bg:#fff;--ink:#1f2328;--mute:#59636e;--rule:#d1d9e0;--soft:#f6f8fa;--blue:#0969da;--amber:#bf8700;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+.skin-R #drawer{background:#fff}
+.R-top{border-bottom:1px solid var(--rule);padding:16px 32px 0;background:var(--bg)}
+.R-crumb{color:var(--mute);font-size:14px;margin-bottom:8px}.R-crumb b{color:var(--blue);font-weight:600}
+.R-title{font-size:26px;font-weight:400;margin:0 0 8px}.R-title span{color:var(--mute);font-weight:300}
+.R-state{display:inline-flex;gap:6px;align-items:center;background:var(--blue);color:#fff;border-radius:2em;padding:4px 12px;font-weight:500;font-size:14px;margin-right:8px}
+.R-tabs{display:flex;gap:4px;margin-top:16px}
+.R-tabs div{padding:8px 14px;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;color:var(--mute);cursor:pointer;margin-bottom:-1px}
+.R-tabs div.on{border-color:var(--rule);background:var(--bg);color:var(--ink);font-weight:600}
+.R-tabs .ct{background:#818b981f;border-radius:2em;padding:0 7px;font-size:12px;margin-left:4px}
+.R-body{max-width:1180px;margin:0 auto;padding:20px 32px 120px}
+.R-bar{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:5;border-bottom:1px solid var(--rule);margin-bottom:16px}
+.R-sel{display:flex;gap:0}.R-sel button{border:1px solid var(--rule);background:var(--soft);padding:4px 10px;font-size:12px;margin-left:-1px}.R-sel button:first-child{border-radius:6px 0 0 6px}.R-sel button:last-child{border-radius:0 6px 6px 0}.R-sel button.on{background:#fff;font-weight:600}
+.R-green{background:#1f883d;color:#fff;border:1px solid #1a7f37;border-radius:6px;padding:5px 16px;font-weight:600}
+.R-file{border:1px solid var(--rule);border-radius:6px;margin-bottom:10px;overflow:hidden}
+.R-fh{display:flex;align-items:center;gap:10px;background:var(--soft);padding:8px 12px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.R-fh .x{font-weight:700;min-width:54px;text-align:right}
+.R-fh .name{flex:1;cursor:pointer}.R-fh .name:hover{color:var(--blue);text-decoration:underline}
+.R-sq{display:inline-flex;gap:1px}.R-sq i{width:8px;height:8px;display:block;border-radius:1px;background:#d1d9e0}
+.R-diff{font:12px/20px ui-monospace,Menlo,monospace}
+.R-diff div{display:grid;grid-template-columns:44px 1fr auto;padding:0 12px}
+.R-diff .add{background:#ddf4ff}.R-diff .del{background:#fff8c5}.R-diff .ctx{color:var(--mute)}
+.R-review{border:1px solid var(--rule);border-radius:6px;padding:14px;background:#fff;margin-top:20px}
+.R-review textarea{width:100%;min-height:110px;border:1px solid var(--rule);border-radius:6px;padding:8px;background:var(--soft)}
+.R-nr{color:var(--mute);font-style:italic}
+.skin-R a{color:var(--blue);cursor:pointer}
+
+/* ================= E · Exposure record ================= */
+.skin-E{--paper:#ecebe4;--ink:#0d0d0d;--mute:#55544f;--rule:#0d0d0d;--blue:#1f5fbf;background:var(--paper);color:var(--ink);font:15px/1.45 "Barlow Condensed",sans-serif;letter-spacing:.01em}
+.skin-E #drawer{background:var(--paper);font-family:"JetBrains Mono",monospace;font-size:13px}
+.E-head{display:grid;grid-template-columns:1fr 300px;border-bottom:2px solid var(--ink)}
+.E-head h1{font:600 46px/1 "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.02em;margin:0;padding:26px 32px}
+.E-meta{border-left:2px solid var(--ink);font:12px "JetBrains Mono",monospace;display:grid;grid-template-columns:auto 1fr}
+.E-meta div{padding:7px 12px;border-bottom:1px solid var(--ink)}.E-meta div:nth-child(odd){border-right:1px solid var(--ink);letter-spacing:.14em;text-transform:uppercase;font-size:10px;align-self:stretch;display:flex;align-items:center}
+.E-body{padding:24px 32px 130px;max-width:1240px}
+.E-lbl{font:500 12px "Barlow Condensed";letter-spacing:.24em;text-transform:uppercase;margin:0 0 10px}
+.E-ramp{display:grid;grid-template-columns:repeat(11,1fr);border:2px solid var(--ink)}
+.E-ramp div{height:54px;position:relative;font:11px "JetBrains Mono";display:flex;align-items:flex-end;padding:4px 6px}
+.E-tabs{display:flex;border:2px solid var(--ink);width:max-content;margin:0 0 18px}
+.E-tabs button{border:0;border-right:1px solid var(--ink);background:none;padding:8px 16px;font:600 13px "Barlow Condensed";letter-spacing:.16em;text-transform:uppercase}
+.E-tabs button:last-child{border:0}.E-tabs button.on{background:var(--ink);color:var(--paper)}
+.E-rec{width:100%;border-collapse:collapse;border:2px solid var(--ink);margin-top:20px;background:#f4f3ee}
+.E-rec td,.E-rec th{border-bottom:1px solid var(--ink);padding:8px 12px;text-align:left}
+.E-rec th{font:500 11px "Barlow Condensed";letter-spacing:.2em;text-transform:uppercase;border-bottom:2px solid var(--ink)}
+.E-rec td.m{font:13px "JetBrains Mono";text-align:right;white-space:nowrap}
+.E-sw{width:46px;height:26px;border:1px solid var(--ink)}
+.E-hatch{background:repeating-linear-gradient(45deg,transparent 0 5px,var(--ink) 5px 6px)}
+.E-call{display:grid;grid-template-columns:1fr 220px;border:2px solid var(--ink);margin-top:26px}
+.E-call textarea{border:0;background:#f4f3ee;padding:14px;min-height:110px;font:14px "JetBrains Mono";resize:vertical}
+.E-apply{border:0;border-left:2px solid var(--ink);background:var(--ink);color:var(--paper);font:600 18px "Barlow Condensed";letter-spacing:.18em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center;padding:0 18px}
+.E-apply span{background:var(--blue);padding:4px 8px;font:13px "JetBrains Mono";letter-spacing:0}
+.E-nav{display:flex;border:2px solid var(--ink);margin-top:18px;width:max-content}
+.E-nav button{border:0;border-right:1px solid var(--ink);background:none;padding:10px 22px;font:600 14px "Barlow Condensed";letter-spacing:.2em;text-transform:uppercase}
+.E-nav button:last-child{border:0;background:var(--ink);color:var(--paper)}
+.skin-E a{color:var(--ink);text-decoration:underline;cursor:pointer}
+
+/* ================= W · Ticket wallet ================= */
+.skin-W{--stock:#f7f5ef;--navy:#0d1b3d;--carbon:#4b2e83;--amber:#c99700;--rule:#0d1b3d;background:#e7e3d9;color:var(--navy);font:15px/1.45 "Archivo",sans-serif}
+.skin-W #drawer{background:var(--stock)}
+.W-band{background:var(--navy);color:var(--stock);padding:18px 40px;display:flex;align-items:center;gap:18px}
+.W-band h1{font:800 28px/1 "Archivo";font-stretch:115%;letter-spacing:.02em;text-transform:uppercase;margin:0;font-style:italic}
+.W-band .stripe{flex:1;height:14px;background:repeating-linear-gradient(-60deg,var(--stock) 0 10px,transparent 10px 18px);opacity:.9}
+.W-stage{max-width:1120px;margin:0 auto;padding:26px 30px 130px}
+.W-tabs{display:flex;gap:8px;margin-bottom:-2px;padding-left:24px}
+.W-tabs div{border:2px solid var(--navy);border-bottom:0;border-radius:10px 10px 0 0;padding:6px 16px;font:700 12px "Archivo";font-stretch:110%;letter-spacing:.12em;text-transform:uppercase;background:#dcd7ca;cursor:pointer}
+.W-tabs div.on{background:var(--stock)}
+.W-coupon{background:var(--stock);border:2px solid var(--navy);border-radius:14px;display:grid;grid-template-columns:1fr 180px;position:relative;box-shadow:6px 8px 0 #0d1b3d22}
+.W-main{padding:22px 28px}
+.W-stub{border-left:2px dashed var(--navy);padding:22px 18px;display:flex;flex-direction:column;gap:12px;background:repeating-linear-gradient(0deg,transparent 0 3px,#0d1b3d08 3px 4px)}
+.W-field{border:1.5px solid var(--navy);border-radius:4px;padding:4px 8px}
+.W-field span{display:block;font:700 10px "Archivo";letter-spacing:.14em;text-transform:uppercase;opacity:.7}
+.W-field b{font:600 22px "JetBrains Mono";color:var(--carbon)}
+.W-q{font:800 30px/1.1 "Archivo";font-stretch:100%;margin:4px 0 14px}
+.W-kick{font:700 12px "Archivo";letter-spacing:.16em;text-transform:uppercase;color:var(--carbon)}
+.W-chips button{border:1.5px solid var(--navy);background:none;border-radius:999px;padding:3px 12px;margin:0 6px 6px 0;font:600 12px "Archivo";letter-spacing:.06em;text-transform:uppercase;color:var(--navy)}
+.W-chips button.on{background:var(--navy);color:var(--stock)}
+.W-plot text{fill:var(--navy);font:600 11px "JetBrains Mono"}
+.W-rows{display:grid;grid-template-columns:1fr auto auto;gap:0;border-top:1.5px solid var(--navy);margin-top:12px}
+.W-rows div{padding:7px 6px;border-bottom:1px solid #0d1b3d33}
+.W-rows .n{font:600 14px "JetBrains Mono";color:var(--carbon);text-align:right}
+.W-remarks{border:1.5px solid var(--navy);border-radius:6px;margin-top:18px;padding:8px 10px;background:#fff}
+.W-remarks textarea{width:100%;border:0;min-height:80px;background:transparent;resize:vertical;color:var(--carbon);font:15px "JetBrains Mono"}
+.W-btn{background:var(--navy);color:var(--stock);border:0;border-radius:6px;padding:10px 18px;font:700 13px "Archivo";letter-spacing:.14em;text-transform:uppercase}
+.W-stamp{position:absolute;right:210px;top:30px;transform:rotate(-12deg);border:4px solid var(--amber);color:var(--amber);font:900 34px "Archivo";font-stretch:120%;letter-spacing:.1em;padding:2px 14px;border-radius:6px;opacity:.9;display:none}
+.W-stamp.show{display:block}
+.skin-W a{color:var(--navy);text-decoration:underline;cursor:pointer}
 </style>
 </head>
 <body>
@@ -41,275 +146,166 @@ button.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
 <div id="drawer"></div>
 <div id="switcher"><button id="prev" title="previous (←)">←</button><span id="vlabel"></span><button id="next" title="next (→)">→</button></div>
 <script src="data.js"></script>
+<script src="core.js"></script>
 <script>
-const D = window.DATA;
-const NOW = new Date(D.asOf + 'T20:00:00');
-const CK = {'24h':24,'7d':168,'28d':672};
-const CKS = ['24h','7d','28d'];
-const PLAT = {youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram'};
-const posts = [];
-D.pieces.forEach(pc => (pc.posts||[]).forEach(p => { p.piece = pc; p.t = new Date(p.published); posts.push(p); }));
-const pieceById = Object.fromEntries(D.pieces.map(p => [p.id, p]));
-const ageH = p => (NOW - p.t) / 36e5;
+// PROTOTYPE, throw away. Layout C (one question at a time) in four looks, switched by ?look=P|R|E|W. Real numbers; Calls are not kept.
+let step = 0, metric = 'views';
+const ST = () => steps();
+const go2 = i => { step = i; metric = 'views'; render(); window.scrollTo(0,0); };
+function drawerHTML(pc){ return piecePage(pc).replace('<button onclick="closeDrawer()">Close</button>','<button onclick="closeDrawer()" style="padding:6px 12px">Close</button>'); }
+function openPiece(id){ const d=document.getElementById('drawer'); d.innerHTML=`<style>#drawer .m{display:inline-block;min-width:44px;padding:1px 6px;border-radius:4px;text-align:right;font-weight:600}#drawer .m.nr{color:#999;font-style:italic;font-weight:400}#drawer table{border-collapse:collapse}#drawer td,#drawer th{padding:5px 8px;vertical-align:top;text-align:left}#drawer tr+tr td{border-top:1px solid #0002}.metric-row{display:flex;justify-content:space-between;gap:8px}.metric-row.lead{font-weight:600}.pill{display:inline-block;padding:0 7px;border-radius:10px;background:#0001;font-size:12px}.small{font-size:12px}.mute{opacity:.7}.faint{opacity:.5}.legend{display:flex;gap:4px;align-items:center;font-size:12px}</style>`+drawerHTML(pieceById[id]); d.classList.add('open'); }
+const pl = o => { const p = o.piece ? o : o.p; return p.piece.title || p.piece.id; };
+const xcol = (x, skin) => { if (x==null) return null; const t=Math.max(-1,Math.min(1,Math.log2(x)/2)); if(Math.abs(t)<.08) return skin==='dark'?'#888':'#9aa1ad'; return t>0?`hsl(215,75%,${62-t*30}%)`:`hsl(45,95%,${58+t*18}%)`; };
 
-const PER = {followsPerView:'follows',commentsPerView:'comments',savesPerView:'saves',sharesPerView:'shares',likesPerView:'likes',profileVisitsPerView:'profileVisits'};
-const MLABEL = {views:'views',followsPerView:'follows / view',commentsPerView:'comments / view',savesPerView:'saves / view',sharesPerView:'shares / view',likesPerView:'likes / view',profileVisitsPerView:'profile visits / view',hold3s:'3-second hold',fyShare:'For You share',searchShare:'search share',completion:'completion',avgWatchS:'avg watch s'};
-const LEAD = {growth:['views','followsPerView','hold3s','fyShare'],trust:['savesPerView','sharesPerView','commentsPerView','completion'],sales:['profileVisitsPerView','commentsPerView']};
-const ALL = ['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView','profileVisitsPerView','hold3s','fyShare','searchShare','completion','avgWatchS'];
-const BENCH = {commentsPerView:{v:.01,who:'Maria ~1%'},followsPerView:{v:.02,who:'Lana ~2%'},hold3s:{v:.5,who:'Lana ≥50%'},fyShare:{v:.7,who:'Lana >70%'},searchShare:{v:.05,who:'Lana ≥5%'},completion:{v:.4,who:'Lana 40–50% (≤30s)'}};
-const leadOf = pc => LEAD[pc.labels && pc.labels.job] || ['views','followsPerView','commentsPerView'];
-
-function val(o, m){
-  if (!o) return null;
-  if (o[m] != null) return o[m];
-  if (PER[m] && o[PER[m]] != null && o.views) return o[PER[m]] / o.views;
-  return null;
-}
-// Observation at a check-in. Falls back to a later "latest" read (marked approx) only for history.
-function obsAt(p, ck, allowApprox){
-  if (p.obs && p.obs[ck]) return {o:p.obs[ck], approx:false};
-  if (allowApprox && p.latest && (p.latest.readAgeH ?? ageH(p)) >= CK[ck]) return {o:p.latest, approx:true};
-  return null;
-}
-const med = a => { const s=[...a].sort((x,y)=>x-y), n=s.length; return n ? (n%2 ? s[(n-1)/2] : (s[n/2-1]+s[n/2])/2) : null; };
-const bcache = {};
-function baseline(platform, ck, m, excludeBatch){
-  const key = [platform,ck,m,excludeBatch].join('|');
-  if (bcache[key]) return bcache[key];
-  const cands = posts.filter(p => p.platform===platform && (!excludeBatch || p.piece.batch!==excludeBatch)).sort((a,b)=>b.t-a.t);
-  let vals=[], approx=0;
-  for (const p of cands){
-    if (vals.length>=30) break;
-    const r = obsAt(p, ck, true); if(!r) continue;
-    const v = val(r.o, m); if (v==null) continue;
-    vals.push(v); if (r.approx) approx++;
-  }
-  return bcache[key] = {med:med(vals), n:vals.length, approx};
-}
-function multiple(p, ck, m){
-  const r = obsAt(p, ck, false); if (!r) return {state: ageH(p) < CK[ck] ? 'not yet' : 'not read'};
-  const v = val(r.o, m); if (v==null) return {state:'not read'};
-  const b = baseline(p.platform, ck, m, p.piece.batch);
-  return {v, m, b, x: b.med ? v/b.med : null, zeroBase: b.med===0, readAgeH: r.o.readAgeH, late: r.o.readAgeH > CK[ck]*1.5};
-}
-// formatting
-const fmtN = n => n==null?'–': n>=1e6?(n/1e6).toFixed(1)+'M': n>=1e4?Math.round(n/1e3)+'k': n>=1e3?(n/1e3).toFixed(1)+'k': String(Math.round(n));
-const fmtV = (m,v) => v==null?'–': m==='views'?fmtN(v): m==='avgWatchS'?v.toFixed(1)+'s': (v*100).toFixed(v<.1?1:0)+'%';
-const fmtX = x => x==null?'–': (x>=10?Math.round(x):x.toFixed(1))+'×';
-// blue above 1×, yellow below; luminance carries the size
-function mstyle(x){
-  if (x==null) return '';
-  const t = Math.max(-1, Math.min(1, Math.log2(x)/2));
-  if (Math.abs(t) < .08) return 'background:#eceef2;color:#1b1d22';
-  if (t > 0){ const l = 92 - t*58; return `background:hsl(215,70%,${l}%);color:${l<55?'#fff':'#0d2a55'}`; }
-  const l = 88 + t*48; return `background:hsl(45,95%,${l}%);color:${l<52?'#fff':'#4a3200'}`;
-}
-const mchip = r => r.state ? `<span class="m nr">${r.state}</span>` : r.zeroBase ? `<span class="m" style="background:#eceef2;color:#5d6470;font-weight:400" title="Baseline is 0, so no Multiple">${fmtV(r.m,r.v)}</span>` : `<span class="m" style="${mstyle(r.x)}" title="${r.late?'Read late, at '+Math.round(r.readAgeH)+'h. ':''}${fmtN(r.v)} vs baseline ${r.b.med!=null?r.b.med.toPrecision(3):'–'} (n=${r.b.n}${r.b.approx?', '+r.b.approx+' from later reads':''})">${fmtX(r.x)}${r.late?'<sup title="read late">*</sup>':''}</span>`;
-const legend = () => `<span class="legend">* read late (past 1.5× the Check-in age) · below <span class="m" style="${mstyle(.25)}">0.25×</span><span class="m" style="${mstyle(.5)}">0.5×</span><span class="m" style="${mstyle(1)}">1×</span><span class="m" style="${mstyle(2)}">2×</span><span class="m" style="${mstyle(4)}">4×</span> above Baseline</span>`;
-const fmtD = d => new Date(String(d).length===10?d+'T12:00:00':d).toLocaleDateString('en-US',{month:'short',day:'numeric'});
-const pieceTitle = pc => pc.title || pc.id;
-
-// ---------- derived: checkout, batches, due items ----------
-function checkout(){
-  const c = D.checkout || {daily:[]};
-  const days = (c.daily||[]).filter(d => d.date >= (c.since||''));
-  const total = days.reduce((s,d)=>s+(d.visits||0),0);
-  const perDay = days.length ? total/days.length : 0;
-  const last=days.length?days[days.length-1].date:null; const gap=last?Math.round((new Date(D.asOf)-new Date(last))/864e5):0;
-  return {...c, days, total, gap, perDay, toGo: (c.goal||1000)-total, daysAtPace: perDay ? Math.ceil(((c.goal||1000)-total)/perDay) : null};
-}
-function batchPosts(b){ return posts.filter(p => p.piece.batch===b.id); }
-function batchState(b, ck){
-  const ps = batchPosts(b); const reached = ps.filter(p => ageH(p) >= CK[ck]); const read = reached.filter(p => obsAt(p,ck,false));
-  const last = ps.reduce((mx,p)=>p.t>mx?p.t:mx, new Date(0));
-  return {ps, reached:reached.length, read:read.length, total:ps.length, allAt:new Date(+last + CK[ck]*36e5)};
-}
-function dueItems(){
-  const out=[];
-  for (const b of D.batches||[]) for (const ck of CKS){
-    const s = batchState(b, ck); if (!s.total) continue;
-    const hrs = (NOW - s.allAt)/36e5;
-    if (s.reached===s.total && hrs < 24*5) out.push({kind:'batch', b, ck, s, when:s.allAt, status:'due'});
-    else if (s.reached < s.total && s.reached>0) out.push({kind:'batch', b, ck, s, when:s.allAt, status:'filling'});
-    else if (s.reached===0 && -hrs < 24*8) out.push({kind:'batch', b, ck, s, when:s.allAt, status:'upcoming'});
-  }
-  for (const pc of D.pieces) if (pc.packaging && pc.packaging.format!=='short') for (const p of pc.posts.filter(p=>p.platform==='youtube')) for (const ck of ['7d','28d']){
-    const hrs = ageH(p) - CK[ck];
-    if (hrs>=0 && hrs<24*5) out.push({kind:'pack', pc, p, ck, when:new Date(+p.t+CK[ck]*36e5), status:'due'});
-    else if (hrs<0 && hrs>-24*8) out.push({kind:'pack', pc, p, ck, when:new Date(+p.t+CK[ck]*36e5), status:'upcoming'});
-  }
-  const order={due:0,filling:1,upcoming:2};
-  return out.sort((a,b)=>order[a.status]-order[b.status] || a.when-b.when);
-}
-const dueTitle = d => d.kind==='batch' ? `${d.b.name||d.b.id} · Batch read at ${d.ck}` : `Packaging read · ${pieceTitle(d.pc)} at ${d.ck}`;
-const dueSub = d => d.kind==='batch'
-  ? (d.status==='due' ? `all ${d.s.total} Posts past ${d.ck} · ${d.s.read} read` : d.status==='filling' ? `${d.s.reached} of ${d.s.total} Posts past ${d.ck} · complete ${fmtD(d.when)}` : `opens ${fmtD(d.when)}`)
-  : (d.status==='due' ? `reached ${fmtD(d.when)}` : `opens ${fmtD(d.when)}`);
-
-// medians of multiples for a set of posts on one metric
-function medX(ps, ck, m){ const xs = ps.map(p=>multiple(p,ck,m)).filter(r=>r.x!=null).map(r=>r.x); return {x:med(xs), n:xs.length}; }
-function labelGroups(ck){
-  const dims=['job','topic','format','look','opening','cta']; const out=[];
-  for (const dim of dims){
-    const g={};
-    for (const p of posts){ const v=p.piece.labels&&p.piece.labels[dim]; if(!v) continue; (g[v]=g[v]||[]).push(p); }
-    for (const [v,ps] of Object.entries(g)){
-      const r = medX(ps, ck, 'views'); const f = medX(ps, ck, 'followsPerView');
-      out.push({dim, v, n:ps.length, views:r, follows:f});
-    }
-  }
-  return out;
-}
-
-// ---------- shared: checkout sparkline ----------
-function checkoutBars(w=260,h=44){
-  const c=checkout(); if(!c.days.length) return '<span class="faint">no checkout data</span>';
-  const mx=Math.max(c.floorPerDay||50, ...c.days.map(d=>d.visits||0))*1.1, bw=w/c.days.length;
-  const y=v=>h-(v/mx)*h;
-  return `<svg width="${w}" height="${h}" role="img" aria-label="checkout visits per day">${c.days.map((d,i)=>`<rect x="${i*bw+1}" y="${y(d.visits||0)}" width="${bw-2}" height="${h-y(d.visits||0)}" fill="#1f5fbf"><title>${d.date}: ${d.visits}</title></rect>`).join('')}<line x1="0" x2="${w}" y1="${y(c.floorPerDay||50)}" y2="${y(c.floorPerDay||50)}" stroke="#8a5a00" stroke-dasharray="4 3"/></svg>`;
-}
-
-// ---------- shared: piece page (Posts × Check-ins) ----------
-function piecePage(pc){
-  const lead = leadOf(pc);
-  const rows = pc.posts.map(p => `<tr><th style="min-width:90px">${PLAT[p.platform]}<div class="faint small">${fmtD(p.published)}${p.lengthS?' · '+p.lengthS+'s':''}</div>${p.url?`<a class="small" href="${p.url}" target="_blank">open</a>`:''}</th>${CKS.map(ck=>{
-    const ms = ck==='24h'?['views']:[...lead, ...ALL.filter(m=>!lead.includes(m))];
-    const cells = ms.map(m=>{const r=multiple(p,ck,m); if(r.state==='not read' && m!=='views' && !lead.includes(m)) return ''; return `<div class="metric-row ${lead.includes(m)?'lead':''}"><span>${MLABEL[m]} <span class="mute num">${r.v!=null?fmtV(m,r.v):''}</span>${BENCH[m]&&r.v!=null?` <span class="faint small" title="Benchmark, not a judgement">· ${BENCH[m].who}</span>`:''}</span>${mchip(r)}</div>`}).join('');
-    return `<td>${cells}</td>`}).join('')}</tr>`).join('');
-  const lab = pc.labels ? Object.entries(pc.labels).filter(([k,v])=>v).map(([k,v])=>`<span class="pill">${k}: ${v}</span>`).join(' ') : '';
-  const pk = pc.packaging ? `<h3 style="margin-top:18px">Packaging</h3><p class="num">${fmtN(pc.packaging.impressions)} impressions · ${pc.packaging.ctr!=null?(pc.packaging.ctr*100).toFixed(1)+'% CTR':'CTR not read'} · ${pc.packaging.avdS!=null?pc.packaging.avdS+'s avg view':'avg view not read'}${pc.packaging.homeImpressions!=null?' · '+fmtN(pc.packaging.homeImpressions)+' from Home':''}</p>` : '';
-  const b = (D.batches||[]).find(b=>b.id===pc.batch);
-  return `<div style="display:flex;justify-content:space-between;align-items:start"><div><div class="mute small">Piece${b?' · Batch '+(b.name||b.id):' · no Batch'}</div><h2>${pieceTitle(pc)}</h2></div><button onclick="closeDrawer()">Close</button></div>
-  <p>${lab}${pc.tactic?`<br><span class="mute">Tactic:</span> ${pc.tactic}`:''}</p>
-  <p class="small mute">Job leads: ${lead.map(m=>MLABEL[m]).join(' · ')}. Each Multiple is against that Platform's Baseline (median of its last 30 Posts at the same Check-in, this Batch left out). Hover a Multiple for the raw numbers.</p>
-  <div style="overflow:auto"><table class="pp-grid"><tr><th></th>${CKS.map(c=>`<th>${c}</th>`).join('')}</tr>${rows}</table></div>${pk}
-  <h3 style="margin-top:18px">Calls mentioning this Piece</h3><p class="faint">None yet.</p><p>${legend()}</p>`;
-}
-function openPiece(id){ const d=document.getElementById('drawer'); d.innerHTML=piecePage(pieceById[id]); d.classList.add('open'); }
-function closeDrawer(){ document.getElementById('drawer').classList.remove('open'); }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeDrawer(); });
-const pieceLink = pc => `<a onclick="openPiece('${pc.id}')">${pieceTitle(pc)}</a>`;
-const callBox = (ctx) => `<textarea placeholder="Call for ${ctx}: what worked, what didn't, what to repeat. Name the metric that moved you."></textarea><div style="margin-top:6px;display:flex;gap:8px"><button class="pri" onclick="this.textContent='Saved (prototype: not kept)'">Save Call</button><span class="faint small" style="align-self:center">dated, kept with the numbers shown</span></div>`;
-function recentPieces(n=10){ return [...D.pieces].filter(pc=>pc.posts.length).sort((a,b)=>Math.max(...b.posts.map(p=>+new Date(p.published)))-Math.max(...a.posts.map(p=>+new Date(p.published)))).slice(0,n); }
-const readable = (ps, ck, ms) => ms.filter(m => ps.some(p => { const r=multiple(p,ck,m); return r.v!=null; }));
-function batchPostRows(b, ck, opts={}){
-  const ps = batchPosts(b).sort((a,c)=>a.piece.id.localeCompare(c.piece.id)||a.platform.localeCompare(c.platform));
-  return ps.map(p=>{ const lead=leadOf(p.piece); return `<tr><td>${pieceLink(p.piece)}</td><td class="mute">${PLAT[p.platform]}</td>${(opts.metrics||lead).map(m=>`<td>${mchip(multiple(p,ck,m))}</td>`).join('')}</tr>`; }).join('');
-}
-
-// ================= VARIANT A · Due list =================
-let BMb=null; const BM = ck => { const ms = ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView']; return BMb ? readable(batchPosts(BMb),ck,ms) : ms; };
-function VariantA(){
-  const c=checkout(), due=dueItems();
-  const item = (d,i) => {
-    BMb = d.b||null; const body = d.kind==='batch' ? `<div style="overflow:auto"><table><tr><th>Piece</th><th>Platform</th>${BM(d.ck).map(m=>`<th>${MLABEL[m]}</th>`).join('')}</tr>${batchPostRows(d.b,d.ck,{metrics:BM(d.ck)})}</table></div>`
-      : `<p class="num">${fmtN(d.pc.packaging.impressions)} impressions · ${d.pc.packaging.ctr!=null?(d.pc.packaging.ctr*100).toFixed(1)+'% CTR':'CTR not read'} · ${d.pc.packaging.avdS??'–'}s avg view</p>`;
-    return `<details ${i===0&&d.status==='due'?'open':''} style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px">
-      <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:12px"><span><b>${dueTitle(d)}</b><br><span class="mute small">${dueSub(d)}</span></span><span class="pill" style="${d.status==='due'?'background:#1b1d22;color:#fff':''}">${d.status}</span></summary>
-      <div style="margin-top:12px">${body}${d.status!=='upcoming'?`<div style="margin-top:12px">${callBox(dueTitle(d))}</div>`:''}</div></details>`;
-  };
-  return `<div style="max-width:780px;margin:0 auto;padding:28px 20px 90px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:8px">
-      <div><div class="small mute">Checkout visits since ${fmtD(c.since||D.asOf)}</div><b class="num" style="font-size:18px">${c.total}</b> <span class="mute">/ ${c.goal||1000} · ${c.perDay.toFixed(0)} a day${c.daysAtPace?` · ${c.daysAtPace} more days at this pace`:''}</span>${c.gap?`<div class="small faint">last ${c.gap} days not read</div>`:''}</div>
-      <div>${checkoutBars(200,36)}<div class="small faint" style="text-align:right">dashed: Maria's 50-a-day floor</div></div></div>
-    <h1 style="margin-bottom:4px">What needs a Call</h1><p class="mute" style="margin-top:0">${due.filter(d=>d.status==='due').length} due now · ${due.filter(d=>d.status!=='due').length} coming</p>
-    ${due.map(item).join('') || '<p class="faint">Nothing due.</p>'}
-    <h2 style="margin:28px 0 8px">Recent Pieces</h2>
-    <table style="width:100%">${recentPieces().map(pc=>`<tr><td>${pieceLink(pc)}</td><td class="mute small">${pc.batch||''}</td><td class="mute small">${pc.posts.map(p=>PLAT[p.platform][0]).join(' ')}</td><td>${pc.posts.map(p=>mchip(multiple(p,ageH(p)>=168?'7d':'24h','views'))).join(' ')}</td></tr>`).join('')}</table>
-    <p class="small mute">Views Multiple at the latest Check-in reached, one per Post. ${legend()}</p></div>`;
-}
-
-// ================= VARIANT B · Batch board =================
-let bState = {ck:null, batch:null};
-function VariantB(){
-  const bs = D.batches||[]; const b = bs.find(x=>x.id===bState.batch) || [...bs].reverse().find(x=>batchPosts(x).some(p=>Object.keys(p.obs||{}).length)) || bs[bs.length-1];
-  if (!b) return '<p>No Batch.</p>';
-  const avail = CKS.filter(ck=>batchState(b,ck).reached>0); const ck = bState.ck && avail.includes(bState.ck) ? bState.ck : avail[avail.length-1] || '24h';
-  const ps = batchPosts(b); const plats=[...new Set(ps.map(p=>p.platform))];
-  const msAll = ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView','profileVisitsPerView','hold3s','fyShare','completion']; const ms = readable(ps, ck, msAll).length ? readable(ps, ck, msAll) : ['views']; const unread = msAll.filter(m=>!ms.includes(m));
-  const prev = bs[bs.indexOf(b)-1];
-  const head = plats.map(pl=>{ const pp=ps.filter(p=>p.platform===pl); const r=medX(pp,ck,'views'); const pr=prev?medX(batchPosts(prev).filter(p=>p.platform===pl),ck,'views'):null;
-    return `<div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 16px;min-width:180px"><div class="mute small">${PLAT[pl]} · median views Multiple</div><div style="font-size:30px;font-weight:700" class="num">${fmtX(r.x)}</div><div class="small mute">${r.n} Posts read${pr&&pr.x!=null?` · previous Batch ${fmtX(pr.x)}`:' · no previous Batch: 1× is the Baseline'}</div></div>`; }).join('');
-  const pieces=[...new Set(ps.map(p=>p.piece))];
-  const grid = `<table style="background:#fff;border:1px solid var(--line);border-radius:8px"><tr><th>Piece</th><th>Job</th>${plats.map(pl=>ms.map((m,i)=>`<th style="${i===0?'border-left:2px solid var(--line)':''}" title="${MLABEL[m]}">${i===0?PLAT[pl]+'<br>':'<br>'}<span class="faint">${MLABEL[m].replace(' / view','/v')}</span></th>`).join('')).join('')}</tr>
-    ${pieces.map(pc=>{const lead=leadOf(pc); return `<tr><td style="max-width:260px">${pieceLink(pc)}</td><td class="small mute">${pc.labels&&pc.labels.job||'–'}</td>${plats.map(pl=>{const p=pc.posts.find(q=>q.platform===pl); return ms.map((m,i)=>`<td style="${i===0?'border-left:2px solid var(--line);':''}${lead.includes(m)?'':'opacity:.55'}">${p?mchip(multiple(p,ck,m)):'<span class="faint small">no Post</span>'}</td>`).join('')}).join('')}</tr>`}).join('')}</table>`;
-  const groups = labelGroups(ck==='24h'?'7d':ck);
-  const gtab = groups.length ? `<table style="background:#fff;border:1px solid var(--line);border-radius:8px;width:100%"><tr><th>Label</th><th>Posts</th><th>median views ×</th><th>median follows/view ×</th></tr>${groups.sort((a,c)=>a.dim.localeCompare(c.dim)||c.n-a.n).map(g=>`<tr style="${g.n<4?'color:var(--faint)':''}"><td>${g.dim}: <b>${g.v}</b></td><td class="num">${g.n}</td><td>${g.n<4?'too few':mchip(g.views.x!=null?{x:g.views.x,v:g.views.x,b:{n:g.views.n,med:1}}:{state:'not read'})}</td><td>${g.n<4?'too few':mchip(g.follows.x!=null?{x:g.follows.x,v:g.follows.x,b:{n:g.follows.n,med:1}}:{state:'not read'})}</td></tr>`).join('')}</table>` : '<p class="faint">No Pieces carry Labels yet.</p>';
-  const due = dueItems(); const c=checkout();
-  return `<div style="display:grid;grid-template-columns:1fr 300px;gap:24px;padding:24px 24px 90px;max-width:1500px;margin:0 auto">
-   <main style="min-width:0">
-    <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><h1>${b.name||b.id}</h1><span class="mute">${b.publishedFrom?fmtD(b.publishedFrom):''}–${b.publishedTo?fmtD(b.publishedTo):''} · ${pieces.length} Pieces · ${ps.length} Posts</span>
-      <span style="margin-left:auto">${bs.map(x=>`<button onclick="bState.batch='${x.id}';render()" style="${x===b?'background:#1b1d22;color:#fff':''}">${x.id}</button>`).join(' ')}</span></div>
-    ${b.strategy?`<p class="mute" style="margin:4px 0 0">${b.strategy}</p>`:''}
-    <div style="margin:16px 0 6px">${CKS.map(k=>`<button ${avail.includes(k)?'':'disabled'} onclick="bState.ck='${k}';render()" style="${k===ck?'background:#1b1d22;color:#fff':''}">${k}${batchState(b,k).reached<batchState(b,k).total?` (${batchState(b,k).reached}/${batchState(b,k).total})`:''}</button>`).join(' ')}</div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 18px">${head}</div>
-    <div style="overflow:auto">${grid}</div><p class="small mute">${unread.length?'No reads in this Batch for: '+unread.map(m=>MLABEL[m]).join(', ')+'. ':''}Bright columns lead for that Piece's Job; faded ones are shown but don't lead. ${legend()}</p>
-    <h2 style="margin:26px 0 8px">By Label, all history at ${ck==='24h'?'7d':ck}</h2><p class="small mute" style="margin-top:0">Groups under 4 Posts get no summary.</p>${gtab}
-   </main>
-   <aside>
-    <div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:14px"><h3>Call for ${b.id} at ${ck}</h3><div style="margin-top:8px">${callBox(b.id+' at '+ck)}</div></div>
-    <div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:14px"><h3>Due</h3>${due.map(d=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b class="small">${dueTitle(d)}</b><div class="small mute">${d.status} · ${dueSub(d)}</div></div>`).join('')||'<p class="faint">Nothing due</p>'}</div>
-    <div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px"><h3>Checkout pace</h3><div class="num" style="font-size:22px;font-weight:700">${c.total}<span class="mute" style="font-size:14px;font-weight:400"> / ${c.goal||1000}</span></div><div class="small mute">${c.perDay.toFixed(0)} a day · floor 50${c.gap?` · last ${c.gap} days not read`:''}</div>${checkoutBars(270,40)}</div>
-   </aside></div>`;
-}
-
-// ================= VARIANT C · One question at a time =================
-let cStep = 0;
-function questions(){
-  const due = dueItems().filter(d=>d.status!=='upcoming');
-  const qs = due.map(d=>({d}));
-  qs.push({checkout:true});
-  return qs;
-}
-function dotPlot(ps, ck, m, w=820){
-  const rows=[...new Set(ps.map(p=>p.platform))]; const rh=54, pad=110, h=rows.length*rh+30;
-  const xs = ps.map(p=>multiple(p,ck,m)).filter(r=>r.x!=null);
-  const lo=Math.min(.25,...xs.map(r=>r.x))/1.2, hi=Math.max(4,...xs.map(r=>r.x))*1.2;
-  const X = x => pad + (Math.log(x)-Math.log(lo))/(Math.log(hi)-Math.log(lo))*(w-pad-20);
-  const ticks=[.25,.5,1,2,4,8,16].filter(t=>t>=lo&&t<=hi);
-  let s=`<svg width="${w}" height="${h}" style="max-width:100%;overflow:visible">`;
-  s+=ticks.map(t=>`<line x1="${X(t)}" x2="${X(t)}" y1="0" y2="${h-24}" stroke="${t===1?'#1b1d22':'#e3e6eb'}" stroke-width="${t===1?1.5:1}"/><text x="${X(t)}" y="${h-8}" text-anchor="middle" font-size="11" fill="#5d6470">${t}×</text>`).join('');
-  rows.forEach((pl,i)=>{ const y=i*rh+rh/2; s+=`<text x="0" y="${y+4}" font-size="13" fill="#1b1d22">${PLAT[pl]}</text>`;
-    ps.filter(p=>p.platform===pl).forEach((p,j)=>{ const r=multiple(p,ck,m); if(r.x==null){ return; } const st=mstyle(r.x).match(/background:([^;]+)/)[1];
-      s+=`<g style="cursor:pointer" onclick="openPiece('${p.piece.id}')"><circle cx="${X(r.x)}" cy="${y+((j%3)-1)*9}" r="8" fill="${st}" stroke="#1b1d22" stroke-width="1"/><title>${pieceTitle(p.piece)} · ${fmtX(r.x)} (${fmtV(m,r.v)})</title></g>`; });
-    const nr = ps.filter(p=>p.platform===pl && multiple(p,ck,m).x==null).length; if(nr) s+=`<text x="0" y="${y+20}" font-size="11" fill="#9aa1ad">${nr} not read</text>`; });
+// generic strip plot (log x), used by P and W with different ink
+function strip(rows, m, o){
+  const w=o.w||900, lab=330, pad=lab+10, rh=o.rh||26; const read=rows.filter(r=>r.r.x!=null);
+  const lo=Math.min(.25,...read.map(r=>r.r.x))/1.3, hi=Math.max(4,...read.map(r=>r.r.x))*1.3;
+  const X=x=>pad+(Math.log(x)-Math.log(lo))/(Math.log(hi)-Math.log(lo))*(w-pad-60);
+  const h=rh*rows.length+34, ticks=[.125,.25,.5,1,2,4,8,16,32].filter(t=>t>=lo&&t<=hi);
+  let s=`<svg viewBox="0 0 ${w} ${h}" width="100%" class="${o.cls}" style="overflow:visible">`;
+  s+=`<rect x="${pad}" y="0" width="${w-pad}" height="${h-22}" fill="none"/>`+ticks.map(t=>`<line x1="${X(t)}" x2="${X(t)}" y1="0" y2="${h-22}" stroke="${t===1?o.one:o.grid}" stroke-width="${t===1?1.5:1}" ${t===1?'':'stroke-dasharray="2 3"'}/><text x="${X(t)}" y="${h-6}" text-anchor="middle">${t}×</text>`).join('');
+  rows.forEach((r,i)=>{ const y=i*rh+rh/2;
+    if (r.r.x==null){ s+=`<text x="0" y="${y+4}" opacity=".6">${PLAT[r.p.platform].padEnd(9,' ')} ${pl(r).slice(0,34)}</text><circle cx="${X(1)}" cy="${y}" r="6" fill="none" stroke="${o.grid}" stroke-width="1.2"/><text x="${X(1)+12}" y="${y+4}" style="font-style:italic" opacity=".6">not read</text>`; return; }
+    const cx=X(r.r.x);
+    s+=`<line x1="${X(1)}" x2="${cx}" y1="${y}" y2="${y}" stroke="${o.stem(r.r.x)}" stroke-width="2" opacity=".55"/>`;
+    s+=`<g style="cursor:pointer" onclick="openPiece('${r.p.piece.id}')"><circle cx="${cx}" cy="${y}" r="7" fill="${o.dot(r.r.x)}" stroke="${o.edge}" stroke-width="1"/>`;
+    s+=`<text x="${cx+12}" y="${y+4}" font-weight="700">${fmtX(r.r.x)}${r.r.late?' *':''}</text></g><text x="0" y="${y+4}" style="cursor:pointer" onclick="openPiece('${r.p.piece.id}')">${PLAT[r.p.platform].padEnd(9,' ')} ${pl(r).slice(0,34)}</text>`;
+  });
   return s+'</svg>';
 }
-function VariantC(){
-  const qs = questions(); cStep = Math.min(cStep, qs.length-1); const q = qs[cStep];
-  let inner='';
-  if (q.checkout){ const c=checkout();
-    inner = `<div class="mute">Glance · no Call</div><h1 style="font-size:30px;margin:6px 0 18px">Is checkout on pace?</h1>
-      <div style="display:flex;gap:40px;align-items:end"><div><div class="num" style="font-size:56px;font-weight:700;line-height:1">${c.total}</div><div class="mute">of ${c.goal||1000} since ${fmtD(c.since||D.asOf)}${c.gap?` · last ${c.gap} days not read`:''}</div></div>
-      <div><div class="num" style="font-size:32px;font-weight:700">${c.perDay.toFixed(0)}<span class="mute" style="font-size:15px;font-weight:400"> a day</span></div><div class="mute">Maria's floor: 50 a day${c.daysAtPace?` · ${c.daysAtPace} days to 1,000 at this pace`:''}</div></div></div>
-      <div style="margin-top:24px">${checkoutBars(820,90)}</div>`;
-  } else if (q.d.kind==='batch'){ const d=q.d; const ps=batchPosts(d.b);
-    const m = d.ck==='24h'?'views':(cState.m||'views');
-    const mopts = d.ck==='24h'?['views']:readable(ps,d.ck,['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView','profileVisitsPerView']);
-    inner = `<div class="mute">${d.status==='due'?'Due now':'Filling in'} · ${dueSub(d)}</div><h1 style="font-size:30px;margin:6px 0 4px">${d.b.name||d.b.id} at ${d.ck}: what worked, and what do you repeat?</h1>
-      <p class="mute" style="margin-top:0">${d.b.strategy||''}</p>
-      <div style="margin:18px 0 8px">${mopts.map(k=>`<button onclick="cState.m='${k}';render()" style="${k===m?'background:#1b1d22;color:#fff':''}">${MLABEL[k]}</button>`).join(' ')}</div>
-      ${dotPlot(ps,d.ck,m)}<p class="small mute">Each dot is one Post, placed by its ${MLABEL[m]} Multiple against the Platform's Baseline. Click a dot for the Piece. ${BENCH[m]?'Benchmark: '+BENCH[m].who+'.':''}</p>
-      <details style="margin-top:10px"><summary class="mute" style="cursor:pointer">All Posts as a table</summary><div style="overflow:auto;margin-top:8px"><table><tr><th>Piece</th><th>Platform</th>${(d.ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView']).map(k=>`<th>${MLABEL[k]}</th>`).join('')}</tr>${batchPostRows(d.b,d.ck,{metrics:d.ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView']})}</table></div></details>`;
-  } else { const d=q.d;
-    inner = `<div class="mute">Packaging · ${dueSub(d)}</div><h1 style="font-size:30px;margin:6px 0 18px">Change the title or thumbnail of “${pieceTitle(d.pc)}”?</h1>${piecePage(d.pc).split('<h3 style="margin-top:18px">Calls')[0]}`;
+
+// ======================= P · Postmortem =======================
+function P(){
+  const S=ST(), st=S[step];
+  const rail = `<div class="P-rail"><h4>Timeline</h4>${S.map((x,i)=>`<div class="P-ev ${i<step?'done':i===step?'now':''}" onclick="go2(${i})"><span>${x.d?fmtD(x.d.when):fmtD(D.asOf)}</span><b>${x.type==='home'?'Home':x.type==='pack'?'Packaging read':x.type==='posts'?`${x.d.b.id} · ${x.d.ck} · Posts`:`${x.d.b.id} · ${x.d.ck} · Labels`}</b></div>`).join('')}
+    ${upcoming().map(u=>`<div class="P-ev"><span>${fmtD(u.when)}</span><b style="color:var(--faint)">${u.kind==='batch'?u.b.id+' · '+u.ck:'Packaging · '+u.ck}</b></div>`).join('')}</div>`;
+  let main='';
+  if (st.type==='home'){ const c=checkout();
+    main=`<div class="P-status"><div><span>Status</span>nothing due</div><div><span>Next</span>${upcoming()[0]?fmtD(upcoming()[0].when)+' · '+(upcoming()[0].b?upcoming()[0].b.id+' '+upcoming()[0].ck:'packaging'):'–'}</div></div>
+      <h1>Nothing else due</h1>
+      <div class="P-h2">Checkout pace</div><p style="font-size:22px;margin:0"><b style="font-family:JetBrains Mono">${c.total}</b> <span style="color:var(--mute)">of ${c.goal} since ${fmtD(c.since)} · ${c.perDay.toFixed(0)} a day against a 50-a-day floor${c.gap?` · last ${c.gap} days not read`:''}</span></p>
+      <div class="P-h2">Last Call</div><p class="P-nr">No Calls yet.</p>
+      <div class="P-h2">Recent Pieces</div><table class="P-tbl">${recentPieces().map(pc=>`<tr><td><a onclick="openPiece('${pc.id}')">${pieceTitle(pc)}</a></td><td style="color:var(--mute)">${pc.batch||''}</td>${pc.posts.map(p=>{const r=multiple(p,ageH(p)>=168?'7d':'24h','views');return `<td class="n">${PLAT[p.platform].slice(0,2)} ${r.x!=null?`<span class="P-x" style="color:${xcol(r.x)}">${fmtX(r.x)}</span>`:'<span class="P-nr">'+(r.state||'–')+'</span>'}</td>`}).join('')}</tr>`).join('')}</table>`;
+  } else if (st.type==='pack'){ const pk=st.d.pc.packaging;
+    main=`<div class="P-status"><div><span>Read</span>packaging · ${st.d.ck}</div><div><span>Status</span>${st.d.status}</div></div><h1>${stepTitle(st)}</h1>
+      <div class="P-h2">Impact</div><p style="font:18px JetBrains Mono">${fmtN(pk.impressions)} impressions · ${pk.ctr!=null?(pk.ctr*100).toFixed(1)+'%':'not read'} CTR · ${pk.avdS??'not read'}s avg view</p>${callP()}`;
+  } else { const d=st.d, ms=metricsFor(d); if(!ms.includes(metric)) metric=ms[0]||'views'; const s=batchState(d.b,d.ck);
+    const status=`<div class="P-status"><div><span>Batch</span>${d.b.id}</div><div><span>Check-in</span>${d.ck}</div><div><span>Posts read</span>${s.read} of ${s.total}</div><div><span>Opened</span>${fmtD(d.when)}</div><div><span>Status</span>${d.status}</div></div>`;
+    if (st.type==='posts'){ const rows=postsFor(d,metric);
+      main=`${status}<h1>${stepTitle(st)}</h1><p style="color:var(--mute);margin:0">${d.b.strategy||''}</p>
+       <div class="P-h2">Impact · each Post against its Platform's Baseline</div>
+       <div class="P-chips">${ms.map(k=>`<button class="${k===metric?'on':''}" onclick="metric='${k}';render()">${MLABEL[k]}</button>`).join('')}</div>
+       ${strip(rows,metric,{cls:'P-plot',one:'var(--ink)',grid:'var(--rule)',edge:'var(--bg)',dot:x=>xcol(x),stem:x=>xcol(x)})}
+       <p style="color:var(--mute);font-size:13px">Right of the line is above Baseline. * read late. ${BENCH[metric]?'Benchmark: '+BENCH[metric].who+'.':''} Click a Post for its Piece.</p>
+       <details><summary style="cursor:pointer;color:var(--mute)">Evidence table</summary><table class="P-tbl" style="margin-top:10px"><tr><th>Piece</th><th>Platform</th>${ms.map(k=>`<th>${MLABEL[k]}</th>`).join('')}</tr>${batchPosts(d.b).map(p=>`<tr><td><a onclick="openPiece('${p.piece.id}')">${pl(p)}</a></td><td>${PLAT[p.platform]}</td>${ms.map(k=>{const r=multiple(p,d.ck,k);return `<td class="n">${r.x!=null?`<span class="P-x" style="color:${xcol(r.x)}">${fmtX(r.x)}</span>`:r.zeroBase?fmtV(k,r.v):`<span class="P-nr">${r.state||'–'}</span>`}</td>`}).join('')}</tr>`).join('')}</table></details>`;
+    } else { const g=groupsFor(d);
+      main=`${status}<h1>${stepTitle(st)}</h1><div class="P-h2">Contributing factors · all history at ${d.ck}</div>
+       ${g.length?`<table class="P-tbl"><tr><th>Label</th><th>Posts</th><th>median views ×</th>${d.ck==='24h'?'':'<th>median follows/view ×</th>'}</tr>${g.map(x=>`<tr style="${x.n<4?'color:var(--faint)':''}"><td>${x.dim}: <b>${x.v}</b></td><td class="n">${x.n}</td><td class="n">${x.n<4?'too few':x.views.x!=null?`<span class="P-x" style="color:${xcol(x.views.x)}">${fmtX(x.views.x)}</span>`:'<span class="P-nr">not read</span>'}</td>${d.ck==='24h'?'':`<td class="n">${x.n<4?'too few':x.follows.x!=null?fmtX(x.follows.x):'<span class="P-nr">not read</span>'}</td>`}</tr>`).join('')}</table><p style="color:var(--mute);font-size:13px">Groups under 4 Posts get no summary. Only sc01 carries Labels so far, and it has no reads yet.</p>`:'<p class="P-nr">No Pieces carry Labels yet.</p>'}
+       ${callP()}`;
+    }
   }
-  return `<div style="max-width:900px;margin:0 auto;padding:30px 24px 110px">
-    <div style="display:flex;gap:6px;margin-bottom:26px">${qs.map((x,i)=>`<div onclick="cStep=${i};render()" title="${x.checkout?'Checkout pace':dueTitle(x.d)}" style="cursor:pointer;flex:1;height:6px;border-radius:3px;background:${i<cStep?'#1f5fbf':i===cStep?'#1b1d22':'#e3e6eb'}"></div>`).join('')}</div>
-    ${inner}
-    <div style="margin-top:28px;border-top:1px solid var(--line);padding-top:16px">${q.checkout?'':callBox(q.d?dueTitle(q.d):'')}
-      <div style="display:flex;justify-content:space-between;margin-top:14px"><button ${cStep===0?'disabled':''} onclick="cStep--;render()">Back</button><span class="mute small" style="align-self:center">${cStep+1} of ${qs.length}</span><button class="pri" ${cStep===qs.length-1?'disabled':''} onclick="cStep++;render()">Next question</button></div></div></div>`;
+  return `<div class="P-wrap">${rail}<div class="P-main">${main}<div class="P-nav"><button class="P-btn ghost" ${step?'':'disabled'} onclick="go2(${step-1})">Back</button><span style="color:var(--mute);font-size:13px">${step+1} of ${S.length}</span><button class="P-btn" ${step<S.length-1?'':'disabled'} onclick="go2(${step+1})">Next question</button></div></div></div>`;
 }
-let cState = {};
+const callP = () => `<div class="P-h2">Your Call</div><div class="P-call"><div><label>What worked</label><textarea></textarea></div><div><label>What didn't</label><textarea></textarea></div><div><label>What to repeat</label><textarea></textarea></div></div><div style="margin-top:10px;display:flex;gap:12px;align-items:center"><button class="P-btn" onclick="this.textContent='Saved (prototype: not kept)'">Save Call</button><span style="color:var(--faint);font-size:12px">Dated and kept with the numbers above.</span></div>`;
+
+// ======================= R · Pull request review =======================
+function R(){
+  const S=ST(), st=S[step];
+  const tabs = S.map((x,i)=>`<div class="${i===step?'on':''}" onclick="go2(${i})">${x.type==='home'?'Overview':x.type==='pack'?'Packaging':x.type==='posts'?`${x.d.b.id} ${x.d.ck} · Posts <span class="ct">${batchPosts(x.d.b).length}</span>`:`${x.d.b.id} ${x.d.ck} · Labels`}</div>`).join('');
+  const sq = x => { const n=x==null?0:Math.min(5,Math.max(1,Math.round(Math.abs(Math.log2(x))*2))); const c=x==null?'':x>=1?'#0969da':'#d4a72c'; return `<span class="R-sq">${[0,1,2,3,4].map(i=>`<i style="${i<n?'background:'+c:''}"></i>`).join('')}</span>`; };
+  let body='', head='';
+  if (st.type==='home'){ const c=checkout();
+    head=`<div class="R-crumb">darrell / <b>decision-page</b></div><h1 class="R-title">Nothing else due</h1>`;
+    body=`<div class="R-review" style="margin-top:0"><b>Checkout pace</b><p style="margin:6px 0 0"><span style="font-size:20px;font-weight:600">${c.total}</span> of ${c.goal} since ${fmtD(c.since)} · ${c.perDay.toFixed(0)}/day · floor 50${c.gap?` · last ${c.gap} days not read`:''}</p></div>
+      <h3 style="margin:24px 0 8px;font-size:16px">Recent Pieces</h3>${recentPieces().map(pc=>`<div class="R-file"><div class="R-fh"><span class="name" onclick="openPiece('${pc.id}')">${pc.batch?pc.batch+'/':''}${pieceTitle(pc)}</span>${pc.posts.map(p=>{const r=multiple(p,ageH(p)>=168?'7d':'24h','views');return `<span>${PLAT[p.platform]} <b>${r.x!=null?fmtX(r.x):'—'}</b> ${sq(r.x)}</span>`}).join(' ')}</div></div>`).join('')}`;
+  } else if (st.type==='pack'){ const pk=st.d.pc.packaging;
+    head=`<div class="R-crumb">darrell / <b>youtube</b></div><h1 class="R-title">${stepTitle(st)}</h1><span class="R-state">● Open</span><span style="color:var(--mute)">packaging read at ${st.d.ck}</span>`;
+    body=`<div class="R-file"><div class="R-fh">packaging</div><div class="R-diff"><div class="ctx"><span></span><span>impressions</span><span>${fmtN(pk.impressions)}</span></div><div class="ctx"><span></span><span>CTR</span><span>${pk.ctr!=null?(pk.ctr*100).toFixed(1)+'%':'not read'}</span></div><div class="ctx"><span></span><span>avg view</span><span>${pk.avdS??'not read'}s</span></div></div></div>${reviewR(st)}`;
+  } else { const d=st.d, ms=metricsFor(d); if(!ms.includes(metric)) metric=ms[0]||'views'; const s=batchState(d.b,d.ck);
+    head=`<div class="R-crumb">darrell / <b>${d.b.id}</b></div><h1 class="R-title">${stepTitle(st)} <span>#${d.ck}</span></h1><span class="R-state">● ${d.status==='due'?'Due':'Filling'}</span><span style="color:var(--mute)"><b style="color:var(--ink)">${s.read}</b> of ${s.total} Posts read · opened ${fmtD(d.when)}</span>`;
+    if (st.type==='posts'){ const rows=postsFor(d,metric);
+      body=`<div class="R-bar"><div class="R-sel">${ms.map(k=>`<button class="${k===metric?'on':''}" onclick="metric='${k}';render()">${MLABEL[k]}</button>`).join('')}</div><button class="R-green" onclick="go2(${step+1})">Next: Labels →</button></div>
+       ${rows.map(r=>{ const p=r.p; const others=ms.filter(k=>k!==metric); return `<div class="R-file"><div class="R-fh"><span class="x" style="color:${r.r.x==null?'#59636e':r.r.x>=1?'#0969da':'#9a6700'}">${r.r.x!=null?fmtX(r.r.x)+(r.r.late?' *':''):'—'}</span>${sq(r.r.x)}<span class="name" onclick="openPiece('${p.piece.id}')">${p.platform}/${p.piece.id}</span><span style="color:var(--mute)">${r.r.v!=null?fmtV(metric,r.r.v)+' vs '+fmtV(metric,r.r.b.med)+' baseline (n='+r.r.b.n+')':r.r.state}</span></div>
+         ${r.r.x!=null?`<div class="R-diff">${others.map(k=>{const q=multiple(p,d.ck,k); return `<div class="${q.x==null?'ctx':q.x>=1?'add':'del'}"><span>${q.x==null?' ':q.x>=1?'+':'−'}</span><span>${MLABEL[k]}</span><span>${q.x!=null?fmtX(q.x):q.zeroBase?fmtV(k,q.v)+' (baseline 0)':q.state||'—'}</span></div>`}).join('')}</div>`:''}</div>`}).join('')}
+       <p style="color:var(--mute);font-size:12px">Blue squares: above Baseline. Yellow: below. More squares, further from 1×. * read late.</p>`;
+    } else { const g=groupsFor(d);
+      body=`${g.map(x=>`<div class="R-file"><div class="R-fh"><span class="x">${x.n<4?'—':x.views.x!=null?fmtX(x.views.x):'—'}</span>${sq(x.n<4?null:x.views.x)}<span class="name" style="cursor:default">${x.dim}/${x.v}</span><span style="color:var(--mute)">${x.n} Posts${x.n<4?' · too few':x.views.x==null?' · not read':''}</span></div></div>`).join('')||'<p class="R-nr">No Pieces carry Labels yet.</p>'}
+       <p style="color:var(--mute);font-size:12px">Median views Multiple, all history at ${d.ck}. Only sc01 carries Labels so far, and it has no reads yet.</p>${reviewR(st)}`;
+    }
+  }
+  return `<div class="R-top">${head}<div class="R-tabs">${tabs}</div></div><div class="R-body">${body}</div>`;
+}
+const reviewR = st => `<div class="R-review"><b>Submit your Call</b><p style="color:var(--mute);margin:4px 0 8px;font-size:13px">What worked, what didn't, what to repeat. Name the metric that moved you.</p><textarea placeholder="Leave a Call"></textarea><div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="R-green" onclick="this.textContent='Call saved (prototype: not kept)'">Submit Call</button></div></div>`;
+
+// ======================= E · Exposure record =======================
+function E(){
+  const S=ST(), st=S[step]; const zoneOf = x => Math.max(0,Math.min(10,5+Math.log2(x)));
+  const grey = z => `hsl(40,4%,${Math.round(z*9.3)+3}%)`;
+  const ROM=['0','I','II','III','IV','V','VI','VII','VIII','IX','X'];
+  let title='', meta=[], body='';
+  if (st.type==='home'){ const c=checkout(); title='Nothing else due'; meta=[['System','decision page'],['Date',fmtD(D.asOf)],['Next',upcoming()[0]?fmtD(upcoming()[0].when):'–']];
+    body=`<p class="E-lbl">Checkout pace</p><p style="font:600 64px/1 'Barlow Condensed';margin:0">${c.total} <span style="font-size:24px;font-weight:400">/ ${c.goal} · ${c.perDay.toFixed(0)} a day · floor 50${c.gap?` · last ${c.gap} days not read`:''}</span></p>
+      <table class="E-rec"><tr><th>Piece</th><th>Zone</th><th>Views ×</th><th>Stops</th></tr>${recentPieces().map(pc=>{const p=pc.posts[0], r=multiple(p,ageH(p)>=168?'7d':'24h','views');return `<tr><td><a onclick="openPiece('${pc.id}')">${pieceTitle(pc)}</a></td><td>${r.x!=null?`<div class="E-sw" style="background:${grey(zoneOf(r.x))}"></div>`:'<div class="E-sw E-hatch"></div>'}</td><td class="m">${r.x!=null?fmtX(r.x):'not read'}</td><td class="m">${r.x!=null?stops(r.x):''}</td></tr>`}).join('')}</table>`;
+  } else if (st.type==='pack'){ const pk=st.d.pc.packaging; title='Packaging read'; meta=[['Read',st.d.ck],['Status',st.d.status]];
+    body=`<p style="font:600 28px 'Barlow Condensed'">${stepTitle(st)}</p><p style="font:16px JetBrains Mono">${fmtN(pk.impressions)} IMPR · ${pk.ctr!=null?(pk.ctr*100).toFixed(1)+'%':'—'} CTR · ${pk.avdS??'—'}S AVD</p>${callE()}`;
+  } else { const d=st.d, ms=metricsFor(d); if(!ms.includes(metric)) metric=ms[0]||'views'; const s=batchState(d.b,d.ck);
+    title = st.type==='posts' ? `${d.b.id} · ${d.ck} · Posts` : `${d.b.id} · ${d.ck} · Labels`; meta=[['Batch',d.b.id],['Check-in',d.ck],['Read',`${s.read} / ${s.total}`],['Status',d.status]];
+    if (st.type==='posts'){ const rows=postsFor(d,metric);
+      const marks = rows.filter(r=>r.r.x!=null).map(r=>({z:zoneOf(r.r.x), r}));
+      body=`<p style="font:600 30px/1.1 'Barlow Condensed';margin:0 0 16px">${stepTitle(st)}</p>
+       <div class="E-tabs">${ms.map(k=>`<button class="${k===metric?'on':''}" onclick="metric='${k}';render()">${MLABEL[k]}</button>`).join('')}</div>
+       <p class="E-lbl">Zone ramp · Zone V is the Baseline · each zone is one stop (2×) · blue squares are Posts</p>
+       <div style="position:relative;padding-top:${18+Math.min(6,marks.length)*0}px">
+        <div class="E-ramp">${ROM.map((r,i)=>{const n=marks.filter(m=>Math.round(m.z)===i).length;return `<div style="background:${grey(i)};color:${i<6?'#ecebe4':'#0d0d0d'};${i===5?'outline:3px solid var(--blue);outline-offset:-3px':''};height:74px;flex-direction:column;align-items:flex-start;justify-content:space-between"><span style="display:flex;gap:3px;flex-wrap:wrap">${'<i style=\'width:10px;height:10px;background:#1f5fbf;display:block;border:1px solid #ecebe4\'></i>'.repeat(n)}</span><span>${r}${n?' · '+n:''}</span></div>`}).join('')}</div>
+        
+       </div>
+       <table class="E-rec"><tr><th>Post</th><th>Platform</th><th>Zone</th><th>${MLABEL[metric]}</th><th>×</th><th>Δ stops</th></tr>${rows.map(r=>`<tr><td><a onclick="openPiece('${r.p.piece.id}')">${pl(r)}</a></td><td>${PLAT[r.p.platform].toUpperCase()}</td><td>${r.r.x!=null?`<div class="E-sw" style="background:${grey(zoneOf(r.r.x))}"></div>`:'<div class="E-sw E-hatch" title="not read"></div>'}</td><td class="m">${r.r.v!=null?fmtV(metric,r.r.v):''}</td><td class="m">${r.r.x!=null?fmtX(r.r.x)+(r.r.late?' *':''):r.r.zeroBase?'base 0':r.r.state}</td><td class="m">${r.r.x!=null?stops(r.r.x):''}</td></tr>`).join('')}</table>
+       <p style="font:12px JetBrains Mono">HATCHED = NOT READ · * READ LATE${BENCH[metric]?' · BENCHMARK '+BENCH[metric].who.toUpperCase():''}</p>`;
+    } else { const g=groupsFor(d);
+      body=`<p style="font:600 30px/1.1 'Barlow Condensed';margin:0 0 16px">${stepTitle(st)}</p><table class="E-rec"><tr><th>Label</th><th>Posts</th><th>Zone</th><th>median views ×</th></tr>${g.map(x=>{const ok=x.n>=4&&x.views.x!=null;return `<tr><td>${x.dim.toUpperCase()} · ${x.v}</td><td class="m">${x.n}</td><td>${ok?`<div class="E-sw" style="background:${grey(zoneOf(x.views.x))}"></div>`:'<div class="E-sw E-hatch"></div>'}</td><td class="m">${x.n<4?'too few':ok?fmtX(x.views.x):'not read'}</td></tr>`}).join('')}</table>${callE()}`;
+    }
+  }
+  return `<div class="E-head"><h1>${title}</h1><div class="E-meta">${meta.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join('')}</div></div>
+   <div class="E-body">${body}<div class="E-nav"><button ${step?'':'disabled'} onclick="go2(${step-1})">Back</button><button style="background:none;color:inherit;cursor:default">${step+1} / ${S.length}</button><button ${step<S.length-1?'':'disabled'} onclick="go2(${step+1})">Next →</button></div></div>`;
+}
+const callE = () => `<p class="E-lbl" style="margin-top:26px">Call · what worked, what didn't, what to repeat</p><div class="E-call" style="margin-top:0"><textarea placeholder="NOTES"></textarea><button class="E-apply" onclick="this.firstChild.textContent='SAVED '">SAVE CALL <span>${fmtD(D.asOf)}</span></button></div>`;
+
+// ======================= W · Ticket wallet =======================
+function W(){
+  const S=ST(), st=S[step];
+  const tabs = S.map((x,i)=>`<div class="${i===step?'on':''}" onclick="go2(${i})">${x.type==='home'?'Wallet':x.type==='pack'?'Packaging':`${x.d.b.id} · ${x.d.ck} · ${x.type==='posts'?'Posts':'Labels'}`}</div>`).join('');
+  let main='', stub='';
+  if (st.type==='home'){ const c=checkout();
+    main=`<div class="W-kick">Nothing else due</div><div class="W-q">Your wallet</div><div class="W-rows">${recentPieces().map(pc=>{const p=pc.posts[0],r=multiple(p,ageH(p)>=168?'7d':'24h','views');return `<div><a onclick="openPiece('${pc.id}')">${pieceTitle(pc)}</a></div><div style="opacity:.7">${pc.batch||''}</div><div class="n">${r.x!=null?fmtX(r.x):'—'}</div>`}).join('')}</div>`;
+    stub=`<div class="W-field"><span>Checkout</span><b>${c.total}</b></div><div class="W-field"><span>Goal</span><b>${c.goal}</b></div><div class="W-field"><span>Per day</span><b>${c.perDay.toFixed(0)}</b></div><div class="W-field"><span>Floor</span><b>50</b></div>${c.gap?`<div style="font-size:12px">Last ${c.gap} days not read</div>`:''}`;
+  } else if (st.type==='pack'){ const pk=st.d.pc.packaging;
+    main=`<div class="W-kick">Packaging · ${st.d.ck}</div><div class="W-q">${stepTitle(st)}</div>${remarksW()}`;
+    stub=`<div class="W-field"><span>Impr</span><b>${fmtN(pk.impressions)}</b></div><div class="W-field"><span>CTR</span><b>${pk.ctr!=null?(pk.ctr*100).toFixed(1)+'%':'—'}</b></div><div class="W-field"><span>Avg view</span><b>${pk.avdS??'—'}s</b></div>`;
+  } else { const d=st.d, ms=metricsFor(d); if(!ms.includes(metric)) metric=ms[0]||'views'; const s=batchState(d.b,d.ck);
+    stub=`<div class="W-field"><span>Batch</span><b>${d.b.id}</b></div><div class="W-field"><span>Coupon</span><b>${d.ck}</b></div><div class="W-field"><span>Read</span><b>${s.read}/${s.total}</b></div><div class="W-field"><span>Opened</span><b>${fmtD(d.when)}</b></div>`;
+    if (st.type==='posts'){ const rows=postsFor(d,metric);
+      main=`<div class="W-kick">${d.b.name||d.b.id} · coupon ${d.ck}</div><div class="W-q">Which Posts worked?</div><div class="W-chips">${ms.map(k=>`<button class="${k===metric?'on':''}" onclick="metric='${k}';render()">${MLABEL[k]}</button>`).join('')}</div>
+        ${strip(rows,metric,{cls:'W-plot',w:820,rh:24,one:'#0d1b3d',grid:'#0d1b3d44',edge:'#0d1b3d',dot:x=>x>=1?'#4b2e83':'#c99700',stem:x=>x>=1?'#4b2e83':'#c99700'})}
+        <p style="font-size:12px;opacity:.8">Purple: above Baseline. Amber: below. * read late. Click a Post for its Piece.</p>`;
+    } else { const g=groupsFor(d);
+      main=`<div class="W-kick">${d.b.name||d.b.id} · coupon ${d.ck}</div><div class="W-q">Which Labels keep working?</div><div class="W-rows">${g.map(x=>`<div>${x.dim} · <b>${x.v}</b></div><div style="opacity:.7">${x.n} Posts</div><div class="n">${x.n<4?'too few':x.views.x!=null?fmtX(x.views.x):'not read'}</div>`).join('')}</div>${remarksW()}`;
+    }
+  }
+  return `<div class="W-band"><h1>Decision page</h1><div class="stripe"></div><span style="font:600 13px JetBrains Mono">${fmtD(D.asOf).toUpperCase()}</span></div>
+   <div class="W-stage"><div class="W-tabs">${tabs}</div><div class="W-coupon"><div class="W-stamp" id="stamp">CALLED</div><div class="W-main">${main}
+   <div style="display:flex;justify-content:space-between;margin-top:20px"><button class="W-btn" style="background:none;color:var(--navy);border:2px solid var(--navy)" ${step?'':'disabled'} onclick="go2(${step-1})">Back</button><button class="W-btn" ${step<S.length-1?'':'disabled'} onclick="go2(${step+1})">Next coupon →</button></div></div><div class="W-stub">${stub}</div></div></div>`;
+}
+const remarksW = () => `<div class="W-remarks"><div class="W-kick" style="font-size:10px">Remarks · your Call</div><textarea placeholder="What worked, what didn't, what to repeat"></textarea></div><button class="W-btn" style="margin-top:10px" onclick="document.getElementById('stamp').classList.add('show')">Save Call</button>`;
 
 // ---------- switcher ----------
-const VARIANTS = {A:['Due list',VariantA], B:['Batch board',VariantB], C:['One question at a time',VariantC]};
-const keys = Object.keys(VARIANTS);
-let cur = new URLSearchParams(location.search).get('variant'); if(!VARIANTS[cur]) cur='A';
-function render(){ document.getElementById('app').innerHTML = VARIANTS[cur][1](); document.getElementById('vlabel').textContent = `${cur} (${VARIANTS[cur][0]})`; }
-function go(d){ cur = keys[(keys.indexOf(cur)+d+keys.length)%keys.length]; const u=new URL(location); u.searchParams.set('variant',cur); history.replaceState(null,'',u); closeDrawer(); render(); }
+const LOOKS = {P:['Postmortem',P], R:['Pull request review',R], E:['Exposure record',E], W:['Ticket wallet',W]};
+const keys = Object.keys(LOOKS);
+let cur = new URLSearchParams(location.search).get('look'); if(!LOOKS[cur]) cur='P';
+function render(){ document.body.className='skin-'+cur; document.getElementById('app').innerHTML = LOOKS[cur][1](); document.getElementById('vlabel').textContent = `${cur} · ${LOOKS[cur][0]}`; }
+function go(d){ cur = keys[(keys.indexOf(cur)+d+keys.length)%keys.length]; const u=new URL(location); u.searchParams.set('look',cur); history.replaceState(null,'',u); closeDrawer(); render(); }
 document.getElementById('prev').onclick=()=>go(-1); document.getElementById('next').onclick=()=>go(1);
-document.addEventListener('keydown',e=>{ const t=e.target; if(t.matches&&t.matches('input,textarea,[contenteditable]')) return; if(e.key==='ArrowLeft') go(-1); if(e.key==='ArrowRight') go(1); });
+document.addEventListener('keydown',e=>{ const t=e.target; if(t.matches&&t.matches('input,textarea,[contenteditable]')) return; if(e.key==='ArrowLeft') go(-1); if(e.key==='ArrowRight') go(1); if(e.key==='Escape') closeDrawer(); });
 render();
 </script>
 </body>
