@@ -16,6 +16,10 @@ _Avoid_: Clip, video, content, asset
 One **Piece** published on one **Platform**, with its own link, publish time and numbers.
 _Avoid_: Video, upload, content
 
+**Batch**:
+A set of **Pieces** planned together, published over a few days and judged together at the same **Check-ins**. A Piece belongs to at most one Batch; a Piece outside any Batch is judged on its own.
+_Avoid_: Round, drop, series
+
 **Check-in**:
 A scheduled reading point after a **Post** is published: 24 hours, 72 hours or 7 days.
 _Avoid_: Review, window, snapshot
@@ -23,6 +27,34 @@ _Avoid_: Review, window, snapshot
 **Observation**:
 One **Post**'s numbers at one **Check-in**. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point
+
+**Job**:
+What a **Piece** is meant to do: growth, trust or sales. It decides which numbers lead when the Piece is judged.
+_Avoid_: Goal, intent, purpose
+
+**Tactic**:
+The one specific thing a **Piece** tries on purpose, named by Darrell in free text.
+_Avoid_: Strategy (the plan behind a whole **Batch**), experiment, hypothesis
+
+**Label**:
+A **Piece**'s value on one fixed dimension: **Job**, topic, format, look, opening or call to action.
+_Avoid_: Tag, category
+
+**Baseline**:
+The median of a **Platform**'s last 30 **Posts** at the same **Check-in**, leaving out the **Batch** being judged.
+_Avoid_: Average, benchmark, norm
+
+**Multiple**:
+A **Post**'s number divided by its **Baseline**, shown as for example 2.4×.
+_Avoid_: Outlier score, standout, ratio
+
+**Benchmark**:
+An outside reference value from a teacher's material (Maria Wendt, Lana Kearney), shown beside a **Multiple** and never used to judge.
+_Avoid_: Target, pass mark, baseline
+
+**Call**:
+Darrell's dated conclusion from a **Check-in** or packaging read, kept with the numbers it was based on.
+_Avoid_: Verdict (the review hub's word for approving production work), takeaway, decision
 
 **Content creation repo**:
 The repository where videos and posts are planned and produced, currently named `youtube-research`. It reads from this repo.
