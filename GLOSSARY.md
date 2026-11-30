@@ -28,6 +28,14 @@ _Avoid_: Review, window, snapshot
 One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point
 
+**Raw read**:
+What a **Platform** or the checkout returned when its numbers were read, kept exactly as it arrived and never edited. **Observations** are derived from Raw reads, so a wrong number is fixed by re-deriving, not by editing.
+_Avoid_: Raw file, export, dump, snapshot
+
+**Daily pass**:
+The once-a-day run that lists new **Posts**, takes the **Raw reads** that are due and rebuilds what is derived from them.
+_Avoid_: Sync, refresh, pull
+
 **Job**:
 What a **Piece** is meant to do: growth, trust or sales. It decides which numbers lead when the Piece is judged.
 _Avoid_: Goal, intent, purpose
