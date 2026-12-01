@@ -32,14 +32,25 @@ func write(t *testing.T, dir, rel, body string) {
 	}
 }
 
-func remote(t *testing.T) (bare, data string) {
+func isolate(t *testing.T) {
 	t.Helper()
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_AUTHOR_NAME", "Test")
 	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
 	t.Setenv("GIT_COMMITTER_NAME", "Test")
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+}
+
+func remote(t *testing.T) (bare, data string) {
+	t.Helper()
+	isolate(t)
 	root := t.TempDir()
 	bare = filepath.Join(root, "remote.git")
 	git(t, root, "init", "--quiet", "--bare", "-b", "main", bare)
@@ -207,6 +218,70 @@ func TestSave(t *testing.T) {
 		_, data := remote(t)
 		if line, err := datarepo.Save(data, "read x", true, read); err == nil {
 			t.Fatalf("got %q", line)
+		}
+	})
+
+	t.Run("a failed commit leaves nothing staged", func(t *testing.T) {
+		_, data := remote(t)
+		write(t, data, ".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
+		if err := os.Chmod(filepath.Join(data, ".git/hooks/pre-commit"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, data, read, "{}\n")
+		if line, err := datarepo.Save(data, "read x", true, read); err == nil {
+			t.Fatalf("got %q", line)
+		}
+		if got := git(t, data, "status", "--porcelain"); got != "?? raw/" {
+			t.Fatalf("status after a failed commit:\n%s", got)
+		}
+	})
+
+	t.Run("a clone not on a branch is an error", func(t *testing.T) {
+		_, data := remote(t)
+		git(t, data, "checkout", "--quiet", "--detach")
+		write(t, data, read, "{}\n")
+		if line, err := datarepo.Save(data, "read x", true, read); err == nil || !strings.Contains(err.Error(), "not on a branch") {
+			t.Fatalf("got %q, %v", line, err)
+		}
+		if got := git(t, data, "log", "--format=%s"); got != "seed" {
+			t.Fatalf("local log:\n%s", got)
+		}
+	})
+
+	t.Run("a clone that does not ignore store.sqlite is an error", func(t *testing.T) {
+		isolate(t)
+		dir := t.TempDir()
+		git(t, dir, "init", "--quiet", "-b", "main")
+		write(t, dir, read, "{}\n")
+		if line, err := datarepo.Save(dir, "read x", true, read); err == nil || !strings.Contains(err.Error(), "store.sqlite") {
+			t.Fatalf("got %q, %v", line, err)
+		}
+		if got := git(t, dir, "status", "--porcelain"); got != "?? raw/" {
+			t.Fatalf("status:\n%s", got)
+		}
+	})
+
+	t.Run("git variables from a hook do not redirect the commit", func(t *testing.T) {
+		_, outer := remote(t)
+		_, data := remote(t)
+		write(t, data, read, "{}\n")
+		t.Setenv("GIT_DIR", filepath.Join(outer, ".git"))
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(outer, ".git", "index"))
+		line, err := datarepo.Save(data, "read x", false, read)
+		if err := os.Unsetenv("GIT_DIR"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Unsetenv("GIT_INDEX_FILE"); err != nil {
+			t.Fatal(err)
+		}
+		if err != nil {
+			t.Fatalf("got %q, %v", line, err)
+		}
+		if got := git(t, data, "log", "-1", "--format=%s"); got != "read x" {
+			t.Fatalf("data head: %s", got)
+		}
+		if got := git(t, outer, "log", "--format=%s"); got != "seed" {
+			t.Fatalf("committed into the outer repo:\n%s", got)
 		}
 	})
 }

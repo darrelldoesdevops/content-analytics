@@ -1,6 +1,7 @@
 // Package datarepo commits new files in the data repo, a plain clone of
 // content-analytics-data, and pushes them so GitHub holds a copy. A folder
-// that is not itself a git clone, such as testdata/, is left alone.
+// that is not itself a git clone, such as testdata/, is left alone; a clone
+// that is not on a branch, or does not ignore store.sqlite, is refused.
 package datarepo
 
 import (
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -21,6 +23,12 @@ func Save(dir, message string, push bool, paths ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if _, err := git(dir, "symbolic-ref", "-q", "HEAD"); err != nil {
+		return "", fmt.Errorf("%s is not on a branch, so a commit there could be lost", dir)
+	}
+	if _, err := git(dir, "check-ignore", "-q", "store.sqlite"); err != nil {
+		return "", fmt.Errorf("%s does not ignore store.sqlite, so it is not the data repo", dir)
+	}
 	if _, err := git(dir, append([]string{"add", "--"}, paths...)...); err != nil {
 		return "", err
 	}
@@ -28,6 +36,7 @@ func Save(dir, message string, push bool, paths ...string) (string, error) {
 		return "", nil
 	}
 	if _, err := git(dir, append([]string{"commit", "--quiet", "-m", message, "--"}, paths...)...); err != nil {
+		_, _ = git(dir, append([]string{"reset", "--quiet", "--"}, paths...)...)
 		return "", err
 	}
 	if !push {
@@ -35,12 +44,10 @@ func Save(dir, message string, push bool, paths ...string) (string, error) {
 	}
 	byHand := "git -C " + dir + " push"
 	out, err := git(dir, "push", "--porcelain")
-	if err != nil && strings.Contains(out, "[rejected]") && !rebasing(dir) {
+	if err != nil && strings.Contains(out, "[rejected]") {
 		byHand = "git -C " + dir + " pull --rebase && " + byHand
 		if _, err = git(dir, "pull", "--rebase"); err != nil {
-			if rebasing(dir) {
-				_, _ = git(dir, "rebase", "--abort")
-			}
+			_, _ = git(dir, "rebase", "--abort")
 		} else {
 			_, err = git(dir, "push", "--porcelain")
 		}
@@ -51,8 +58,18 @@ func Save(dir, message string, push bool, paths ...string) (string, error) {
 	return fmt.Sprintf("committed and pushed %q in %s", message, dir), nil
 }
 
+var repoEnv = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+}
+
 func git(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(repoEnv, name)
+	})
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("git %s: %s", args[0], reason(string(out), err))
 	}
@@ -74,21 +91,4 @@ func reason(out string, err error) string {
 		return err.Error()
 	}
 	return last
-}
-
-func rebasing(dir string) bool {
-	for _, name := range []string{"rebase-merge", "rebase-apply"} {
-		out, err := git(dir, "rev-parse", "--git-path", name)
-		if err != nil {
-			continue
-		}
-		path := strings.TrimSpace(out)
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(dir, path)
-		}
-		if _, err := os.Stat(path); err == nil {
-			return true
-		}
-	}
-	return false
 }
