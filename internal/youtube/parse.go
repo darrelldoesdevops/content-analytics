@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
@@ -120,9 +121,13 @@ func uploadsIn(b []byte) ([]upload, string, error) {
 }
 
 var postTypes = map[string]content.PostType{
-	"SHORTS":          content.Short,
-	"VIDEO_ON_DEMAND": content.LongForm,
-	"LIVE_STREAM":     content.Live,
+	"shorts":        content.Short,
+	"videoondemand": content.LongForm,
+	"livestream":    content.Live,
+}
+
+func postType(s string) content.PostType {
+	return postTypes[strings.ToLower(strings.ReplaceAll(s, "_", ""))]
 }
 
 // Parse reads one archived List or Read response into Listed Posts, Raw
@@ -157,7 +162,7 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 				return raw.Collected{}, err
 			}
 			if views > most {
-				most, types[t.Video] = views, postTypes[rep.text(row, ti)]
+				most, types[t.Video] = views, postType(rep.text(row, ti))
 			}
 		}
 	}

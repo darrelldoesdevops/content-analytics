@@ -46,6 +46,35 @@ func sevenDay(t *testing.T, b []byte) (content.Numbers, bool) {
 	return content.Numbers{}, false
 }
 
+func TestPostTypeNames(t *testing.T) {
+	for _, c := range []struct {
+		rows string
+		want content.PostType
+	}{
+		{`[["shorts", 14]]`, content.Short},
+		{`[["SHORTS", 14]]`, content.Short},
+		{`[["videoOnDemand", 14]]`, content.LongForm},
+		{`[["VIDEO_ON_DEMAND", 14]]`, content.LongForm},
+		{`[["liveStream", 14]]`, content.Live},
+		{`[["LIVE_STREAM", 14]]`, content.Live},
+		{`[["story", 14]]`, ""},
+		{`[]`, ""},
+		{`[["shorts", 2], ["videoOnDemand", 9]]`, content.LongForm},
+	} {
+		b := []byte(`{"at": "2026-01-20T09:00:00-08:00",
+			"uploads": [{"items": [{"contentDetails": {"videoId": "Vid00000001", "videoPublishedAt": "2026-01-06T01:00:00Z"}, "status": {"privacyStatus": "public"}}]}],
+			"types": [{"video": "Vid00000001", "report": {"kind": "youtubeAnalytics#resultTable",
+				"columnHeaders": [{"name": "creatorContentType"}, {"name": "views"}], "rows": ` + c.rows + `}}]}`)
+		got, err := youtube.Parse(b, "raw/youtube/2026-01-20/090000-list.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Listed) != 1 || got.Listed[0].Type != c.want {
+			t.Errorf("rows %s: listed %+v, want type %q", c.rows, got.Listed, c.want)
+		}
+	}
+}
+
 func TestDailyTotals(t *testing.T) {
 	withoutJan7 := []string{"2026-01-05", "2026-01-06", "2026-01-08", "2026-01-09", "2026-01-10", "2026-01-11", "2026-01-12"}
 

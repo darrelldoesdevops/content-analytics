@@ -5,7 +5,10 @@
 //   - List: the uploads playlist (each public Post's link and publish time),
 //     the type (Short, long-form or live, from creatorContentType) of each
 //     upload of the last 60 days, one playback details report per video (a
-//     video with no views yet has none), the account's daily views, watch
+//     video with no views yet has none; developers.google.com/youtube/analytics/dimensions
+//     lists SHORTS, VIDEO_ON_DEMAND and LIVE_STREAM, which the API returns as
+//     shorts, videoOnDemand and liveStream, so either form is read), the
+//     account's daily views, watch
 //     minutes and net subscribers, and the daily history of every Post whose
 //     Check-in window closed in the last two weeks.
 //

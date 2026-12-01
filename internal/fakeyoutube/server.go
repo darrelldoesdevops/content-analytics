@@ -7,7 +7,9 @@
 // Data API returns them, and channel-days.json and video-days-<id>.json as
 // Analytics reports. video-types.json is a report of video,
 // creatorContentType and views rows, served one video at a time for
-// dimensions=creatorContentType&filters=video==<id>. The server answers as of
+// dimensions=creatorContentType&filters=video==<id>, with the type in the
+// camelCase Google returns (shorts, videoOnDemand, liveStream) and empty rows
+// for a video with no views. The server answers as of
 // the clock it is given: uploads published later are left out, and Analytics
 // rows stop ProcessedLag days before today (Pacific), as the real data
 // arrives 2 to 3 days late. A report query must match a channel report
@@ -314,9 +316,7 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 		rows = rows[:min(maxResults, len(rows))]
 	}
 	report := map[string]any{"kind": "youtubeAnalytics#resultTable", "columnHeaders": headers}
-	if len(rows) > 0 {
-		report["rows"] = rows
-	}
+	report["rows"] = append([][]any{}, rows...)
 	writeJSON(w, http.StatusOK, report)
 }
 

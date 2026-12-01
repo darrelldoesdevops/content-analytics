@@ -134,7 +134,7 @@
         "kind": "youtubeAnalytics#resultTable",
         "rows": [
           [
-            "SHORTS",
+            "shorts",
             3340
           ]
         ]
@@ -158,7 +158,7 @@
         "kind": "youtubeAnalytics#resultTable",
         "rows": [
           [
-            "LIVE_STREAM",
+            "liveStream",
             742
           ]
         ]
@@ -182,7 +182,7 @@
         "kind": "youtubeAnalytics#resultTable",
         "rows": [
           [
-            "VIDEO_ON_DEMAND",
+            "videoOnDemand",
             818
           ]
         ]
@@ -206,7 +206,7 @@
         "kind": "youtubeAnalytics#resultTable",
         "rows": [
           [
-            "SHORTS",
+            "shorts",
             3110
           ]
         ]
