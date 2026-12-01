@@ -110,9 +110,9 @@ func TestParseNumber(t *testing.T) {
 		{"n/a", 0, false, true},
 		{"-3", 0, false, true},
 	} {
-		v, ok, err := parseNumber(c.in)
+		v, ok, err := ParseNumber(c.in)
 		if v != c.want || ok != c.ok || (err != nil) != c.err {
-			t.Errorf("parseNumber(%q) = %v, %v, %v", c.in, v, ok, err)
+			t.Errorf("ParseNumber(%q) = %v, %v, %v", c.in, v, ok, err)
 		}
 	}
 }
@@ -120,7 +120,7 @@ func TestParseNumber(t *testing.T) {
 func TestImportSheetCopiesBytesOnceAndLoads(t *testing.T) {
 	data := t.TempDir()
 	rel, copied, err := ImportSheet(data, sheetPath, "t01", now)
-	if err != nil || !copied || rel != "raw/sheet/2026-01-20/t01.csv" {
+	if err != nil || !copied || rel != "raw/sheet/2026-01-20/t01-090000.csv" {
 		t.Fatalf("first import: %q %v %v", rel, copied, err)
 	}
 	got, _ := os.ReadFile(filepath.Join(data, rel))
@@ -152,7 +152,7 @@ func TestManualReadRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel != "raw/manual/2026-01-07/20260120T170000Z-t01-A2-tiktok.json" {
+	if rel != "raw/manual/2026-01-07/20260120T170000.000Z-t01-A2-tiktok.json" {
 		t.Fatalf("path %s", rel)
 	}
 	b, _ := os.ReadFile(filepath.Join(data, rel))
@@ -186,7 +186,7 @@ func TestManualDailyBucketStandsAtTheEndOfItsDay(t *testing.T) {
 	if !strings.HasPrefix(rel, "raw/manual/2026-01-20/") {
 		t.Fatalf("filed under %s, want the read date", rel)
 	}
-	b := []byte(`{"piece":"t01-A1","platform":"youtube","read_at":"2026-01-20T09:00:00-08:00","kind":"daily","through":"2026-01-12","source":"studio_export","entered_at":"2026-01-20T09:00:00-08:00","numbers":{"shares":4}}`)
+	b := []byte(`{"piece":"t01-A1","platform":"youtube","read_at":"2026-01-20T09:00:00-08:00","kind":"daily","through":"2026-01-12","source":"studio_export","entered_at":"2026-01-20T09:00:00.000-08:00","numbers":{"shares":4}}`)
 	r, err := ParseManual(b, "x.json")
 	if err != nil {
 		t.Fatal(err)
@@ -228,6 +228,112 @@ func TestLoadSkipsFinderFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Load(data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportingAnEditedSheetTheSameDayKeepsBothCopies(t *testing.T) {
+	data := t.TempDir()
+	first, _, err := ImportSheet(data, sheetPath, "t01", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := filepath.Join(t.TempDir(), "sheet.csv")
+	b := strings.ReplaceAll(string(readSheet(t)), "https://example.com/tiktok/a1", "https://example.com/tiktok/a1-new")
+	if err := os.WriteFile(edited, []byte(b), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second, copied, err := ImportSheet(data, edited, "t01", now.Add(time.Hour))
+	if err != nil || !copied || second == first {
+		t.Fatalf("second import %q %v %v", second, copied, err)
+	}
+	set, err := Load(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range set.Posts {
+		if p.ID == "t01-A1-tiktok" && p.URL != "https://example.com/tiktok/a1-new" {
+			t.Fatalf("the later import did not win: %s", p.URL)
+		}
+	}
+}
+
+func entry(views float64, readAt time.Time) Entry {
+	var nums content.Numbers
+	nums.Set("views", views)
+	return Entry{Piece: "t01-A1", Platform: content.TikTok, ReadAt: readAt, Source: content.Manual, Numbers: nums}
+}
+
+func TestAReplacingReadDropsTheOneItNames(t *testing.T) {
+	data := t.TempDir()
+	if _, _, err := ImportSheet(data, sheetPath, "t01", now); err != nil {
+		t.Fatal(err)
+	}
+	typo, err := WriteManual(data, entry(12340, now.Add(-10*time.Minute)), now.Add(-10*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix := entry(1234, now.Add(-10*time.Minute))
+	fix.Replaces = typo
+	if _, err := WriteManual(data, fix, now); err != nil {
+		t.Fatal(err)
+	}
+	set, err := Load(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range set.Reads {
+		if r.Path == typo {
+			t.Fatal("the replaced Raw read is still loaded")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(data, typo)); err != nil {
+		t.Fatal("the replaced Raw read must stay on disk, unedited")
+	}
+	dangling := entry(5, now)
+	dangling.Replaces = "raw/manual/2026-01-20/nothing.json"
+	if _, err := WriteManual(data, dangling, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(data); err == nil {
+		t.Fatal("a replaces field naming no Raw read was accepted")
+	}
+}
+
+func TestTheMostRecentlyEnteredPublishTimeWins(t *testing.T) {
+	data := t.TempDir()
+	if _, _, err := ImportSheet(data, sheetPath, "t01", now); err != nil {
+		t.Fatal(err)
+	}
+	early := time.Date(2026, 1, 5, 17, 2, 0, 0, content.Pacific)
+	late := time.Date(2026, 1, 5, 17, 9, 0, 0, content.Pacific)
+	a := entry(10, time.Date(2026, 1, 9, 17, 0, 0, 0, content.Pacific))
+	a.PublishedAt = &early
+	b := entry(20, time.Date(2026, 1, 7, 17, 0, 0, 0, content.Pacific))
+	b.PublishedAt = &late
+	if _, err := WriteManual(data, a, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteManual(data, b, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	set, err := Load(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range set.Posts {
+		if p.ID == "t01-A1-tiktok" && !p.Published.Equal(late) {
+			t.Fatalf("published %v, want the later entry's %v even though its read is older", p.Published, late)
+		}
+	}
+}
+
+func TestEntriesInTheSameSecondDoNotCollide(t *testing.T) {
+	data := t.TempDir()
+	if _, err := WriteManual(data, entry(1, now), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteManual(data, entry(2, now), now.Add(3*time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 }

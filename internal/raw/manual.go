@@ -10,8 +10,9 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
-// Entry is a reading Darrell typed in. Through is set only for a daily
-// bucket: the last Pacific day the platform's total covers.
+// Entry is a Raw read Darrell typed in. Through is set only for a daily
+// bucket: the last Pacific day the platform's total covers. Replaces names an
+// earlier manual Raw read (path relative to data/) that this one corrects.
 type Entry struct {
 	Piece       content.PieceID
 	Platform    content.Platform
@@ -19,6 +20,7 @@ type Entry struct {
 	Through     *time.Time
 	Source      content.Source
 	PublishedAt *time.Time
+	Replaces    string
 	Numbers     content.Numbers
 }
 
@@ -33,6 +35,7 @@ type manualFile struct {
 	Source      string              `json:"source"`
 	PublishedAt string              `json:"published_at,omitempty"`
 	EnteredAt   string              `json:"entered_at"`
+	Replaces    string              `json:"replaces,omitempty"`
 	Numbers     map[string]*float64 `json:"numbers"`
 }
 
@@ -49,7 +52,8 @@ func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 		ReadAt:    e.ReadAt.In(content.Pacific).Format(time.RFC3339),
 		Kind:      string(content.Poll),
 		Source:    string(e.Source),
-		EnteredAt: entered.In(content.Pacific).Format(time.RFC3339),
+		EnteredAt: entered.In(content.Pacific).Format(enteredLayout),
+		Replaces:  e.Replaces,
 		Numbers:   map[string]*float64{},
 	}
 	if e.Through != nil {
@@ -70,12 +74,14 @@ func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 	post := e.Piece.Post(e.Platform)
 	rel := filepath.ToSlash(filepath.Join("raw", "manual",
 		e.ReadAt.In(content.Pacific).Format(time.DateOnly),
-		entered.UTC().Format("20060102T150405Z")+"-"+string(post)+".json"))
+		entered.UTC().Format("20060102T150405.000Z")+"-"+string(post)+".json"))
 	if _, err := ParseManual(b, rel); err != nil {
 		return "", err
 	}
 	return rel, writeNew(filepath.Join(dataDir, rel), b)
 }
+
+const enteredLayout = "2006-01-02T15:04:05.000Z07:00"
 
 func ParseManual(b []byte, path string) (Read, error) {
 	var f manualFile
@@ -102,7 +108,14 @@ func ParseManual(b []byte, path string) (Read, error) {
 	if err != nil {
 		return fail("read_at: %v", err)
 	}
-	r := Read{Path: path, Post: content.PieceID(f.Piece).Post(platform), ReadAt: readAt, AsOf: readAt, Source: source}
+	entered, err := time.Parse(time.RFC3339, f.EnteredAt)
+	if err != nil {
+		return fail("entered_at: %v", err)
+	}
+	r := Read{Path: path, Post: content.PieceID(f.Piece).Post(platform), ReadAt: readAt, AsOf: readAt, Source: source, EnteredAt: &entered, Replaces: f.Replaces}
+	if r.Replaces == path {
+		return fail("a Raw read cannot replace itself")
+	}
 	switch content.Kind(f.Kind) {
 	case content.Poll:
 		r.Kind = content.Poll

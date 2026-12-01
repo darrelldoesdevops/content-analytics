@@ -11,9 +11,9 @@ import (
 )
 
 // TestNoMetricCanDefaultToZero is a lint over every Go file in the module. A
-// metric must never live in a plain number field (Views int64) or in a map
-// keyed by Metric (m["views"] gives 0 when unread). Use Numbers, whose Get
-// says whether the number was read, or a pointer.
+// metric must never live in a plain number struct field (Views int64) or in a
+// map from a Metric to a number or from a string to a float (m["views"] gives 0 when
+// unread). Use Numbers, whose Get says whether the number was read, or a pointer.
 func TestNoMetricCanDefaultToZero(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
@@ -58,14 +58,17 @@ type Row struct {
 	Title string
 }
 var seen = map[content.Metric]float64{}
+var byName = map[string]float64{}
+var columns = map[string]int{}
+func ok(views float64) {}
 `
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "bad.go", src, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := zeroDefaults(fset, f); len(got) != 3 {
-		t.Fatalf("want 3 findings (Views, AverageWatchSeconds, the map), got %d: %v", len(got), got)
+	if got := zeroDefaults(fset, f); len(got) != 4 {
+		t.Fatalf("want 4 findings (Views, AverageWatchSeconds, both maps), got %d: %v", len(got), got)
 	}
 }
 
@@ -81,18 +84,20 @@ func zeroDefaults(fset *token.FileSet, f *ast.File) []string {
 			return n.Name.Name != "Numbers"
 		case *ast.FuncDecl:
 			return !isNumbersMethod(n)
-		case *ast.Field:
-			if !isPlainNumber(n.Type) {
-				return true
-			}
-			for _, name := range n.Names {
-				if metricNames[squash(name.Name)] {
-					out = append(out, fset.Position(name.Pos()).String()+": field "+name.Name+" holds a metric as a plain number, which reads as 0 when missing")
+		case *ast.StructType:
+			for _, field := range n.Fields.List {
+				if !isPlainNumber(field.Type) {
+					continue
+				}
+				for _, name := range field.Names {
+					if metricNames[squash(name.Name)] {
+						out = append(out, fset.Position(name.Pos()).String()+": field "+name.Name+" holds a metric as a plain number, which reads as 0 when missing")
+					}
 				}
 			}
 		case *ast.MapType:
-			if isMetric(n.Key) && isPlainNumber(n.Value) {
-				out = append(out, fset.Position(n.Pos()).String()+": a map from Metric to a number gives 0 for a missing metric; use content.Numbers")
+			if (isMetric(n.Key) && isPlainNumber(n.Value)) || (isString(n.Key) && isFloat(n.Value)) {
+				out = append(out, fset.Position(n.Pos()).String()+": a map to a plain number gives 0 for a missing key; use content.Numbers or a pointer value")
 			}
 		}
 		return true
@@ -124,6 +129,16 @@ func isPlainNumber(e ast.Expr) bool {
 		return true
 	}
 	return false
+}
+
+func isFloat(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && (id.Name == "float64" || id.Name == "float32")
+}
+
+func isString(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "string"
 }
 
 func isMetric(e ast.Expr) bool {

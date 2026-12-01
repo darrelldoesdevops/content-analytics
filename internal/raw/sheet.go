@@ -97,7 +97,7 @@ func ParseSheet(b []byte, batch, path string) (Set, error) {
 
 		var nums content.Numbers
 		for i, m := range metricCols {
-			v, ok, err := parseNumber(row[i])
+			v, ok, err := ParseNumber(row[i])
 			if err != nil {
 				return Set{}, fmt.Errorf("%s: %s: %w", where, m, err)
 			}
@@ -134,23 +134,24 @@ func optionalTime(s string) (*time.Time, error) {
 	return &t, nil
 }
 
-// parseNumber returns ok=false for a blank cell: a number not read is absent.
-func parseNumber(s string) (float64, bool, error) {
+// ParseNumber reads a number as typed by hand: "1,234" and "12.5%" are
+// accepted. ok is false for a blank: a number not read is absent.
+func ParseNumber(s string) (v float64, ok bool, err error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, false, nil
 	}
 	clean := strings.TrimSuffix(strings.ReplaceAll(s, ",", ""), "%")
-	v, err := strconv.ParseFloat(clean, 64)
+	v, err = strconv.ParseFloat(clean, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
-		return 0, false, fmt.Errorf("%q is not a number (leave the cell blank if it was not read)", s)
+		return 0, false, fmt.Errorf("%q is not a number (leave it out if it was not read)", s)
 	}
 	return v, true, nil
 }
 
-// ImportSheet copies a batch sheet into dataDir/raw/sheet/<today>/<batch>.csv
-// byte for byte, after checking it parses. Importing the same bytes again is a
-// no-op that returns the existing copy.
+// ImportSheet copies a batch sheet byte for byte into
+// dataDir/raw/sheet/<today>/<batch>-<HHMMSS>.csv, after checking it parses.
+// Importing the same bytes as the latest copy is a no-op that returns it.
 func ImportSheet(dataDir, src, batch string, now time.Time) (rel string, copied bool, err error) {
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -159,14 +160,19 @@ func ImportSheet(dataDir, src, batch string, now time.Time) (rel string, copied 
 	if _, err := ParseSheet(b, batch, src); err != nil {
 		return "", false, err
 	}
-	existing, _ := filepath.Glob(filepath.Join(dataDir, "raw", "sheet", "*", batch+".csv"))
-	for _, path := range existing {
-		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
-			rel, err := filepath.Rel(dataDir, path)
+	copies, err := filepath.Glob(filepath.Join(dataDir, "raw", "sheet", "*", batch+"-*.csv"))
+	if err != nil {
+		return "", false, err
+	}
+	if len(copies) > 0 {
+		latest := copies[len(copies)-1]
+		if old, err := os.ReadFile(latest); err == nil && bytes.Equal(old, b) {
+			rel, err := filepath.Rel(dataDir, latest)
 			return filepath.ToSlash(rel), false, err
 		}
 	}
-	rel = filepath.ToSlash(filepath.Join("raw", "sheet", now.In(content.Pacific).Format(time.DateOnly), batch+".csv"))
+	local := now.In(content.Pacific)
+	rel = filepath.ToSlash(filepath.Join("raw", "sheet", local.Format(time.DateOnly), batch+"-"+local.Format("150405")+".csv"))
 	if err := writeNew(filepath.Join(dataDir, rel), b); err != nil {
 		return "", false, err
 	}

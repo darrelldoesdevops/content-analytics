@@ -2,10 +2,12 @@
 //
 // A Raw read is kept exactly as it arrived and never edited. Load parses every
 // Raw read into Posts and Reads; it fails on any file it cannot parse, so a
-// rebuild never silently drops a reading.
+// rebuild never silently drops one.
 //
-// Sources: "sheet" holds batch sheets copied byte for byte (<batch>.csv), and
-// "manual" holds readings Darrell typed in (one JSON file per entry).
+// Sources: "sheet" holds batch sheets copied byte for byte
+// (<batch>-<HHMMSS>.csv), and "manual" holds numbers Darrell typed in (one
+// JSON file per entry). A manual Raw read may name an earlier one it replaces,
+// which is how a typo is fixed without editing a file.
 package raw
 
 import (
@@ -31,6 +33,8 @@ type Read struct {
 	Kind        content.Kind
 	Source      content.Source
 	PublishedAt *time.Time
+	EnteredAt   *time.Time
+	Replaces    string
 	Numbers     content.Numbers
 }
 
@@ -54,9 +58,50 @@ type rawFile struct {
 	date   string
 }
 
-// Load parses every Raw read under dataDir/raw, oldest date folder first, and
-// merges the Posts they describe. Where two Raw reads disagree, the later one wins.
+// Load parses every Raw read under dataDir/raw, oldest date folder first.
+//
+// Posts come from batch sheets; a later sheet import overrides an earlier one
+// field by field. A published time given with a manual Raw read overrides the
+// sheet's, the most recently entered one winning. A Raw read named in another's
+// replaces field is left out.
 func Load(dataDir string) (Set, error) {
+	files, err := list(dataDir)
+	if err != nil {
+		return Set{}, err
+	}
+	var set Set
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
+		if err != nil {
+			return Set{}, err
+		}
+		switch {
+		case f.source == "sheet" && strings.HasSuffix(f.rel, ".csv"):
+			batch, _, _ := strings.Cut(strings.TrimSuffix(filepath.Base(f.rel), ".csv"), "-")
+			s, err := ParseSheet(b, batch, f.rel)
+			if err != nil {
+				return Set{}, err
+			}
+			set.Posts = append(set.Posts, s.Posts...)
+			set.Reads = append(set.Reads, s.Reads...)
+		case f.source == "manual" && strings.HasSuffix(f.rel, ".json"):
+			r, err := ParseManual(b, f.rel)
+			if err != nil {
+				return Set{}, err
+			}
+			set.Reads = append(set.Reads, r)
+		default:
+			return Set{}, fmt.Errorf("%s: no reader for this Raw read", f.rel)
+		}
+	}
+	if set.Reads, err = dropReplaced(set.Reads); err != nil {
+		return Set{}, err
+	}
+	set.Posts = mergePosts(set.Posts, set.Reads)
+	return set, nil
+}
+
+func list(dataDir string) ([]rawFile, error) {
 	root := filepath.Join(dataDir, "raw")
 	var files []rawFile
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -87,10 +132,7 @@ func Load(dataDir string) (Set, error) {
 		return nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
-		return Set{}, nil
-	}
-	if err != nil {
-		return Set{}, err
+		return nil, nil
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		if files[i].date != files[j].date {
@@ -98,34 +140,35 @@ func Load(dataDir string) (Set, error) {
 		}
 		return files[i].rel < files[j].rel
 	})
+	return files, err
+}
 
-	var set Set
-	for _, f := range files {
-		b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
-		if err != nil {
-			return Set{}, err
+func dropReplaced(reads []Read) ([]Read, error) {
+	byPath := map[string]Read{}
+	for _, r := range reads {
+		byPath[r.Path] = r
+	}
+	replaced := map[string]bool{}
+	for _, r := range reads {
+		if r.Replaces == "" {
+			continue
 		}
-		switch {
-		case f.source == "sheet" && strings.HasSuffix(f.rel, ".csv"):
-			batch := strings.TrimSuffix(filepath.Base(f.rel), ".csv")
-			s, err := ParseSheet(b, batch, f.rel)
-			if err != nil {
-				return Set{}, err
-			}
-			set.Posts = append(set.Posts, s.Posts...)
-			set.Reads = append(set.Reads, s.Reads...)
-		case f.source == "manual" && strings.HasSuffix(f.rel, ".json"):
-			r, err := ParseManual(b, f.rel)
-			if err != nil {
-				return Set{}, err
-			}
-			set.Reads = append(set.Reads, r)
-		default:
-			return Set{}, fmt.Errorf("%s: no reader for this Raw read", f.rel)
+		old, ok := byPath[r.Replaces]
+		if !ok {
+			return nil, fmt.Errorf("%s replaces %s, which is not a Raw read", r.Path, r.Replaces)
+		}
+		if old.Post != r.Post {
+			return nil, fmt.Errorf("%s replaces %s, a read of another Post", r.Path, r.Replaces)
+		}
+		replaced[r.Replaces] = true
+	}
+	kept := reads[:0:0]
+	for _, r := range reads {
+		if !replaced[r.Path] {
+			kept = append(kept, r)
 		}
 	}
-	set.Posts = mergePosts(set.Posts, set.Reads)
-	return set, nil
+	return kept, nil
 }
 
 func mergePosts(posts []content.Post, reads []Read) []content.Post {
@@ -148,8 +191,15 @@ func mergePosts(posts []content.Post, reads []Read) []content.Post {
 			cur.Published = p.Published
 		}
 	}
+	var published []Read
 	for _, r := range reads {
-		if p, ok := byID[r.Post]; ok && r.PublishedAt != nil {
+		if r.PublishedAt != nil && r.EnteredAt != nil {
+			published = append(published, r)
+		}
+	}
+	sort.SliceStable(published, func(i, j int) bool { return published[i].EnteredAt.Before(*published[j].EnteredAt) })
+	for _, r := range published {
+		if p, ok := byID[r.Post]; ok {
 			p.Published = r.PublishedAt
 		}
 	}
