@@ -1,0 +1,123 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [
+    {
+      "name": "day",
+      "columnType": "DIMENSION",
+      "dataType": "STRING"
+    },
+    {
+      "name": "views",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "engagedViews",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "shares",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "averageViewDuration",
+      "columnType": "METRIC",
+      "dataType": "FLOAT"
+    },
+    {
+      "name": "averageViewPercentage",
+      "columnType": "METRIC",
+      "dataType": "FLOAT"
+    },
+    {
+      "name": "subscribersGained",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    }
+  ],
+  "rows": [
+    [
+      "2026-01-12",
+      1200,
+      960,
+      30,
+      19.0,
+      71.0,
+      12
+    ],
+    [
+      "2026-01-13",
+      800,
+      640,
+      20,
+      18.8,
+      70.64,
+      8
+    ],
+    [
+      "2026-01-14",
+      500,
+      400,
+      12,
+      18.6,
+      70.29,
+      5
+    ],
+    [
+      "2026-01-15",
+      300,
+      240,
+      7,
+      18.4,
+      69.94,
+      3
+    ],
+    [
+      "2026-01-16",
+      200,
+      160,
+      5,
+      18.2,
+      69.58,
+      2
+    ],
+    [
+      "2026-01-17",
+      150,
+      120,
+      3,
+      18.1,
+      69.22,
+      1
+    ],
+    [
+      "2026-01-18",
+      100,
+      80,
+      2,
+      17.9,
+      68.87,
+      1
+    ],
+    [
+      "2026-01-19",
+      80,
+      64,
+      2,
+      17.7,
+      68.52,
+      0
+    ],
+    [
+      "2026-01-20",
+      60,
+      48,
+      1,
+      17.5,
+      68.16,
+      0
+    ]
+  ]
+}

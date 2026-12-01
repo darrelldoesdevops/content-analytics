@@ -38,7 +38,7 @@ const File = "store.sqlite"
 // The migrations a store has had are in schema_migrations.
 const ContractVersion = 1
 
-var migrations = []string{schema, checkoutSchema}
+var migrations = []string{schema, checkoutSchema, postTypes}
 
 const busy = "_pragma=busy_timeout(5000)"
 
@@ -286,8 +286,8 @@ func derive(tx *sql.Tx, set raw.Set) (Summary, error) {
 			}
 		}
 		_, basis := p.AgeOrigin()
-		if _, err := tx.Exec(`INSERT INTO posts (id, piece_id, platform, url, planned_publish_at, published_at, age_from) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			string(p.ID), string(p.Piece), string(p.Platform), nullable(p.URL), timeOrNull(p.Planned), timeOrNull(p.Published), string(basis)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO posts (id, piece_id, platform, url, planned_publish_at, published_at, age_from, post_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(p.ID), string(p.Piece), string(p.Platform), nullable(p.URL), timeOrNull(p.Planned), timeOrNull(p.Published), string(basis), nullable(string(p.Type))); err != nil {
 			return Summary{}, err
 		}
 	}

@@ -1,0 +1,25 @@
+{
+  "at": "2026-01-20T09:00:00-08:00",
+  "polls": [
+    {
+      "etag": "madeUpEtagVideos",
+      "items": [
+        {
+          "etag": "madeUpEtagVideo4",
+          "id": "Shrt0000004",
+          "kind": "youtube#video",
+          "statistics": {
+            "commentCount": "27",
+            "favoriteCount": "0",
+            "viewCount": "3420"
+          }
+        }
+      ],
+      "kind": "youtube#videoListResponse",
+      "pageInfo": {
+        "resultsPerPage": 1,
+        "totalResults": 1
+      }
+    }
+  ]
+}

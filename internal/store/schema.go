@@ -327,6 +327,11 @@ CREATE TRIGGER checkout_reads_no_delete BEFORE DELETE ON checkout_reads BEGIN SE
 CREATE TRIGGER checkout_reads_no_overwrite BEFORE INSERT ON checkout_reads WHEN EXISTS (SELECT 1 FROM checkout_reads o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'checkout_reads is insert-only: a row with this key is already recorded'); END;
 `
 
+const postTypes = `
+ALTER TABLE listed_posts ADD COLUMN post_type TEXT CHECK (post_type IN ('short', 'long_form', 'live'));
+ALTER TABLE posts ADD COLUMN post_type TEXT CHECK (post_type IN ('short', 'long_form', 'live'));
+`
+
 type tableDoc struct {
 	name    string
 	meaning string
@@ -378,6 +383,7 @@ var contract = []tableDoc{
 		{"planned_publish_at", "Scheduled publish time; NULL when unknown.", timeUnit},
 		{"published_at", "Actual publish time; NULL when not yet confirmed.", timeUnit},
 		{"age_from", "What ages are measured from: published (published_at), planned (planned_publish_at) or unknown.", ""},
+		{"post_type", "What the Platform says the Post is: short, long_form or live, from the latest listing that said; NULL when the Platform has not said.", ""},
 	}},
 	{"numbers", "Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours) stay here.", []columnDoc{
 		{"post_id", "posts.id.", ""},
@@ -528,6 +534,7 @@ var contract = []tableDoc{
 		{"published_at", "Publish time the Platform gave; NULL when not given.", "UTC, RFC 3339 with fractions"},
 		{"raw_path", "The archived response it came from, relative to data/.", ""},
 		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+		{"post_type", "short, long_form or live, as the Platform gave it (YouTube creatorContentType); NULL when not given.", ""},
 	}},
 	{"daily_passes", "The record: one row per Pacific day that had its full Daily pass, insert-only. A day with a row only gets short passes.", []columnDoc{
 		{"pass_date", "Pacific day of the Daily pass.", "YYYY-MM-DD, Pacific"},

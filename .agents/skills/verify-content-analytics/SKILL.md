@@ -17,7 +17,7 @@ From the repo root:
 RUN_ID=$(date +%Y%m%d-%H%M%S)
 RUN=_work/verify/$RUN_ID            # _work/ is gitignored; evidence stays here
 mkdir -p "$RUN/evidence"
-go build -tags verify -o "$RUN/ca" ./cmd/ca   # verification build: adds --fake and CA_NOW
+go build -tags verify -o "$RUN/ca" ./cmd/ca   # verification build: adds --fake, --youtube and CA_NOW
 DATA=$(.agents/skills/verify-content-analytics/scripts/scratch-data.sh "$PWD/$RUN")
 ```
 
@@ -35,7 +35,7 @@ If `origin` is anything but the scratch `remote.git`, stop: you are pointed at a
 
 ## Drive
 
-Every command takes `--data "$DATA"`. Times in `ca read --at` are Pacific. The fixtures are dated January 2026, so fix the clock with `CA_NOW` (RFC 3339 or `"YYYY-MM-DD HH:MM"` Pacific) on every command; without it, `ca` uses the machine's clock and nothing in the fixtures is due. Only the verification build reads `CA_NOW` or takes `--fake`; a `ca` built without `-tags verify` (the one the LaunchAgent runs) ignores both. Seed data is `testdata/t01-sheet.csv` (Batch t01, Posts published Jan 5 and 6, 2026) and the fake collector `testdata/pass/fake/`. The feature map is in [`features/`](features/README.md); each file is a recipe.
+Every command takes `--data "$DATA"`. Times in `ca read --at` are Pacific. The fixtures are dated January 2026, so fix the clock with `CA_NOW` (RFC 3339 or `"YYYY-MM-DD HH:MM"` Pacific) on every command; without it, `ca` uses the machine's clock and nothing in the fixtures is due. Only the verification build reads `CA_NOW` or takes `--fake` or `--youtube`; a `ca` built without `-tags verify` (the one the LaunchAgent runs) has none of them. Seed data is `testdata/t01-sheet.csv` (Batch t01, Posts published Jan 5 and 6, 2026) the fake collector `testdata/pass/fake/`, and the made-up Google `testdata/pass/youtube/`. The feature map is in [`features/`](features/README.md); each file is a recipe.
 
 `$DATA/store.sqlite` is the record and `$DATA/store.sql` its committed dump. Inspect with `sqlite3 -readonly`; write to it with plain `sqlite3` only in the store journeys, and close it before running `ca`.
 
