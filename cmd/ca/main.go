@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/datarepo"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
@@ -26,11 +27,14 @@ func main() {
 }
 
 const usage = `usage:
-  ca import-sheet <sheet.csv> --batch <batch>
-  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--replaces RAW-PATH]
+  ca import-sheet <sheet.csv> --batch <batch> [--no-push]
+  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--replaces RAW-PATH] [--no-push]
   ca rebuild
   ca show [batch|piece|post]
-every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
+every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
+when DIR is a git clone, import-sheet and read commit the new Raw read there and push it; --no-push only commits`
+
+const noPushUsage = "commit the new Raw read in --data but do not push it"
 
 type printer struct {
 	w   io.Writer
@@ -109,6 +113,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string, most int) ([]string, err
 
 func importSheet(fs *flag.FlagSet, data *string, args []string, out *printer, now time.Time) error {
 	batch := fs.String("batch", "", "batch name, for example sc01")
+	noPush := fs.Bool("no-push", false, noPushUsage)
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -125,7 +130,21 @@ func importSheet(fs *flag.FlagSet, data *string, args []string, out *printer, no
 	} else {
 		out.printf("already imported as %s\n", rel)
 	}
-	return rebuild(out, *data)
+	if err := rebuild(out, *data); err != nil {
+		return err
+	}
+	return save(out, *data, !*noPush, "import-sheet "+*batch, rel)
+}
+
+func save(out *printer, data string, push bool, message string, paths ...string) error {
+	line, err := datarepo.Save(data, message, push, paths...)
+	if err != nil {
+		return fmt.Errorf("%s is written but not committed in %s: %w", strings.Join(paths, ", "), data, err)
+	}
+	if line != "" {
+		out.printf("%s\n", line)
+	}
+	return nil
 }
 
 func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.Time) error {
@@ -134,6 +153,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	source := fs.String("source", string(content.Manual), "manual, studio_export or api")
 	published := fs.String("published-at", "", "the Post's actual publish time, if known")
 	replaces := fs.String("replaces", "", "path of an earlier manual Raw read this one corrects")
+	noPush := fs.Bool("no-push", false, noPushUsage)
 	var nums content.Numbers
 	for _, m := range content.Metrics() {
 		name := strings.ReplaceAll(string(m.Name), "_", "-")
@@ -225,6 +245,9 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if err := rebuild(out, *data); err != nil {
 		return err
 	}
+	if err := save(out, *data, !*noPush, "read "+string(post), rel); err != nil {
+		return err
+	}
 	if err := warnAlreadyServed(out, *data, rel, nums); err != nil {
 		return err
 	}
@@ -241,7 +264,7 @@ func metricFlags() string {
 		}
 		fmt.Fprintf(&b, "  --%-46s %-8s %s\n", strings.ReplaceAll(string(m.Name), "_", "-"), m.Unit, strings.Join(on, " "))
 	}
-	b.WriteString("other flags: --at TIME, --through YYYY-MM-DD (daily bucket), --source manual|studio_export|api, --published-at TIME, --replaces RAW-PATH")
+	b.WriteString("other flags: --at TIME, --through YYYY-MM-DD (daily bucket), --source manual|studio_export|api, --published-at TIME, --replaces RAW-PATH, --no-push")
 	return b.String()
 }
 
