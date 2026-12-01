@@ -148,12 +148,16 @@ func ParseExport(b []byte, rel string) (raw.Collected, error) {
 		}
 		values[k] = append(values[k], v)
 	}
+	var total int64
 	for _, f := range zr.File {
 		name := strings.ToLower(path.Base(f.Name))
 		if !strings.HasSuffix(name, ".csv") {
 			continue
 		}
-		rows, err := readCSV(f)
+		rows, size, err := readCSV(f)
+		if total += size; err == nil && total > MaxZipBytes {
+			err = fmt.Errorf("the ZIP's CSVs unpack to more than %d bytes; a Studio export is far smaller", MaxZipBytes)
+		}
 		if err != nil {
 			return raw.Collected{}, fmt.Errorf("%s: %w", f.Name, err)
 		}
@@ -201,16 +205,34 @@ func keptAt(rel string) (time.Time, error) {
 	return d, nil
 }
 
-func readCSV(f *zip.File) ([][]string, error) {
+// MaxCSVBytes and MaxZipBytes cap what ParseExport unpacks from one CSV and
+// from the whole Studio ZIP.
+const (
+	MaxCSVBytes = 8 << 20
+	MaxZipBytes = 32 << 20
+)
+
+func readCSV(f *zip.File) ([][]string, int64, error) {
+	if f.UncompressedSize64 > MaxCSVBytes {
+		return nil, 0, fmt.Errorf("unpacks to %d bytes, over the %d-byte cap for one CSV", f.UncompressedSize64, MaxCSVBytes)
+	}
 	rc, err := f.Open()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rc.Close() }()
-	b, err := io.ReadAll(rc)
+	b, err := io.ReadAll(io.LimitReader(rc, MaxCSVBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	if len(b) > MaxCSVBytes {
+		return nil, 0, fmt.Errorf("unpacks to more than the %d-byte cap for one CSV", MaxCSVBytes)
+	}
+	rows, err := parseCSV(b)
+	return rows, int64(len(b)), err
+}
+
+func parseCSV(b []byte) ([][]string, error) {
 	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(b, []byte("\ufeff"))))
 	rows, err := r.ReadAll()
 	if err != nil {

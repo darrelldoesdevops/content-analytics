@@ -152,6 +152,20 @@ func TestParseExport(t *testing.T) {
 		}
 	})
 
+	t.Run("a CSV or a whole ZIP that unpacks past its cap is refused", func(t *testing.T) {
+		big := "Date,Video Views\n" + strings.Repeat("x", tiktok.MaxCSVBytes)
+		if _, err := raw.Parse(tiktok.ExportSource, zipOf(t, map[string]string{"Overview.csv": big}), kept); err == nil || !strings.Contains(err.Error(), "cap for one CSV") {
+			t.Fatalf("one oversized CSV: %v", err)
+		}
+		files := map[string]string{}
+		for i := range tiktok.MaxZipBytes/tiktok.MaxCSVBytes + 1 {
+			files["Other"+strconv.Itoa(i)+".csv"] = "Date\n" + strings.Repeat("x", tiktok.MaxCSVBytes-16)
+		}
+		if _, err := raw.Parse(tiktok.ExportSource, zipOf(t, files), kept); err == nil || !strings.Contains(err.Error(), "unpack to more than") {
+			t.Fatalf("an oversized ZIP: %v", err)
+		}
+	})
+
 	t.Run("a ZIP with none of the known CSVs is refused", func(t *testing.T) {
 		if _, err := raw.Parse(tiktok.ExportSource, zipOf(t, map[string]string{"Gender.csv": "Date,Female\nJanuary 9,1\n"}), kept); err == nil {
 			t.Fatal("accepted")

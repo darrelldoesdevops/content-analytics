@@ -69,9 +69,12 @@ func Start(profile string, window bool) (*Chrome, error) {
 	return &Chrome{ctx: ctx, cancel: func() { cancelTab(); cancelAlloc() }, Wait: 30 * time.Second}, nil
 }
 
+// Close shuts Chrome down cleanly, so it writes its cookies to the profile
+// before it exits.
 func (c *Chrome) Close() error {
+	err := chromedp.Cancel(c.ctx)
 	c.cancel()
-	return nil
+	return err
 }
 
 // Open loads pageURL in the tab and returns where the tab landed with the

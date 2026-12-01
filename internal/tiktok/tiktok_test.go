@@ -3,6 +3,7 @@ package tiktok_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -169,7 +170,15 @@ func TestPass(t *testing.T) {
 		}
 	})
 
-	t.Run("no cookie value or auth header reaches a Raw read or the store", func(t *testing.T) {
+	t.Run("no cookie value or auth header reaches a Raw read, the store, store.sql or the pass result", func(t *testing.T) {
+		if s.Browser.SecretsReturned == 0 {
+			t.Fatal("the fake Studio returned no cookie or token header, so this proves nothing")
+		}
+		for _, secret := range []string{studiofake.SessionValue, studiofake.TokenValue, studiofake.TokenHeader} {
+			if strings.Contains(fmt.Sprintf("%+v", res), secret) {
+				t.Errorf("the pass result holds %q", secret)
+			}
+		}
 		db, err := store.OpenRecord(data)
 		if err != nil {
 			t.Fatal(err)

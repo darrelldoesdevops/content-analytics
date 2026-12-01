@@ -23,14 +23,16 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/chrome"
 	"github.com/darrelldoesdevops/content-analytics/internal/tiktok"
 )
 
-// SessionValue and TokenValue are the made-up secrets the fake browser
-// sends. A test proves neither reaches a Raw read or a log.
+// SessionValue and TokenValue are the made-up secrets the fake browser sends
+// and the fake Studio returns. Tests prove neither reaches a Raw read, the
+// store or the output.
 const (
 	SessionValue = "made-up-session-value-7f3a9c"
 	TokenValue   = "made-up-token-header-4e8b21"
@@ -121,6 +123,8 @@ func handler(dir string, f fixture) http.Handler {
 		serve("studio.zip", "application/zip")(w, r)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: tiktok.SessionCookie, Value: SessionValue, Path: "/"})
+		w.Header().Set(TokenHeader, TokenValue)
 		if r.URL.Path != tiktok.LoginPage {
 			c, err := r.Cookie(tiktok.SessionCookie)
 			if f.LoggedOut == "redirect" || err != nil || c.Value != SessionValue || r.Header.Get(TokenHeader) != TokenValue {
@@ -133,10 +137,13 @@ func handler(dir string, f fixture) http.Handler {
 }
 
 // Browser reaches a Studio over plain HTTP. Open ignores match: each fake
-// page answers with the response its real page would load.
+// page answers with the response its real page would load. Every Studio
+// response sets the session cookie and the token header, as a real one
+// might; SecretsReturned counts the responses that carried both.
 type Browser struct {
-	client  *http.Client
-	expires time.Time
+	client          *http.Client
+	expires         time.Time
+	SecretsReturned int
 }
 
 func (b *Browser) Open(page, _ string) (chrome.Page, error) { return b.get(page) }
@@ -167,6 +174,9 @@ func (b *Browser) get(page string) (chrome.Page, error) {
 	}
 	if resp.Request == nil || resp.Request.URL == nil {
 		return chrome.Page{}, errors.New("no final URL")
+	}
+	if resp.Header.Get(TokenHeader) == TokenValue && strings.Contains(strings.Join(resp.Header.Values("Set-Cookie"), ";"), SessionValue) {
+		b.SecretsReturned++
 	}
 	return chrome.Page{URL: resp.Request.URL.String(), Status: resp.StatusCode, Body: body}, nil
 }

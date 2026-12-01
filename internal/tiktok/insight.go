@@ -106,7 +106,7 @@ func parseInsight(b []byte, link string, published *time.Time, at time.Time, pat
 		out = append(out, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: at, Kind: content.Poll, Source: content.API, Numbers: n})
 	}
 	if published != nil && in.HourlyViews != nil && in.HourlyViews.Value != nil {
-		if views, asOf, ok := viewsAt24h(*published, *in.HourlyViews.Value); ok {
+		if views, asOf, ok := viewsAt24h(*published, at, *in.HourlyViews.Value); ok {
 			var day content.Numbers
 			day.Set("views", views)
 			out = append(out, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API, Numbers: day})
@@ -133,10 +133,10 @@ func share(shares []keyShare, key string) *float64 {
 	return nil
 }
 
-func viewsAt24h(published time.Time, hours []hourViews) (float64, time.Time, bool) {
+func viewsAt24h(published, readAt time.Time, hours []hourViews) (float64, time.Time, bool) {
 	byStart := map[int64][]*float64{}
 	for _, h := range hours {
-		if h.Start != nil {
+		if h.Start != nil && !time.Unix(*h.Start, 0).Add(time.Hour).After(readAt) {
 			byStart[*h.Start] = append(byStart[*h.Start], h.Views)
 		}
 	}

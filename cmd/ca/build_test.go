@@ -44,7 +44,7 @@ func TestBuilds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range []string{"CA_NOW", "internal/fake", "internal/verify"} {
+		for _, s := range []string{"CA_NOW", "internal/fake", "internal/verify", "studiofake", "tiktok-fake"} {
 			if bytes.Contains(b, []byte(s)) {
 				t.Errorf("the default build contains %q", s)
 			}
