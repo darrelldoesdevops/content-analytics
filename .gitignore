@@ -1,4 +1,10 @@
-.yt-token.json
-client_secret.json
 .env
+.env.*
+!.env.example
+client_secret*.json
+.yt-token*.json
+.chrome-profile/
+/data/
 _work/
+.claude/worktrees/
+.claude/audio/
