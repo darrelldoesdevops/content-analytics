@@ -26,8 +26,9 @@ CREATE TABLE platform_metrics (
 );
 CREATE TABLE check_ins (
 	name      TEXT PRIMARY KEY,
-	age_hours REAL NOT NULL,
-	metrics   TEXT NOT NULL CHECK (metrics IN ('views', 'all'))
+	age_hours   REAL NOT NULL,
+	limit_hours REAL NOT NULL,
+	metrics     TEXT NOT NULL CHECK (metrics IN ('views', 'all'))
 );
 CREATE TABLE pieces (
 	id    TEXT PRIMARY KEY,
@@ -110,6 +111,7 @@ var contract = []tableDoc{
 	{"check_ins", "The Check-ins every Post is judged at.", []columnDoc{
 		{"name", "24h, 7d or 28d.", ""},
 		{"age_hours", "Post age at which the Check-in falls due.", "hours"},
+		{"limit_hours", "Latest Post age at which a number still counts for the Check-in. A later number stays in numbers and leaves the Check-in not_yet_read.", "hours"},
 		{"metrics", "views: only views are judged; all: every metric.", ""},
 	}},
 	{"pieces", "One row per Piece: one item Darrell made, published as one or more Posts.", []columnDoc{
@@ -126,7 +128,7 @@ var contract = []tableDoc{
 		{"published_at", "Actual publish time; NULL when not yet confirmed.", timeUnit},
 		{"age_from", "What ages are measured from: published (published_at), planned (planned_publish_at) or unknown.", ""},
 	}},
-	{"numbers", "Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h) stay here.", []columnDoc{
+	{"numbers", "Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours) stay here.", []columnDoc{
 		{"post_id", "posts.id.", ""},
 		{"metric", "metrics.name.", ""},
 		{"value", "The running total (or average, or percent) the platform showed.", "metrics.unit"},
@@ -137,16 +139,16 @@ var contract = []tableDoc{
 		{"age_hours", "Post age at as_of, from the time posts.age_from names; NULL when unknown.", "hours"},
 		{"raw_path", "The Raw read it came from, relative to data/.", ""},
 	}},
-	{"observations", "One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and the age it was actually read at.", []columnDoc{
+	{"observations", "One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and no later than its limit_hours, with the age it was actually read at.", []columnDoc{
 		{"post_id", "posts.id.", ""},
 		{"check_in", "check_ins.name.", ""},
 		{"metric", "metrics.name.", ""},
 		{"due_at", "When the Check-in falls due; NULL when the publish time is unknown.", timeUnit},
-		{"status", "read; not_yet_read (exists on the Platform, no number yet); not_on_platform (the Platform has no such number).", ""},
+		{"status", "read; not_yet_read (exists on the Platform, no number between the Check-in's age and its limit_hours yet); not_on_platform (the Platform has no such number).", ""},
 		{"value", "The number; NULL unless status is read. Never 0 for a missing number.", "metrics.unit"},
 		{"read_at", "When the number was actually read; NULL unless read.", timeUnit},
 		{"as_of", "The moment the number stands at; NULL unless read.", timeUnit},
-		{"age_hours", "Post age at as_of, which can be later than the Check-in's age; NULL unless read.", "hours"},
+		{"age_hours", "Post age at as_of, which can be later than the Check-in's age but never past its limit_hours; NULL unless read.", "hours"},
 		{"kind", "poll or daily; NULL unless read.", ""},
 		{"source", "api, studio_export or manual; NULL unless read.", ""},
 		{"raw_path", "The Raw read it came from, relative to data/; NULL unless read.", ""},

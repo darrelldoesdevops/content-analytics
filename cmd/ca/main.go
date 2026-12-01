@@ -230,7 +230,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if err != nil {
 		return err
 	}
-	out.printf("wrote %s with %d number(s); any not due at a Check-in stay in the numbers table\n", rel, nums.Len())
+	out.printf("wrote %s with %d number(s); any that serve no Check-in stay in the numbers table\n", rel, nums.Len())
 	if err := rebuild(out, *data); err != nil {
 		return err
 	}
@@ -312,6 +312,8 @@ func checkAfterPublish(p content.Post, e raw.Entry) error {
 
 // warnAlreadyServed points out a number that arrived after an earlier read
 // already filled its Check-in, which is what a re-typed correction looks like.
+// A number past the Check-in's limit could never have filled it, so it is no
+// correction.
 func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) error {
 	db, err := store.Open(data)
 	if err != nil {
@@ -320,9 +322,11 @@ func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) err
 	defer func() { _ = db.Close() }()
 	rows, err := db.Query(`
 		SELECT o.check_in, o.metric, o.value, o.raw_path
-		FROM observations o JOIN numbers n
-		  ON n.post_id = o.post_id AND n.metric = o.metric AND n.raw_path = ?
-		WHERE o.status = 'read' AND o.raw_path <> ? AND n.as_of >= o.due_at`, rel, rel)
+		FROM observations o
+		JOIN numbers n ON n.post_id = o.post_id AND n.metric = o.metric AND n.raw_path = ?
+		JOIN check_ins c ON c.name = o.check_in
+		WHERE o.status = 'read' AND o.raw_path <> ? AND n.as_of >= o.due_at
+		  AND n.as_of <= strftime('%Y-%m-%dT%H:%M:%SZ', o.due_at, (c.limit_hours - c.age_hours) || ' hours')`, rel, rel)
 	if err != nil {
 		return err
 	}
@@ -423,7 +427,7 @@ func show(out *printer, data, filter string, now time.Time) error {
 			return err
 		}
 		for _, c := range content.CheckIns {
-			table.printf("%s\n", summaryLine(p.ID, c.Name, detail[i], now))
+			table.printf("%s\n", summaryLine(p.ID, c, detail[i], now))
 		}
 	}
 	if err := flush(tw, table); err != nil {
@@ -471,12 +475,14 @@ func flush(tw *tabwriter.Writer, p *printer) error {
 	return tw.Flush()
 }
 
-func summaryLine(post, checkIn string, obs []store.ObservationRow, now time.Time) string {
+// summaryLine says missed once a Check-in's limit has passed with nothing read
+// for it, so a poll taken now would no longer count.
+func summaryLine(post string, c content.CheckIn, obs []store.ObservationRow, now time.Time) string {
 	var read, exists int
 	views, viewsAge := "—", "—"
 	var due *time.Time
 	for _, o := range obs {
-		if o.CheckIn != checkIn {
+		if o.CheckIn != c.Name {
 			continue
 		}
 		due = o.Due
@@ -498,10 +504,12 @@ func summaryLine(post, checkIn string, obs []store.ObservationRow, now time.Time
 		status = "read"
 	case read > 0:
 		status = "partial"
+	case now.After(due.Add(c.Limit - c.Age)):
+		status = "missed"
 	case !now.Before(*due):
 		status = "due"
 	}
-	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%d/%d", post, checkIn, clock(due), status, views, viewsAge, read, exists)
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%d/%d", post, c.Name, clock(due), status, views, viewsAge, read, exists)
 }
 
 func clock(t *time.Time) string {

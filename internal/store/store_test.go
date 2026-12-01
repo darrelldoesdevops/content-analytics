@@ -65,8 +65,8 @@ func TestRebuildDerivesCheckInsFromTheSheet(t *testing.T) {
 	if r := observation(t, db, "t01-A1-tiktok", "24h", "views"); r.status != "read" || r.value.Float64 != 1500 || r.age.Float64 != 24.17 {
 		t.Errorf("tiktok 24h views %+v, want 1500 read at 24.17h", r)
 	}
-	if r := observation(t, db, "t01-A1-youtube", "24h", "views"); r.status != "read" || r.value.Float64 != 2200 || r.age.Float64 != 73 {
-		t.Errorf("youtube 24h views %+v, want the 72h-sheet read kept at 73h", r)
+	if r := observation(t, db, "t01-A1-youtube", "24h", "views"); r.status != "not_yet_read" || r.value.Valid || r.age.Valid {
+		t.Errorf("youtube 24h views %+v, want missing: its only read, the 72h sheet's at 73h, is past the 48h limit", r)
 	}
 	if r := observation(t, db, "t01-A1-tiktok", "7d", "follows_attributed"); r.status != "read" || !r.value.Valid || r.value.Float64 != 0 {
 		t.Errorf("a typed 0 must stay 0: %+v", r)
@@ -84,6 +84,31 @@ func TestRebuildDerivesCheckInsFromTheSheet(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM observations WHERE value IS NULL AND status = 'read'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("%d read observations without a value", n)
+	}
+}
+
+func TestAReadPastTheLimitStaysInNumbersWithItsRealAge(t *testing.T) {
+	db := rebuilt(t, dataWithSheet(t))
+	var value, age float64
+	err := db.QueryRow(`SELECT value, age_hours FROM numbers WHERE post_id = 't01-A1-youtube' AND metric = 'views'`).Scan(&value, &age)
+	if err != nil || value != 2200 || age != 73 {
+		t.Fatalf("numbers has youtube views %v at %vh (%v), want 2200 at 73h", value, age, err)
+	}
+	if r := observation(t, db, "t01-A1-youtube", "24h", "views"); r.status != "not_yet_read" || r.value.Valid {
+		t.Fatalf("youtube 24h views %+v, want not_yet_read", r)
+	}
+}
+
+func TestCheckInsCarryTheirLimit(t *testing.T) {
+	db := memoryStore(t)
+	for _, c := range []struct {
+		name  string
+		limit float64
+	}{{"24h", 48}, {"7d", 216}, {"28d", 840}} {
+		var got float64
+		if err := db.QueryRow(`SELECT limit_hours FROM check_ins WHERE name = ?`, c.name).Scan(&got); err != nil || got != c.limit {
+			t.Errorf("%s limit_hours %v (%v), want %v", c.name, got, err, c.limit)
+		}
 	}
 }
 
