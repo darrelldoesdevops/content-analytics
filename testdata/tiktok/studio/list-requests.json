@@ -1,0 +1,50 @@
+[
+  {
+    "cursor": 0,
+    "size": 50,
+    "query": {
+      "sort_orders": [
+        {
+          "field_name": "schedule_time",
+          "order": 1
+        }
+      ],
+      "conditions": [
+        {
+          "field": "post_status",
+          "value": "made-up-scheduled"
+        }
+      ]
+    }
+  },
+  {
+    "cursor": 0,
+    "size": 50,
+    "query": {
+      "sort_orders": [
+        {
+          "field_name": "create_time",
+          "order": 2
+        }
+      ],
+      "conditions": [
+        {
+          "field": "post_status",
+          "value": "made-up-published"
+        }
+      ]
+    }
+  },
+  {
+    "cursor": 0,
+    "size": 50,
+    "query": {
+      "conditions": [
+        {
+          "field": "post_status",
+          "value": "made-up-draft"
+        }
+      ]
+    }
+  }
+]

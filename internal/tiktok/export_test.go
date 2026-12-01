@@ -44,7 +44,7 @@ func TestExportWeekly(t *testing.T) {
 
 func TestExportByHand(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"list.json", "list-1.json", "list-33.json", "studio.zip", "insight/7450000000000000001.json"} {
+	for _, name := range []string{"list.json", "list-2.json", "list-3.json", "list-requests.json", "studio.zip", "insight/7450000000000000001.json"} {
 		copyFile(t, filepath.Join(studioDir, name), filepath.Join(dir, name))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "studio.json"), []byte(`{"session_cookie_expires": "2026-07-01T00:00:00Z", "download": "broken", "handle": "made.up.creator"}`), 0o644); err != nil {
@@ -56,7 +56,7 @@ func TestExportByHand(t *testing.T) {
 	t.Run("a broken download says so in the run record and the Posts are still read", func(t *testing.T) {
 		res := runPass(t, data, collectors(s, data), passTime)
 		posts, exp := res.Record.Sources[0], res.Record.Sources[1]
-		if posts.Status != "read" || posts.Listed != 35 || posts.Reads != 2 {
+		if posts.Status != "read" || posts.Listed != 8 || posts.Reads != 2 {
 			t.Fatalf("tiktok %+v; want post 1 read (insight and hourly views) and the Posts Studio has no page for passed over", posts)
 		}
 		want := "the Studio ZIP download broke (the download is not a ZIP: zip: not a valid zip file); drop a ZIP downloaded by hand into data/raw/tiktokexport/2026-01-13/"

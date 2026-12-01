@@ -15,7 +15,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	neturl "net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,11 +33,10 @@ import (
 const ProfileDir = ".chrome-profile"
 
 // Page is what a tab loaded: the URL it landed on after any redirect, and the
-// URL, status and body of the response asked for. Status 0 means no such
-// response arrived.
+// status and body of the response asked for. Status 0 means no such response
+// arrived.
 type Page struct {
 	URL    string
-	From   string
 	Status int
 	Body   []byte
 }
@@ -52,6 +54,7 @@ type Chrome struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	Wait   time.Duration
+	Quiet  time.Duration
 }
 
 // Start runs Chrome on the profile folder: headless for the Daily pass, or
@@ -68,7 +71,7 @@ func Start(profile string, window bool) (*Chrome, error) {
 		cancelAlloc()
 		return nil, fmt.Errorf("start Chrome on %s: %w", profile, err)
 	}
-	return &Chrome{ctx: ctx, cancel: func() { cancelTab(); cancelAlloc() }, Wait: 30 * time.Second}, nil
+	return &Chrome{ctx: ctx, cancel: func() { cancelTab(); cancelAlloc() }, Wait: 30 * time.Second, Quiet: 3 * time.Second}, nil
 }
 
 // Close shuts Chrome down cleanly, so it writes its cookies to the profile
@@ -89,7 +92,6 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 	type response struct {
 		id       network.RequestID
 		loader   cdp.LoaderID
-		url      string
 		status   int
 		finished bool
 	}
@@ -102,7 +104,7 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 		switch e := ev.(type) {
 		case *network.EventResponseReceived:
 			if e.Response != nil && strings.Contains(e.Response.URL, match) {
-				seen = append(seen, &response{id: e.RequestID, loader: e.LoaderID, url: e.Response.URL, status: int(e.Response.Status)})
+				seen = append(seen, &response{id: e.RequestID, loader: e.LoaderID, status: int(e.Response.Status)})
 			}
 		case *network.EventLoadingFinished:
 			for _, r := range seen {
@@ -143,7 +145,7 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 			if err != nil {
 				return Page{}, fmt.Errorf("%s: read the %s response: %w", pageURL, match, err)
 			}
-			return c.landed(Page{Status: got.status, Body: body, From: got.url})
+			return c.landed(Page{Status: got.status, Body: body})
 		}
 		select {
 		case <-changed:
@@ -153,28 +155,170 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 	}
 }
 
-// Fetch requests url from the page the tab is on, as the page's own scripts
-// would, with the browser's cookies, and returns the response with the URL
-// the tab is on.
-func (c *Chrome) Fetch(url string) (Page, error) {
-	ctx, cancel := context.WithTimeout(c.ctx, c.Wait)
+// Response is one response a page loaded: its URL without the query (which
+// may hold signed parameters), status and body, and the top-level keys of the
+// request body it answered, never their values.
+type Response struct {
+	URL      string
+	Status   int
+	Body     []byte
+	SentKeys []string
+}
+
+// MaxScrolls caps how many times Collect scrolls a page for more responses.
+const MaxScrolls = 30
+
+const scrollDown = `(() => {
+	window.scrollTo(0, document.documentElement.scrollHeight);
+	let n = 0;
+	for (const el of document.querySelectorAll("*")) {
+		const y = getComputedStyle(el).overflowY;
+		if ((y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight + 20) {
+			el.scrollTop = el.scrollHeight;
+			n++;
+		}
+	}
+	return n;
+})()`
+
+// Collect loads pageURL, keeps every response of that page whose URL
+// contains match, then scrolls the page, and every scrollable part of it,
+// until a scroll brings no new such response or MaxScrolls is reached, as a
+// person paging through the list would. It returns the URL the tab landed on
+// and the responses in the order they arrived.
+func (c *Chrome) Collect(pageURL, match string) (string, []Response, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.Wait+MaxScrolls*c.Quiet)
 	defer cancel()
-	quoted, err := json.Marshal(url)
+	type seen struct {
+		id       network.RequestID
+		loader   cdp.LoaderID
+		url      string
+		status   int
+		finished bool
+	}
+	var mu sync.Mutex
+	var all []*seen
+	changed := make(chan struct{}, 1)
+	err := chromedp.Listen(ctx, func(ev any) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch e := ev.(type) {
+		case *network.EventResponseReceived:
+			if e.Response != nil && strings.Contains(e.Response.URL, match) {
+				all = append(all, &seen{id: e.RequestID, loader: e.LoaderID, url: e.Response.URL, status: int(e.Response.Status)})
+			}
+		case *network.EventLoadingFinished:
+			for _, r := range all {
+				if r.id == e.RequestID {
+					r.finished = true
+					select {
+					case changed <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+	})
 	if err != nil {
-		return Page{}, err
+		return "", nil, err
 	}
-	type fetched struct {
-		Status int    `json:"status"`
-		URL    string `json:"url"`
-		Body   string `json:"body"`
-	}
-	r, err := chromedp.Run(ctx, chromedp.Evaluate[fetched](
-		`fetch(`+string(quoted)+`, {credentials: "include"}).then(async r => ({status: r.status, url: r.url, body: await r.text()}))`,
-		chromedp.EvalAwaitPromise))
+	nav, err := chromedp.Call(ctx, page.Navigate, page.NavigateParams{URL: pageURL})
 	if err != nil {
-		return Page{}, fmt.Errorf("fetch %s: %w", url, err)
+		return "", nil, fmt.Errorf("open %s: %w", pageURL, err)
 	}
-	return c.landed(Page{Status: r.Status, Body: []byte(r.Body), From: r.URL})
+	if nav.ErrorText != "" {
+		return "", nil, fmt.Errorf("open %s: %s", pageURL, nav.ErrorText)
+	}
+	finished := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, r := range all {
+			if r.finished && (r.loader == nav.LoaderID || r.loader == "") {
+				n++
+			}
+		}
+		return n
+	}
+	settle := func(first time.Duration) {
+		quiet := time.NewTimer(first)
+		defer quiet.Stop()
+		for {
+			select {
+			case <-changed:
+				quiet.Reset(c.Quiet)
+			case <-quiet.C:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+	settle(c.Wait)
+	for range MaxScrolls {
+		before := finished()
+		if before == 0 {
+			break
+		}
+		if _, err := chromedp.Run(ctx, chromedp.Evaluate[int](scrollDown)); err != nil {
+			break
+		}
+		settle(c.Quiet)
+		if finished() == before {
+			break
+		}
+	}
+	mu.Lock()
+	var keep []seen
+	for _, r := range all {
+		if r.finished && (r.loader == nav.LoaderID || r.loader == "") {
+			keep = append(keep, *r)
+		}
+	}
+	mu.Unlock()
+	var out []Response
+	for _, r := range keep {
+		body, err := c.body(r.id)
+		if err != nil {
+			return "", nil, fmt.Errorf("%s: read a %s response: %w", pageURL, match, err)
+		}
+		out = append(out, Response{URL: withoutQuery(r.url), Status: r.status, Body: body, SentKeys: c.sentKeys(r.id)})
+	}
+	p, err := c.landed(Page{})
+	return p.URL, out, err
+}
+
+func (c *Chrome) sentKeys(id network.RequestID) []string {
+	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+	defer cancel()
+	res, err := chromedp.Call(ctx, network.GetRequestPostData, network.GetRequestPostDataParams{RequestID: id})
+	if err != nil {
+		return nil
+	}
+	return BodyKeys(res.PostData)
+}
+
+// BodyKeys is the sorted top-level keys of a JSON object or a form-encoded
+// request body, never their values; nil for anything else.
+func BodyKeys(b []byte) []string {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(b, &obj) == nil {
+		return slices.Sorted(maps.Keys(obj))
+	}
+	form, err := neturl.ParseQuery(string(b))
+	if err != nil || len(form) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(form))
+}
+
+func withoutQuery(link string) string {
+	u, err := neturl.Parse(link)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery, u.Fragment = "", ""
+	return u.String()
 }
 
 func (c *Chrome) body(id network.RequestID) ([]byte, error) {
@@ -244,12 +388,12 @@ func (o *OnDemand) Open(page, match string) (Page, error) {
 	return c.Open(page, match)
 }
 
-func (o *OnDemand) Fetch(url string) (Page, error) {
+func (o *OnDemand) Collect(pageURL, match string) (string, []Response, error) {
 	c, err := o.chrome()
 	if err != nil {
-		return Page{}, err
+		return "", nil, err
 	}
-	return c.Fetch(url)
+	return c.Collect(pageURL, match)
 }
 
 func (o *OnDemand) Download(page string) (Page, error) {

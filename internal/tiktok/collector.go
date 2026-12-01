@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
+	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/chrome"
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
@@ -31,9 +31,6 @@ type Collector struct {
 func New(b Browser, base, handle string) *Collector {
 	return &Collector{studio: studio{b: b, base: base}, handle: strings.TrimPrefix(strings.TrimSpace(handle), "@")}
 }
-
-// MaxListPages caps how many pages of Studio's list one pass reads.
-const MaxListPages = 20
 
 // Close closes the browser, when it is one that closes.
 func (c *Collector) Close() error {
@@ -54,57 +51,34 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 	if err := c.session(now); err != nil {
 		return pass.Response{}, err
 	}
-	p, err := c.b.Open(c.base+ListPage, ListAPI)
+	at, responses, err := c.b.Collect(c.base+ListPage, ListAPI)
 	if err != nil {
 		return pass.Response{}, err
 	}
-	body, err := landed(p, ListPage)
-	if err == nil {
-		err = answered(ListPage, body)
-	}
-	if err != nil {
+	if _, err := landed(chrome.Page{URL: at, Status: http.StatusOK}, ListPage); err != nil {
 		return pass.Response{}, err
 	}
-	pages := [][]byte{body}
+	var pages [][]byte
 	var notes []string
-	seen := len(listItems(body))
-	from := p.From
-	for len(pages) < MaxListPages {
-		more, cursor := listMore(body)
-		if !more {
-			break
+	for i, r := range responses {
+		body, err := landed(chrome.Page{URL: at, Status: r.Status, Body: r.Body}, ListPage)
+		if err == nil {
+			err = answered(ListPage, body)
 		}
-		got := false
-		for _, next := range nextPages(from, cursor, seen) {
-			p, err := c.b.Fetch(next)
-			if err == nil {
-				body, err = landed(p, ListPage)
-			}
-			if err == nil {
-				err = answered(ListPage, body)
-			}
-			var skip *pass.SkipError
-			if errors.As(err, &skip) {
-				return pass.Response{}, err
-			}
-			page := fmt.Sprintf("list page %d", len(pages)+1)
-			if err != nil {
-				notes = append(notes, fmt.Sprintf("%s: %v", page, err))
-				continue
-			}
-			pages = append(pages, body)
-			n := len(listItems(body))
-			if n == 0 {
-				notes = append(notes, fmt.Sprintf("%s: %s gave no items", page, query(next)))
-				continue
-			}
-			seen += n
-			from, got = next, true
-			break
+		var skip *pass.SkipError
+		if errors.As(err, &skip) {
+			return pass.Response{}, err
 		}
-		if !got {
-			break
+		name := fmt.Sprintf("item_list response %d", i+1)
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("%s: %v", name, err))
+			continue
 		}
+		notes = append(notes, fmt.Sprintf("%s: sent %s; %d items, has_more %v", name, keysOf(r.SentKeys), len(listItems(body)), hasMore(body)))
+		pages = append(pages, body)
+	}
+	if len(pages) == 0 {
+		return pass.Response{}, fmt.Errorf("%s loaded no usable %s response; Studio may have changed (%s)", ListPage, ListAPI, strings.Join(notes, "; "))
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\n  \"at\": %s,\n  \"handle\": %s,\n  \"pages\": [", quote(now.Format(time.RFC3339)), quote(c.handle))
@@ -136,52 +110,16 @@ func listItems(body []byte) []listItem {
 	return l.Items
 }
 
-func listMore(body []byte) (bool, int64) {
+func hasMore(body []byte) bool {
 	var l listing
-	if json.Unmarshal(body, &l) != nil || !l.HasMore {
-		return false, 0
-	}
-	cursor, ok := l.Cursor.int64()
-	return ok, cursor
+	return json.Unmarshal(body, &l) == nil && l.HasMore
 }
 
-func nextPages(from string, cursor int64, seen int) []string {
-	u, err := url.Parse(from)
-	if from == "" || err != nil {
-		return nil
+func keysOf(keys []string) string {
+	if len(keys) == 0 {
+		return "no body keys"
 	}
-	var out []string
-	try := func(key string, v int64) {
-		q := u.Query()
-		if q.Get(key) == strconv.FormatInt(v, 10) {
-			return
-		}
-		q.Set(key, strconv.FormatInt(v, 10))
-		next := *u
-		next.RawQuery = q.Encode()
-		if s := next.String(); !slices.Contains(out, s) {
-			out = append(out, s)
-		}
-	}
-	try("cursor", cursor)
-	try("cursor", int64(seen))
-	try("offset", int64(seen))
-	return out
-}
-
-func query(link string) string {
-	u, err := url.Parse(link)
-	if err != nil {
-		return link
-	}
-	q := u.Query()
-	var parts []string
-	for _, k := range []string{"cursor", "offset", "count"} {
-		if v := q.Get(k); v != "" {
-			parts = append(parts, k+"="+v)
-		}
-	}
-	return strings.Join(parts, " ")
+	return "keys " + strings.Join(keys, ",")
 }
 
 func (c *Collector) Read(now time.Time, due []pass.Due) (pass.Response, error) {
@@ -250,7 +188,6 @@ type archived struct {
 }
 
 type listing struct {
-	Cursor  *flex      `json:"cursor"`
 	HasMore bool       `json:"has_more"`
 	Items   []listItem `json:"item_list"`
 }

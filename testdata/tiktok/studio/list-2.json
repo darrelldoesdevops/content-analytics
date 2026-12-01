@@ -1,21 +1,21 @@
 {
-  "cursor": 37,
+  "cursor": 5,
   "has_more": false,
   "is_limited": false,
   "extra": {
     "now": 1768356000000,
-    "logid": "made-up-logid-37"
+    "logid": "made-up-logid-5"
   },
   "status_code": 0,
   "status_msg": "",
   "item_list": [
     {
-      "item_id": "7450000000000000006",
-      "vid": "v0made0up0006",
-      "create_time": "1768927800",
-      "post_time": "1768928400",
-      "schedule_time": "1771520400",
-      "desc": "Made-up post 6",
+      "item_id": "7450000000000000004",
+      "vid": "v0made0up0004",
+      "create_time": "1768354500",
+      "post_time": "1768355100",
+      "schedule_time": "1770947100",
+      "desc": "Made-up post 4",
       "duration": 31,
       "item_type": 1,
       "status": 140,
@@ -28,10 +28,41 @@
       "share_count": "0",
       "favorite_count": "2",
       "cover_url": [
-        "https://example.com/made-up/cover-6.jpeg"
+        "https://example.com/made-up/cover-4.jpeg"
       ],
       "play_addr": [
-        "https://example.com/made-up/play-6.mp4"
+        "https://example.com/made-up/play-4.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
+    },
+    {
+      "item_id": "7450000000000000003",
+      "vid": "v0made0up0003",
+      "create_time": "1768265400",
+      "post_time": "1768266000",
+      "schedule_time": "1770858000",
+      "desc": "Made-up post 3",
+      "duration": 31,
+      "item_type": 1,
+      "status": 140,
+      "visibility": 1,
+      "in_review": false,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-3.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-3.mp4"
       ],
       "permissions": {
         "can_delete": true

@@ -2,6 +2,7 @@ package tiktok_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -98,7 +99,7 @@ func TestPass(t *testing.T) {
 
 	t.Run("lists every Post and reads only the due ones", func(t *testing.T) {
 		src := res.Record.Sources[0]
-		if src.Source != tiktok.Source || src.Status != "read" || src.Listed != 35 || len(src.NewPosts) != 35 || len(src.Notes) != 3 {
+		if src.Source != tiktok.Source || src.Status != "read" || src.Listed != 8 || len(src.NewPosts) != 8 || len(src.Notes) != 33 {
 			t.Fatalf("tiktok source %+v", src)
 		}
 		var due []string
@@ -111,11 +112,31 @@ func TestPass(t *testing.T) {
 		}
 	})
 
-	t.Run("each passed-over item and empty page is a note in run_records", func(t *testing.T) {
+	t.Run("each item_list response and each passed-over item is a note in run_records", func(t *testing.T) {
 		rows := query(t, data, `SELECT notes FROM run_records WHERE source = 'tiktok'`)
-		var notes string
-		if !rows.Next() || rows.Scan(&notes) != nil || notes != `["list page 2: cursor=1 gave no items","7450000000000000006: not published yet (post_time after this read)","7450000000000000005: in review"]` {
-			t.Fatalf("run_records.notes = %s", notes)
+		var text string
+		if !rows.Next() || rows.Scan(&text) != nil {
+			t.Fatal("no run_records row for tiktok")
+		}
+		var notes []string
+		if err := json.Unmarshal([]byte(text), &notes); err != nil || len(notes) != 33 {
+			t.Fatalf("run_records.notes = %s (%v)", text, err)
+		}
+		for i, want := range []string{
+			"item_list response 1: sent keys cursor,query,size; 33 items, has_more true",
+			"item_list response 2: sent keys cursor,query,size; 5 items, has_more false",
+			"item_list response 3: sent keys cursor,query,size; 0 items, has_more false",
+			"7460000000000000000: not published yet (post_time after this read)",
+		} {
+			if notes[i] != want {
+				t.Errorf("note %d = %q, want %q", i, notes[i], want)
+			}
+		}
+		if notes[32] != "7450000000000000005: in review" {
+			t.Errorf("last note %q", notes[32])
+		}
+		if strings.Contains(text, "made-up-scheduled") || strings.Contains(text, "made-up-published") {
+			t.Error("a value the page sent reached the run record")
 		}
 	})
 
@@ -289,7 +310,7 @@ func TestParseRejects(t *testing.T) {
 
 func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"studio.json", "list.json", "list-1.json", "list-33.json", "insight/7450000000000000001.json"} {
+	for _, name := range []string{"studio.json", "list.json", "list-2.json", "list-3.json", "list-requests.json", "insight/7450000000000000001.json"} {
 		copyFile(t, filepath.Join(studioDir, name), filepath.Join(dir, name))
 	}
 	bad := map[string]string{
@@ -415,28 +436,23 @@ func TestListPages(t *testing.T) {
 	for _, l := range c.Listed {
 		got[l.URL] = l.PublishedAt.Format(time.RFC3339)
 	}
-	if len(c.Listed) != 35 || len(got) != 35 {
-		t.Fatalf("listed %d Posts (%d distinct), want 33 from page 1 and 2 more from page 2", len(c.Listed), len(got))
+	if len(c.Listed) != 8 || len(got) != 8 {
+		t.Fatalf("listed %d Posts (%d distinct), want the 4 old published from response 1 and 4 from response 2", len(c.Listed), len(got))
 	}
 	for link, want := range map[string]string{
 		post4: "2026-01-14T01:45:00Z", post3: "2026-01-13T01:00:00Z", post2: "2026-01-07T01:00:00Z", post1: "2026-01-06T01:20:00Z",
 		"https://www.tiktok.com/@made.up.creator/video/7440000000000000000": "2025-10-01T17:00:00Z",
 	} {
 		if got[link] != want {
-			t.Errorf("%s published %q, want %q (post_time; a past or future schedule_time drops nothing)", link, got[link], want)
+			t.Errorf("%s published %q, want %q (post_time)", link, got[link], want)
 		}
 	}
-	for _, id := range []string{"7450000000000000005", "7450000000000000006"} {
-		if _, ok := got["https://www.tiktok.com/@made.up.creator/video/"+id]; ok {
-			t.Errorf("%s was listed; it is in review or not yet published", id)
+	for link := range got {
+		if strings.Contains(link, "/74600") || strings.HasSuffix(link, "7450000000000000005") {
+			t.Errorf("%s was listed; it is scheduled ahead or in review", link)
 		}
 	}
-	want := []string{
-		"list page 2: cursor=1 gave no items",
-		"7450000000000000006: not published yet (post_time after this read)",
-		"7450000000000000005: in review",
-	}
-	if strings.Join(r.Notes, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("notes\n%s\nwant\n%s", strings.Join(r.Notes, "\n"), strings.Join(want, "\n"))
+	if !strings.Contains(string(r.Body), `"pages": [`) || strings.Count(string(r.Body), `"status_code": 0`) != 3 {
+		t.Fatalf("the archive does not hold all three responses as they arrived:\n%.300s", r.Body)
 	}
 }

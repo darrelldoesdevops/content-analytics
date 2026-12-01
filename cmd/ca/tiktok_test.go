@@ -18,8 +18,8 @@ func TestTikTokPass(t *testing.T) {
 	_, data := dataClone(t)
 	out := mustCa(t, day, "pass", "--tiktok-fake", tiktokDir, "--no-push", "--data", data)
 	for _, want := range []string{
-		"tiktok: listed 35 Posts, 35 new (tiktok7440000000000000000-tiktok, ",
-		"tiktok7450000000000000004-tiktok); 3 Check-ins due; 5 Raw reads; 2 archived responses; 3 notes in run_records: cursor=1 gave no items (1), not published yet (post_time after this read) (1), in review (1)",
+		"tiktok: listed 8 Posts, 8 new (tiktok7440000000000000000-tiktok, ",
+		"tiktok7450000000000000004-tiktok); 3 Check-ins due; 5 Raw reads; 2 archived responses; 33 notes in run_records: sent keys cursor,query,size; 33 items, has_more true (1), sent keys cursor,query,size; 5 items, has_more false (1), sent keys cursor,query,size; 0 items, has_more false (1), not published yet (post_time after this read) (29), in review (1)",
 		"tiktokexport: listed 0 Posts; 0 Check-ins due; 0 Raw reads; 1 archived responses",
 		`committed "pass 2026-01-13"`,
 	} {
