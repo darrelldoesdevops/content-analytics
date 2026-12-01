@@ -12,8 +12,8 @@ import (
 
 func insertVisits(tx *sql.Tx, visits []raw.Visits, now string) error {
 	for _, v := range visits {
-		if _, err := tx.Exec(`INSERT INTO checkout_reads (span, since_at, until_at, visitors, pageviews, read_at, raw_path, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			string(v.Span), recTime(v.Since), recTime(v.Until), numberOrNull(v.Visitors), numberOrNull(v.Pageviews), recTime(v.ReadAt), v.Path, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO checkout_reads (span, endpoint, since_at, until_at, visitors, pageviews, vercel_since, reason, read_at, raw_path, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(v.Span), v.Endpoint, recTime(v.Since), recTime(v.Until), numberOrNull(v.Visitors), numberOrNull(v.Pageviews), nullable(v.VercelSince), nullable(v.Reason), recTime(v.ReadAt), v.Path, now); err != nil {
 			return fmt.Errorf("%s: %w", v.Path, err)
 		}
 	}
@@ -21,7 +21,7 @@ func insertVisits(tx *sql.Tx, visits []raw.Visits, now string) error {
 }
 
 func loadVisits(q queryer, p *raw.Parts) error {
-	rows, err := q.Query(`SELECT span, since_at, until_at, visitors, pageviews, read_at, raw_path FROM checkout_reads ORDER BY id`)
+	rows, err := q.Query(`SELECT span, endpoint, since_at, until_at, visitors, pageviews, COALESCE(vercel_since, ''), COALESCE(reason, ''), read_at, raw_path FROM checkout_reads ORDER BY id`)
 	if err != nil {
 		return err
 	}
@@ -30,7 +30,7 @@ func loadVisits(q queryer, p *raw.Parts) error {
 		var v raw.Visits
 		var span, since, until, readAt string
 		var visitors, pageviews sql.NullFloat64
-		if err := rows.Scan(&span, &since, &until, &visitors, &pageviews, &readAt, &v.Path); err != nil {
+		if err := rows.Scan(&span, &v.Endpoint, &since, &until, &visitors, &pageviews, &v.VercelSince, &v.Reason, &readAt, &v.Path); err != nil {
 			return err
 		}
 		v.Span = raw.Span(span)
@@ -54,7 +54,8 @@ func loadVisits(q queryer, p *raw.Parts) error {
 	return rows.Err()
 }
 
-// CheckoutDays are the Pacific days that already have a checkout read.
+// CheckoutDays are the Pacific days that already have a checkout read, or a
+// refusal from Vercel that is kept as the reason the day stays missing.
 func CheckoutDays(db *sql.DB) (map[string]bool, error) {
 	rows, err := db.Query(`SELECT since_at FROM checkout_reads WHERE span = 'day'`)
 	if err != nil {
@@ -76,22 +77,29 @@ func CheckoutDays(db *sql.DB) (map[string]bool, error) {
 	return days, rows.Err()
 }
 
+func later(old *raw.Visits, v raw.Visits) bool { return old == nil || !v.ReadAt.Before(old.ReadAt) }
+
 func insertCheckoutVisits(tx *sql.Tx, set raw.Set) error {
 	last, latestRead := "", ""
 	for _, r := range set.Runs {
 		last = max(last, r.Date)
 	}
-	byDay := map[string]raw.Visits{}
+	byDay := map[string]*raw.Visits{}
+	refused := map[string]*raw.Visits{}
 	var latestRange *raw.Visits
 	for _, v := range set.Visits {
 		latestRead = max(latestRead, day(v.ReadAt))
-		switch v.Span {
-		case raw.DaySpan:
-			if old, ok := byDay[v.Day()]; !ok || !v.ReadAt.Before(old.ReadAt) {
-				byDay[v.Day()] = v
+		switch {
+		case v.Span == raw.DaySpan && v.Reason != "":
+			if later(refused[v.Day()], v) {
+				refused[v.Day()] = &v
 			}
-		case raw.SinceSpan:
-			if latestRange == nil || !v.ReadAt.Before(latestRange.ReadAt) {
+		case v.Span == raw.DaySpan:
+			if later(byDay[v.Day()], v) {
+				byDay[v.Day()] = &v
+			}
+		case v.Span == raw.SinceSpan:
+			if later(latestRange, v) {
 				latestRange = &v
 			}
 		}
@@ -102,7 +110,7 @@ func insertCheckoutVisits(tx *sql.Tx, set raw.Set) error {
 		return nil
 	}
 
-	const insert = `INSERT INTO checkout_visits (span, from_day, through_day, status, visitors, pageviews, as_of, basis, days_missing, goal_visitors, includes_own_traffic, read_at, raw_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+	const insert = `INSERT INTO checkout_visits (span, from_day, through_day, status, visitors, pageviews, as_of, basis, days_missing, goal_visitors, includes_own_traffic, reason, read_at, raw_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
 	var visitors, pageviews *float64
 	var readAt *time.Time
 	missing := []string{}
@@ -112,7 +120,11 @@ func insertCheckoutVisits(tx *sql.Tx, set raw.Set) error {
 		v, ok := byDay[through]
 		if !ok {
 			missing = append(missing, through)
-			if _, err := tx.Exec(insert, "day", through, through, "not_read", nil, nil, nil, nil, nil, nil, nil, nil); err != nil {
+			var reason any
+			if r := refused[through]; r != nil {
+				reason = r.Reason
+			}
+			if _, err := tx.Exec(insert, "day", through, through, "not_read", nil, nil, nil, nil, nil, nil, reason, nil, nil); err != nil {
 				return err
 			}
 			continue
@@ -121,13 +133,13 @@ func insertCheckoutVisits(tx *sql.Tx, set raw.Set) error {
 		if readAt == nil || v.ReadAt.After(*readAt) {
 			readAt = &v.ReadAt
 		}
-		if _, err := tx.Exec(insert, "day", through, through, "read", numberOrNull(v.Visitors), numberOrNull(v.Pageviews), stamp(content.EndOfDay(d)), nil, nil, nil, stamp(v.ReadAt), v.Path); err != nil {
+		if _, err := tx.Exec(insert, "day", through, through, "read", numberOrNull(v.Visitors), numberOrNull(v.Pageviews), stamp(content.EndOfDay(d)), nil, nil, nil, nil, stamp(v.ReadAt), v.Path); err != nil {
 			return err
 		}
 	}
 
 	if r := latestRange; r != nil && day(r.ReadAt) == latestRead {
-		_, err := tx.Exec(insert, "since", first, day(r.Until), "read", numberOrNull(r.Visitors), numberOrNull(r.Pageviews), stamp(r.Until), "vercel_range", "[]", content.CheckoutGoal, stamp(r.ReadAt), r.Path)
+		_, err := tx.Exec(insert, "since", first, day(r.Until), "read", numberOrNull(r.Visitors), numberOrNull(r.Pageviews), stamp(r.Until), "vercel_count", "[]", content.CheckoutGoal, nil, stamp(r.ReadAt), r.Path)
 		return err
 	}
 	gaps, err := json.Marshal(missing)
@@ -139,7 +151,7 @@ func insertCheckoutVisits(tx *sql.Tx, set raw.Set) error {
 		end, _ := time.ParseInLocation(time.DateOnly, through, content.Pacific)
 		status, asOf, read = "read", stamp(content.EndOfDay(end)), stamp(*readAt)
 	}
-	_, err = tx.Exec(insert, "since", first, through, status, numberOrNull(visitors), numberOrNull(pageviews), asOf, "sum_of_days", string(gaps), content.CheckoutGoal, read, nil)
+	_, err = tx.Exec(insert, "since", first, through, status, numberOrNull(visitors), numberOrNull(pageviews), asOf, "sum_of_days", string(gaps), content.CheckoutGoal, nil, read, nil)
 	return err
 }
 

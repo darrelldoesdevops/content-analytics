@@ -290,14 +290,17 @@ const checkoutSchema = `
 CREATE TABLE checkout_reads (
 	id          INTEGER PRIMARY KEY,
 	span        TEXT NOT NULL CHECK (span IN ('day', 'since')),
+	endpoint    TEXT NOT NULL CHECK (endpoint IN ('aggregate', 'count')),
 	since_at    TEXT NOT NULL,
 	until_at    TEXT NOT NULL,
 	visitors    NUMERIC,
 	pageviews   NUMERIC,
+	vercel_since TEXT,
+	reason      TEXT,
 	read_at     TEXT NOT NULL,
 	raw_path    TEXT NOT NULL,
 	recorded_at TEXT NOT NULL,
-	CHECK (visitors IS NOT NULL OR pageviews IS NOT NULL)
+	CHECK ((reason IS NULL) = (visitors IS NOT NULL OR pageviews IS NOT NULL))
 );
 CREATE TABLE checkout_visits (
 	span         TEXT NOT NULL CHECK (span IN ('day', 'since')),
@@ -307,13 +310,15 @@ CREATE TABLE checkout_visits (
 	visitors     NUMERIC,
 	pageviews    NUMERIC,
 	as_of        TEXT,
-	basis        TEXT CHECK (basis IN ('vercel_range', 'sum_of_days')),
+	basis        TEXT CHECK (basis IN ('vercel_count', 'sum_of_days')),
 	days_missing TEXT,
 	goal_visitors INTEGER,
 	includes_own_traffic INTEGER NOT NULL CHECK (includes_own_traffic = 1),
+	reason       TEXT,
 	read_at      TEXT,
 	raw_path     TEXT,
 	PRIMARY KEY (span, from_day),
+	CHECK (reason IS NULL OR status = 'not_read'),
 	CHECK ((status = 'read') = (visitors IS NOT NULL OR pageviews IS NOT NULL)),
 	CHECK ((span = 'since') = (basis IS NOT NULL AND days_missing IS NOT NULL AND goal_visitors IS NOT NULL))
 );
@@ -562,13 +567,16 @@ var contract = []tableDoc{
 		{"replaces_id", "calls.id of an earlier Call this one supersedes; NULL otherwise.", ""},
 		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
 	}},
-	{"checkout_reads", "The record: one row per Vercel Web Analytics visits/aggregate read of the checkout page (requestPath /), insert-only. Each covers one whole Pacific day, or the range from 2026-11-23 to the moment it was read. Counts include Darrell's own and QA visits.", []columnDoc{
+	{"checkout_reads", "The record: one row per Vercel Web Analytics read of the checkout page (requestPath /), insert-only. Each covers one whole Pacific day, or the range from 2026-11-23 to the moment it was read. A row with a reason is a day Vercel refused. Counts include Darrell's own and QA visits.", []columnDoc{
 		{"id", "Read id, in the order reads were recorded.", ""},
 		{"span", "day: one whole Pacific day; since: from 2026-11-23 00:00 Pacific to until_at.", ""},
+		{"endpoint", "aggregate: visits/aggregate, which reaches back only through the plan's reporting window; count: visits/count, which is not bounded by it.", ""},
 		{"since_at", "Start of the window asked for, inclusive.", "UTC, RFC 3339 with fractions"},
 		{"until_at", "End of the window asked for, inclusive.", "UTC, RFC 3339 with fractions"},
 		{"visitors", "Vercel visitors in the window: a request hash that resets daily, so one person on three days counts three times. 0 when Vercel answered with no row for /; NULL when not read.", "count"},
 		{"pageviews", "Vercel page views in the window. 0 when Vercel answered with no row for /; NULL when not read.", "count"},
+		{"vercel_since", "The query.since Vercel echoed back, as written: shows whether Vercel moved the start, for example to a UTC day. NULL when none was echoed.", ""},
+		{"reason", "Why a day has no numbers: Vercel's refusal of the visits/count for it. NULL for a read.", ""},
 		{"read_at", "When Vercel was asked.", "UTC, RFC 3339 with fractions"},
 		{"raw_path", "The archived response it came from, relative to data/.", ""},
 		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
@@ -576,15 +584,16 @@ var contract = []tableDoc{
 	{"checkout_visits", "Checkout page visits worked out from checkout_reads: one row per Pacific day from 2026-11-23 through the day before the latest Daily pass or checkout read, and one since row counted against the goal. Every count includes Darrell's own and QA visits; nothing is subtracted.", []columnDoc{
 		{"span", "day, or since: the whole range from 2026-11-23.", ""},
 		{"from_day", "First Pacific day covered.", "YYYY-MM-DD, Pacific"},
-		{"through_day", "Last Pacific day covered, inclusive. For a since row with basis vercel_range it is the day of as_of, which may be partial.", "YYYY-MM-DD, Pacific"},
+		{"through_day", "Last Pacific day covered, inclusive. For a since row with basis vercel_count it is the day of as_of, which may be partial.", "YYYY-MM-DD, Pacific"},
 		{"status", "read, or not_read: no read covers it, so its numbers stay NULL.", ""},
 		{"visitors", "Visitors: for a day, its latest read; for since, see basis. NULL when not read, never 0.", "count"},
 		{"pageviews", "Page views, as visitors. NULL when not read, never 0.", "count"},
 		{"as_of", "The moment the numbers stand at: the end of the window read. NULL when not read.", timeUnit},
-		{"basis", "since only: vercel_range when the latest checkout read includes Vercel's own count of the whole range; sum_of_days once the range is out of Vercel's reach and the read days are added up. NULL for a day.", ""},
-		{"days_missing", "since only: the days a sum_of_days total lacks because they were never read; [] for vercel_range. NULL for a day.", "JSON array of YYYY-MM-DD"},
+		{"basis", "since only: where the total came from. vercel_count: Vercel's visits/count of the whole range, taken with the latest checkout read; sum_of_days: that count is missing or older than the latest read, so the read days are added up. NULL for a day.", ""},
+		{"days_missing", "since only: the days a sum_of_days total lacks because they were never read; [] for vercel_count. NULL for a day.", "JSON array of YYYY-MM-DD"},
 		{"goal_visitors", "since only: the visitors the count is measured against. NULL for a day.", "count"},
 		{"includes_own_traffic", "Always 1: the counts include Darrell's own and QA visits, which Vercel cannot separate.", ""},
+		{"reason", "Why a not_read day stays missing, when Vercel refused it; NULL otherwise.", ""},
 		{"read_at", "When the latest read behind the numbers was taken. NULL when not read.", timeUnit},
 		{"raw_path", "The archived response behind the numbers, relative to data/. NULL when not read, or when summed from several days.", ""},
 	}},

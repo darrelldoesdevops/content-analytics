@@ -5,6 +5,7 @@
     "VERCEL_PROJECT_ID": "prj_madeup1"
   },
   "accepts": "made-up-key-1",
+  "count_refuses": ["2026-11-28"],
   "days": {
     "2026-11-23": {"visitors": 31, "pageviews": 40},
     "2026-11-24": {"visitors": 22, "pageviews": 27},

@@ -64,6 +64,17 @@ func TestLoadEnv(t *testing.T) {
 		}
 	})
 
+	t.Run("refuses a .env that git tracks even though it is ignored", func(t *testing.T) {
+		env := envRepo(t, ".env\n", "VERCEL_TOKEN="+madeUpKey+"\nVERCEL_TEAM_ID=t\nVERCEL_PROJECT_ID=p\n")
+		if out, err := exec.Command("git", "-C", filepath.Dir(env), "add", "-f", ".env").CombinedOutput(); err != nil {
+			t.Fatalf("git add: %v\n%s", err, out)
+		}
+		_, err := checkout.LoadEnv(env)
+		if err == nil || !strings.Contains(err.Error(), "tracked by git") || strings.Contains(err.Error(), madeUpKey) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+
 	t.Run("refuses a .env that git does not ignore", func(t *testing.T) {
 		env := envRepo(t, "", "VERCEL_TOKEN="+madeUpKey+"\nVERCEL_TEAM_ID=t\nVERCEL_PROJECT_ID=p\n")
 		_, err := checkout.LoadEnv(env)

@@ -50,7 +50,7 @@ func TestCheckoutPass(t *testing.T) {
 		if !strings.Contains(out, "checkout: listed 0 Posts; 0 Check-ins due; 2 Raw reads; 1 archived responses") {
 			t.Fatalf("second pass said:\n%s", out)
 		}
-		if got := sinceRow(t, data); got != `vercel_range|[]|2026-11-28|92|114` {
+		if got := sinceRow(t, data); got != `vercel_count|[]|2026-11-28|92|114` {
 			t.Fatalf("since November 23: %s", got)
 		}
 		archived, err := filepath.Glob(filepath.Join(data, "raw", "checkout", "2026-11-28", "*-visits.json"))
@@ -66,7 +66,7 @@ func TestCheckoutPass(t *testing.T) {
 		}
 
 		mustCa(t, nov27.AddDate(0, 0, 1), "rebuild", "--force", "--data", data)
-		if got := sinceRow(t, data); got != `vercel_range|[]|2026-11-28|92|114` {
+		if got := sinceRow(t, data); got != `vercel_count|[]|2026-11-28|92|114` {
 			t.Fatalf("since November 23 after a rebuild: %s", got)
 		}
 	})
@@ -114,16 +114,34 @@ func TestCheckoutPass(t *testing.T) {
 		}
 	})
 
-	t.Run("a day out of reach that was never read stays missing", func(t *testing.T) {
+	t.Run("an old day is read from visits/count, and one Vercel refuses keeps the reason", func(t *testing.T) {
 		data := t.TempDir()
 		mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
-		mustCa(t, nov27.AddDate(0, 0, 1), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
 		out := mustCa(t, nov27.AddDate(0, 1, 0), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
-		if !strings.Contains(out, "checkout: listed 0 Posts; 0 Check-ins due; 28 Raw reads") {
+		if !strings.Contains(out, "checkout: listed 0 Posts; 0 Check-ins due; 31 Raw reads") {
 			t.Fatalf("pass said:\n%s", out)
 		}
-		if got := sinceRow(t, data); got != `sum_of_days|["2026-11-28"]|2026-12-26|95|117` {
+		if got := sinceRow(t, data); got != `vercel_count|[]|2026-12-27|104|128` {
 			t.Fatalf("since November 23: %s", got)
+		}
+		db, err := store.Open(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		var old, refused string
+		if err := db.QueryRow(`SELECT v.status || '|' || quote(v.visitors) || '|' || r.endpoint FROM checkout_visits v JOIN checkout_reads r ON r.raw_path = v.raw_path AND r.span = 'day' AND r.since_at = '2026-11-27T08:00:00Z' WHERE v.from_day = '2026-11-27'`).Scan(&old); err != nil || old != "read|12|count" {
+			t.Fatalf("November 27: %q (%v)", old, err)
+		}
+		if err := db.QueryRow(`SELECT status || '|' || reason FROM checkout_visits WHERE span = 'day' AND from_day = '2026-11-28'`).Scan(&refused); err != nil || refused != "not_read|Vercel answered 402 payment_required: Upgrade to query this range" {
+			t.Fatalf("November 28: %q (%v)", refused, err)
+		}
+	})
+
+	t.Run("a busy Vercel skips checkout with its reason", func(t *testing.T) {
+		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"busy", "--data", t.TempDir())
+		if !strings.Contains(out, "checkout: skipped: Vercel answered 503 internal_server_error: Try again later for 2026-11-23 visits; the next slot retries; never read") {
+			t.Fatalf("pass said:\n%s", out)
 		}
 	})
 }

@@ -238,7 +238,7 @@ func TestRecordGuards(t *testing.T) {
 			`INSERT INTO listed_posts (platform, listed_key, url, raw_path, recorded_at) VALUES ('youtube', 'k', 'https://example.com/youtube/k', 'sql', '2026-01-08T00:00:00Z')`,
 			`INSERT INTO account_totals (platform, metric, value, from_day, through_day, read_at, source, raw_path) VALUES ('tiktok', 'followers', 10, '2026-01-06', '2026-01-06', '2026-01-07T00:00:00Z', 'api', 'sql')`,
 			`INSERT INTO calls (made_on, batch, check_in, worked, recorded_at) VALUES ('2026-01-13', 't01', '7d', 'the hook', '2026-01-13T00:00:00Z')`,
-			`INSERT INTO checkout_reads (span, since_at, until_at, visitors, pageviews, read_at, raw_path, recorded_at) VALUES ('day', '2026-11-23T08:00:00Z', '2026-11-24T07:59:59.999Z', 30, 41, '2026-11-24T17:00:00Z', 'sql', '2026-11-24T17:00:00Z')`,
+			`INSERT INTO checkout_reads (span, endpoint, since_at, until_at, visitors, pageviews, read_at, raw_path, recorded_at) VALUES ('day', 'aggregate', '2026-11-23T08:00:00Z', '2026-11-24T07:59:59.999Z', 30, 41, '2026-11-24T17:00:00Z', 'sql', '2026-11-24T17:00:00Z')`,
 		} {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatalf("%s: %v", stmt, err)

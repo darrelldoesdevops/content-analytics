@@ -46,10 +46,10 @@ func asked(v *fake.Vercel) []string {
 	var out []string
 	for _, q := range v.Asked() {
 		if q.Since.Equal(content.CheckoutFrom) && q.Until.Sub(q.Since) > 24*time.Hour {
-			out = append(out, "since")
+			out = append(out, q.Endpoint+" since")
 			continue
 		}
-		out = append(out, q.Since.Format(time.DateOnly))
+		out = append(out, q.Endpoint+" "+q.Since.Format(time.DateOnly))
 	}
 	return out
 }
@@ -80,17 +80,17 @@ func TestCollector(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(asked(v), " "); got != "2026-11-23 2026-11-24 2026-11-25 2026-11-26 since" {
+		if got := strings.Join(asked(v), " "); got != "aggregate 2026-11-23 aggregate 2026-11-24 aggregate 2026-11-25 aggregate 2026-11-26 count since" {
 			t.Fatalf("asked for %s", got)
 		}
 		got := parsed(t, r)
-		if d := got["2026-11-23"]; d.Visitors == nil || *d.Visitors != 31 || *d.Pageviews != 40 || !d.ReadAt.Equal(nov27) {
+		if d := got["2026-11-23"]; d.Visitors == nil || *d.Visitors != 31 || *d.Pageviews != 40 || !d.ReadAt.Equal(nov27) || d.VercelSince != "2026-11-23T08:00:00.000Z" {
 			t.Errorf("November 23: %+v", d)
 		}
 		if d := got["2026-11-25"]; d.Visitors == nil || *d.Visitors != 0 || *d.Pageviews != 0 {
 			t.Errorf("a day Vercel has no rows for is a read of 0: %+v", d)
 		}
-		if s := got["since"]; s.Visitors == nil || *s.Visitors != 83 || *s.Pageviews != 103 || !s.Until.Equal(nov27) {
+		if s := got["since"]; s.Endpoint != raw.Count || s.Visitors == nil || *s.Visitors != 83 || *s.Pageviews != 103 || !s.Until.Equal(nov27) {
 			t.Errorf("since November 23: %+v", s)
 		}
 		if r.Name != "visits.json" || !strings.Contains(string(r.Body), `"data":[{"requestPath":"/","pageviews":40,"visitors":31}]`) {
@@ -103,23 +103,44 @@ func TestCollector(t *testing.T) {
 		if _, err := collector(v, "2026-11-23", "2026-11-24").List(nov27); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(asked(v), " "); got != "2026-11-25 2026-11-26 since" {
+		if got := strings.Join(asked(v), " "); got != "aggregate 2026-11-25 aggregate 2026-11-26 count since" {
 			t.Fatalf("asked for %s", got)
 		}
 	})
 
-	t.Run("asks only for what is still within a month's reach", func(t *testing.T) {
+	t.Run("reads a day older than the reach from visits/count and newer ones from visits/aggregate", func(t *testing.T) {
 		v := vercel(t, "vercel")
 		r, err := collector(v, "2026-11-23", "2026-11-24", "2026-11-26", "2026-11-27", "2026-11-28").List(pacific("2026-12-26", 9))
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := asked(v)
-		if len(got) != 27 || got[0] != "2026-11-29" || got[len(got)-1] != "2026-12-25" {
+		if len(got) != 29 || got[0] != "count 2026-11-25" || got[1] != "aggregate 2026-11-29" || got[27] != "aggregate 2026-12-25" || got[28] != "count since" {
 			t.Fatalf("asked for %v", got)
 		}
 		if d := parsed(t, r)["2026-12-25"]; d.Visitors == nil || *d.Visitors != 5 {
 			t.Errorf("December 25: %+v", d)
+		}
+	})
+
+	t.Run("an old day Vercel refuses stays missing with the reason", func(t *testing.T) {
+		v := vercel(t, "vercel")
+		r, err := collector(v, "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27").List(pacific("2026-12-27", 9))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := parsed(t, r)["2026-11-28"]
+		if d.Visitors != nil || d.Pageviews != nil || !strings.Contains(d.Reason, "402 payment_required") {
+			t.Fatalf("November 28: %+v", d)
+		}
+	})
+
+	t.Run("a busy Vercel skips checkout until the next slot", func(t *testing.T) {
+		v := vercel(t, "busy")
+		r, err := collector(v).List(nov27)
+		var skip *pass.SkipError
+		if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "503") || !strings.Contains(skip.Reason, "next slot") || len(r.Body) != 0 {
+			t.Fatalf("want a skip for the 503, got %v", err)
 		}
 	})
 
@@ -166,9 +187,9 @@ func TestCollector(t *testing.T) {
 
 func TestParse(t *testing.T) {
 	for _, c := range []struct{ name, body string }{
-		{"two rows for the checkout page", `{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":1,"pageviews":1},{"requestPath":"/","visitors":2,"pageviews":2}]}}]}`},
-		{"a negative count", `{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":-1,"pageviews":1}]}}]}`},
-		{"a day that is not whole", `{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T06:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":1,"pageviews":1}]}}]}`},
+		{"two rows for the checkout page", `{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","endpoint":"aggregate","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":1,"pageviews":1},{"requestPath":"/","visitors":2,"pageviews":2}]}}]}`},
+		{"a negative count", `{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","endpoint":"aggregate","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":-1,"pageviews":1}]}}]}`},
+		{"a day that is not whole", `{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","endpoint":"aggregate","since":"2026-11-23T06:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":1,"pageviews":1}]}}]}`},
 		{"an unknown field", `{"at":"2026-11-27T09:00:00-08:00","token":"x","queries":[]}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -179,14 +200,14 @@ func TestParse(t *testing.T) {
 	}
 
 	t.Run("an answer with no data list holds no read", func(t *testing.T) {
-		got, err := raw.Parse(checkout.Source, []byte(`{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"version":1}}]}`), "raw/checkout/x/visits.json")
+		got, err := raw.Parse(checkout.Source, []byte(`{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","endpoint":"aggregate","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"version":1}}]}`), "raw/checkout/x/visits.json")
 		if err != nil || len(got.Visits) != 0 {
 			t.Fatalf("%+v (%v)", got.Visits, err)
 		}
 	})
 
 	t.Run("a null count stays missing", func(t *testing.T) {
-		got, err := raw.Parse(checkout.Source, []byte(`{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":null,"pageviews":4}]}}]}`), "raw/checkout/x/visits.json")
+		got, err := raw.Parse(checkout.Source, []byte(`{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","endpoint":"aggregate","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":null,"pageviews":4}]}}]}`), "raw/checkout/x/visits.json")
 		if err != nil || len(got.Visits) != 1 || got.Visits[0].Visitors != nil || *got.Visits[0].Pageviews != 4 {
 			t.Fatalf("%+v (%v)", got.Visits, err)
 		}

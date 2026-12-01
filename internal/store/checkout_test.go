@@ -15,11 +15,11 @@ func num(v float64) *float64 { return &v }
 
 func dayVisits(day string, visitors, pageviews float64, at time.Time) raw.Visits {
 	d, _ := time.ParseInLocation(time.DateOnly, day, content.Pacific)
-	return raw.Visits{Span: raw.DaySpan, Since: d, Until: content.EndOfDay(d).Add(-time.Millisecond), Visitors: num(visitors), Pageviews: num(pageviews), ReadAt: at, Path: "raw/checkout/" + at.In(content.Pacific).Format(time.DateOnly) + "/090000-visits.json"}
+	return raw.Visits{Span: raw.DaySpan, Endpoint: raw.Aggregate, Since: d, Until: content.EndOfDay(d).Add(-time.Millisecond), Visitors: num(visitors), Pageviews: num(pageviews), ReadAt: at, Path: "raw/checkout/" + at.In(content.Pacific).Format(time.DateOnly) + "/090000-visits.json"}
 }
 
 func sinceVisits(visitors, pageviews float64, at time.Time) raw.Visits {
-	return raw.Visits{Span: raw.SinceSpan, Since: content.CheckoutFrom, Until: at, Visitors: num(visitors), Pageviews: num(pageviews), ReadAt: at, Path: "raw/checkout/" + at.In(content.Pacific).Format(time.DateOnly) + "/090000-visits.json"}
+	return raw.Visits{Span: raw.SinceSpan, Endpoint: raw.Count, Since: content.CheckoutFrom, Until: at, Visitors: num(visitors), Pageviews: num(pageviews), ReadAt: at, Path: "raw/checkout/" + at.In(content.Pacific).Format(time.DateOnly) + "/090000-visits.json"}
 }
 
 type visitRow struct {
@@ -80,7 +80,7 @@ func TestCheckoutVisits(t *testing.T) {
 			t.Errorf("an unread day must stay missing, never 0: %+v", d)
 		}
 		s := got["since"]
-		if s.status != "read" || s.basis.String != "vercel_range" || s.visitors.Float64 != 75 || s.pageviews.Float64 != 92 || s.goal.Int64 != content.CheckoutGoal || s.missing.String != "[]" || s.from != "2026-11-23" || s.through != "2026-11-27" || s.own != 1 {
+		if s.status != "read" || s.basis.String != "vercel_count" || s.visitors.Float64 != 75 || s.pageviews.Float64 != 92 || s.goal.Int64 != content.CheckoutGoal || s.missing.String != "[]" || s.from != "2026-11-23" || s.through != "2026-11-27" || s.own != 1 {
 			t.Errorf("since November 23: %+v", s)
 		}
 	})
@@ -97,6 +97,23 @@ func TestCheckoutVisits(t *testing.T) {
 		s := visitRows(t, db)["since"]
 		if s.status != "read" || s.basis.String != "sum_of_days" || s.visitors.Float64 != 80 || s.pageviews.Float64 != 98 || s.missing.String != `["2026-11-25"]` || s.through != "2026-11-27" {
 			t.Errorf("since November 23 summed: %+v", s)
+		}
+	})
+
+	t.Run("a day Vercel refused stays missing with the reason, and is not asked again", func(t *testing.T) {
+		_, db := recordStore(t)
+		r := dayVisits("2026-11-25", 0, 0, nov27)
+		r.Endpoint, r.Visitors, r.Pageviews, r.Reason = raw.Count, nil, nil, "Vercel answered 402 payment_required: Upgrade"
+		if _, err := Write(db, Change{Parts: raw.Parts{Visits: append(first, r)}}, nov27); err != nil {
+			t.Fatal(err)
+		}
+		var status, reason string
+		if err := db.QueryRow(`SELECT status, reason FROM checkout_visits WHERE span = 'day' AND from_day = '2026-11-25'`).Scan(&status, &reason); err != nil || status != "not_read" || reason != r.Reason {
+			t.Fatalf("November 25: %s %q (%v)", status, reason, err)
+		}
+		days, err := CheckoutDays(db)
+		if err != nil || !days["2026-11-25"] {
+			t.Fatalf("days %v (%v)", days, err)
 		}
 	})
 
