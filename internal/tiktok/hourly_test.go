@@ -1,0 +1,59 @@
+package tiktok
+
+import (
+	"testing"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+)
+
+func hoursFrom(first time.Time, values ...float64) []hourViews {
+	out := make([]hourViews, len(values))
+	for i := range values {
+		start := first.Add(time.Duration(i) * time.Hour).Unix()
+		out[i] = hourViews{Start: &start, Views: &values[i]}
+	}
+	return out
+}
+
+func ones(n int) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = 1
+	}
+	return out
+}
+
+func TestViewsAt24h(t *testing.T) {
+	onHour := time.Date(2026, 1, 12, 17, 0, 0, 0, content.Pacific)
+	midHour := onHour.Add(20 * time.Minute)
+
+	for _, c := range []struct {
+		name      string
+		published time.Time
+		hours     []hourViews
+		want      float64
+		asOf      time.Time
+		ok        bool
+	}{
+		{"a Post published on the hour sums its first 24 hours", onHour, hoursFrom(onHour, ones(30)...), 24, onHour.Add(24 * time.Hour), true},
+		{"a Post published mid-hour sums through the hour holding its 24-hour mark", midHour, hoursFrom(onHour, ones(30)...), 25, onHour.Add(25 * time.Hour), true},
+		{"hours before publishing are left out", onHour, hoursFrom(onHour.Add(-3*time.Hour), ones(30)...), 24, onHour.Add(24 * time.Hour), true},
+		{"fewer than 24 hours leaves it missing", onHour, hoursFrom(onHour, ones(23)...), 0, time.Time{}, false},
+		{"a missing hour leaves it missing", onHour, append(hoursFrom(onHour, ones(5)...), hoursFrom(onHour.Add(6*time.Hour), ones(24)...)...), 0, time.Time{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, asOf, ok, err := viewsAt24h(c.published, c.hours)
+			if err != nil || ok != c.ok || got != c.want || !asOf.Equal(c.asOf) {
+				t.Fatalf("viewsAt24h = %v as of %v, %v, %v; want %v as of %v, %v", got, asOf, ok, err, c.want, c.asOf, c.ok)
+			}
+		})
+	}
+
+	t.Run("an hour listed twice is refused", func(t *testing.T) {
+		h := hoursFrom(onHour, ones(25)...)
+		if _, _, _, err := viewsAt24h(onHour, append(h, h[3])); err == nil {
+			t.Fatal("accepted")
+		}
+	})
+}

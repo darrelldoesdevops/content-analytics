@@ -1,0 +1,276 @@
+{
+  "status_code": 0,
+  "status_msg": "",
+  "video_info": {
+    "aweme_id": "7450000000000000001",
+    "create_time": 1767662400,
+    "statistics": {
+      "play_count": 12000,
+      "digg_count": 840,
+      "comment_count": 63,
+      "share_count": 41,
+      "collect_count": 120
+    }
+  },
+  "video_per_duration": {
+    "value": 8.6
+  },
+  "video_finish_rate": {
+    "value": 0.214
+  },
+  "video_new_followers": {
+    "value": 17
+  },
+  "video_retention": {
+    "value": [
+      {
+        "second": 0,
+        "rate": 1.0
+      },
+      {
+        "second": 1,
+        "rate": 0.81
+      },
+      {
+        "second": 2,
+        "rate": 0.7
+      },
+      {
+        "second": 3,
+        "rate": 0.62
+      },
+      {
+        "second": 4,
+        "rate": 0.57
+      },
+      {
+        "second": 5,
+        "rate": 0.53
+      }
+    ]
+  },
+  "video_page_percent": {
+    "value": [
+      {
+        "key": "For You",
+        "value": 0.87
+      },
+      {
+        "key": "Search",
+        "value": 0.06
+      },
+      {
+        "key": "Personal Profile",
+        "value": 0.04
+      },
+      {
+        "key": "Following",
+        "value": 0.03
+      }
+    ]
+  },
+  "video_search_terms": {
+    "value": [
+      {
+        "key": "made up search term",
+        "value": 0.4
+      }
+    ]
+  },
+  "video_vv_history_hourly": {
+    "value": [
+      {
+        "start": 1767661200,
+        "value": 200
+      },
+      {
+        "start": 1767664800,
+        "value": 196
+      },
+      {
+        "start": 1767668400,
+        "value": 192
+      },
+      {
+        "start": 1767672000,
+        "value": 188
+      },
+      {
+        "start": 1767675600,
+        "value": 184
+      },
+      {
+        "start": 1767679200,
+        "value": 180
+      },
+      {
+        "start": 1767682800,
+        "value": 176
+      },
+      {
+        "start": 1767686400,
+        "value": 172
+      },
+      {
+        "start": 1767690000,
+        "value": 168
+      },
+      {
+        "start": 1767693600,
+        "value": 164
+      },
+      {
+        "start": 1767697200,
+        "value": 160
+      },
+      {
+        "start": 1767700800,
+        "value": 156
+      },
+      {
+        "start": 1767704400,
+        "value": 152
+      },
+      {
+        "start": 1767708000,
+        "value": 148
+      },
+      {
+        "start": 1767711600,
+        "value": 144
+      },
+      {
+        "start": 1767715200,
+        "value": 140
+      },
+      {
+        "start": 1767718800,
+        "value": 136
+      },
+      {
+        "start": 1767722400,
+        "value": 132
+      },
+      {
+        "start": 1767726000,
+        "value": 128
+      },
+      {
+        "start": 1767729600,
+        "value": 124
+      },
+      {
+        "start": 1767733200,
+        "value": 120
+      },
+      {
+        "start": 1767736800,
+        "value": 116
+      },
+      {
+        "start": 1767740400,
+        "value": 112
+      },
+      {
+        "start": 1767744000,
+        "value": 108
+      },
+      {
+        "start": 1767747600,
+        "value": 104
+      },
+      {
+        "start": 1767751200,
+        "value": 100
+      },
+      {
+        "start": 1767754800,
+        "value": 96
+      },
+      {
+        "start": 1767758400,
+        "value": 92
+      },
+      {
+        "start": 1767762000,
+        "value": 88
+      },
+      {
+        "start": 1767765600,
+        "value": 84
+      },
+      {
+        "start": 1767769200,
+        "value": 80
+      },
+      {
+        "start": 1767772800,
+        "value": 76
+      },
+      {
+        "start": 1767776400,
+        "value": 72
+      },
+      {
+        "start": 1767780000,
+        "value": 68
+      },
+      {
+        "start": 1767783600,
+        "value": 64
+      },
+      {
+        "start": 1767787200,
+        "value": 60
+      },
+      {
+        "start": 1767790800,
+        "value": 56
+      },
+      {
+        "start": 1767794400,
+        "value": 52
+      },
+      {
+        "start": 1767798000,
+        "value": 48
+      },
+      {
+        "start": 1767801600,
+        "value": 44
+      },
+      {
+        "start": 1767805200,
+        "value": 40
+      },
+      {
+        "start": 1767808800,
+        "value": 36
+      },
+      {
+        "start": 1767812400,
+        "value": 32
+      },
+      {
+        "start": 1767816000,
+        "value": 28
+      },
+      {
+        "start": 1767819600,
+        "value": 24
+      },
+      {
+        "start": 1767823200,
+        "value": 20
+      },
+      {
+        "start": 1767826800,
+        "value": 16
+      },
+      {
+        "start": 1767830400,
+        "value": 12
+      }
+    ]
+  }
+}

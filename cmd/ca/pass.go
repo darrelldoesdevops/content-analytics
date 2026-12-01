@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,6 +54,13 @@ func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now fu
 		return err
 	}
 	var collectors []pass.Collector
+	defer func() {
+		for _, c := range collectors {
+			if cl, ok := c.(io.Closer); ok {
+				_ = cl.Close()
+			}
+		}
+	}()
 	for _, get := range named {
 		cs, err := get()
 		if err != nil {

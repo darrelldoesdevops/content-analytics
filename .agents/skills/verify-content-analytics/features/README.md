@@ -36,3 +36,4 @@ Each feature file has an H1, one paragraph, then four H2s in order: `Sub-feature
 - [Checkout visits](./checkout.md): `ca pass --checkout-fake` against a made-up Vercel: days read once, the range, out of reach, skipped keys.
 - [Show](./show.md): `ca show` prints Check-ins and Observations for a Batch, Piece or Post.
 - [Serve](./serve.md): `ca serve --port 0` on loopback, then curl the home screen and walk to a Piece: pace, due list, not read, no baseline yet, late reads.
+- [TikTok Studio](./tiktok.md): `ca pass --tiktok-fake` against a made-up Studio: insight numbers, 24h views, the weekly ZIP, expired logins, no secrets kept.

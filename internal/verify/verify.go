@@ -1,5 +1,5 @@
 // Package verify holds the pieces of ca that exist only to drive it against
-// testdata/: the --fake and --youtube collector flags for ca pass and the
+// testdata/: the --fake, --checkout-fake, --youtube and --tiktok-fake collector flags for ca pass and the
 // CA_NOW clock. Only the verification build (go build -tags verify ./cmd/ca)
 // and tests link it; the ca that runs on Darrell's Mac has none of them.
 package verify
@@ -18,6 +18,8 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/instagram"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
+	"github.com/darrelldoesdevops/content-analytics/internal/tiktok"
+	"github.com/darrelldoesdevops/content-analytics/internal/tiktok/studiofake"
 )
 
 // Usage is what the verification build adds to ca's usage text.
@@ -27,6 +29,7 @@ verification build only (go build -tags verify ./cmd/ca):
   ca pass --checkout-fake DIR adds the checkout collector over a made-up Vercel, for example testdata/checkout/vercel
   ca pass --youtube DIR adds the YouTube collector against a made-up Google over DIR, for example testdata/pass/youtube
   ca pass --instagram-fake DIR points the Instagram collector at a made-up Instagram API over DIR, for example testdata/instagram/api
+  ca pass --tiktok-fake DIR adds the TikTok collectors over a made-up Studio in DIR, for example testdata/tiktok/studio
   CA_NOW=TIME fixes the clock, RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
 
 // FakeFlag adds --fake DIR to ca pass's flags and returns the collectors it
@@ -133,4 +136,25 @@ func Clock(caNow string, parse func(string) (time.Time, error)) (func() time.Tim
 		return nil, fmt.Errorf("CA_NOW: %w", err)
 	}
 	return func() time.Time { return t }, nil
+}
+
+// TikTokFakeFlag adds --tiktok-fake DIR to ca pass's flags: the TikTok
+// collectors, reaching a made-up Studio over DIR served on a local port until
+// ca exits.
+func TikTokFakeFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+	dir := fs.String("tiktok-fake", "", "add the TikTok collectors over a made-up Studio in this fixture folder, for example testdata/tiktok/studio")
+	return func() ([]pass.Collector, error) {
+		if *dir == "" {
+			return nil, nil
+		}
+		s, err := studiofake.Start(*dir)
+		if err != nil {
+			return nil, err
+		}
+		data := "data"
+		if f := fs.Lookup("data"); f != nil {
+			data = f.Value.String()
+		}
+		return []pass.Collector{tiktok.New(s.Browser, s.URL), tiktok.NewExport(s.Browser, s.URL, data)}, nil
+	}
 }

@@ -1,0 +1,269 @@
+package tiktok_test
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/pass"
+	"github.com/darrelldoesdevops/content-analytics/internal/raw"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
+	"github.com/darrelldoesdevops/content-analytics/internal/tiktok"
+	"github.com/darrelldoesdevops/content-analytics/internal/tiktok/studiofake"
+)
+
+const (
+	studioDir = "../../testdata/tiktok/studio"
+	post1     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000001"
+	post2     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000002"
+	post3     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000003"
+)
+
+var passTime = time.Date(2026, 1, 13, 18, 0, 0, 0, content.Pacific)
+
+func clock(t time.Time) func() time.Time { return func() time.Time { return t } }
+
+func startStudio(t *testing.T, dir string) *studiofake.Studio {
+	t.Helper()
+	s, err := studiofake.Start(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+func collectors(s *studiofake.Studio, data string) []pass.Collector {
+	return []pass.Collector{tiktok.New(s.Browser, s.URL), tiktok.NewExport(s.Browser, s.URL, data)}
+}
+
+func runPass(t *testing.T, data string, cs []pass.Collector, now time.Time) pass.Result {
+	t.Helper()
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	res, err := pass.Run(db, data, cs, clock(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func query(t *testing.T, data, q string, args ...any) *sql.Rows {
+	t.Helper()
+	db, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rows.Close() })
+	return rows
+}
+
+func number(t *testing.T, data, post, checkIn, metric string) (*float64, string) {
+	t.Helper()
+	rows := query(t, data, `SELECT o.value, o.status FROM observations o JOIN posts p ON p.id = o.post_id WHERE p.url = ? AND o.check_in = ? AND o.metric = ?`, post, checkIn, metric)
+	if !rows.Next() {
+		t.Fatalf("no observation %s %s %s", post, checkIn, metric)
+	}
+	var v sql.NullFloat64
+	var status string
+	if err := rows.Scan(&v, &status); err != nil {
+		t.Fatal(err)
+	}
+	if !v.Valid {
+		return nil, status
+	}
+	return &v.Float64, status
+}
+
+func TestPass(t *testing.T) {
+	data := t.TempDir()
+	s := startStudio(t, studioDir)
+	res := runPass(t, data, collectors(s, data), passTime)
+
+	t.Run("lists every Post and reads only the due ones", func(t *testing.T) {
+		src := res.Record.Sources[0]
+		if src.Source != tiktok.Source || src.Status != "read" || src.Listed != 4 || len(src.NewPosts) != 4 {
+			t.Fatalf("tiktok source %+v", src)
+		}
+		var due []string
+		for _, d := range src.Due {
+			due = append(due, d.Post+" "+d.CheckIn)
+		}
+		want := "tiktok7450000000000000001-tiktok 7d,tiktok7450000000000000002-tiktok 7d,tiktok7450000000000000003-tiktok 24h"
+		if strings.Join(due, ",") != want {
+			t.Fatalf("due %v, want %s (the 15-minute-old Post is not due)", due, want)
+		}
+	})
+
+	t.Run("insight numbers fill the 7d Check-in", func(t *testing.T) {
+		for _, c := range []struct {
+			metric string
+			want   float64
+		}{
+			{"views", 12000}, {"likes", 840}, {"comments", 63}, {"shares", 41}, {"saves", 120},
+			{"average_watch_seconds", 8.6}, {"completion_percent", 21.4}, {"follows_attributed", 17},
+			{"three_second_hold_percent", 62}, {"for_you_percent", 87}, {"search_percent", 6},
+		} {
+			v, status := number(t, data, post1, "7d", c.metric)
+			if v == nil || status != "read" || *v < c.want-1e-9 || *v > c.want+1e-9 {
+				t.Errorf("7d %s = %v (%s), want %v", c.metric, v, status, c.want)
+			}
+		}
+	})
+
+	t.Run("a field absent from the JSON stays missing, never 0", func(t *testing.T) {
+		for _, m := range []string{"saves", "completion_percent", "three_second_hold_percent", "search_percent"} {
+			if v, status := number(t, data, post2, "7d", m); v != nil || status != "not_yet_read" {
+				t.Errorf("post 2 7d %s = %v (%s), want missing", m, *v, status)
+			}
+		}
+		if v, _ := number(t, data, post2, "7d", "for_you_percent"); v == nil || *v != 92 {
+			t.Errorf("post 2 7d for_you_percent = %v, want 92", v)
+		}
+	})
+
+	t.Run("24h views come from the hourly views", func(t *testing.T) {
+		rows := query(t, data, `SELECT n.value, n.kind, n.as_of FROM numbers n JOIN posts p ON p.id = n.post_id WHERE p.url = ? AND n.metric = 'views' AND n.kind = 'daily'`, post1)
+		var v float64
+		var kind, asOf string
+		if !rows.Next() || rows.Scan(&v, &kind, &asOf) != nil || v != 3800 || asOf != "2026-01-07T02:00:00Z" {
+			t.Fatalf("post 1 hourly views %v %s %s, want 3800 daily as of 18:00 PT the day after publishing", v, kind, asOf)
+		}
+		if v, status := number(t, data, post3, "24h", "views"); v == nil || *v != 996 || status != "read" {
+			t.Fatalf("post 3 24h views %v (%s), want 996 from the first 24 hours, not the 1400 read at 25h", v, status)
+		}
+	})
+
+	t.Run("the first pass downloads the Studio ZIP into account totals", func(t *testing.T) {
+		exp := res.Record.Sources[1]
+		if exp.Source != tiktok.ExportSource || len(exp.Archived) != 1 || !strings.HasPrefix(exp.Archived[0], "raw/tiktokexport/2026-01-13/") {
+			t.Fatalf("export source %+v", exp)
+		}
+		rows := query(t, data, `SELECT metric, value, from_day, source FROM account_totals WHERE metric IN ('views', 'net_follows', 'live_views', 'live_average_watch_duration') AND from_day IN ('2026-01-09', '2026-01-10', '2026-01-12') ORDER BY metric, from_day`)
+		var got []string
+		for rows.Next() {
+			var m, from, src string
+			var v float64
+			if err := rows.Scan(&m, &v, &from, &src); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, m+" "+from+" "+strconv.FormatFloat(v, 'f', -1, 64)+" "+src)
+		}
+		want := "live_average_watch_duration 2026-01-10 72 studio_export,live_views 2026-01-10 640 studio_export,net_follows 2026-01-09 0 studio_export,net_follows 2026-01-10 7 studio_export,net_follows 2026-01-12 4 studio_export,views 2026-01-09 2550 studio_export,views 2026-01-10 2700 studio_export,views 2026-01-12 3000 studio_export"
+		if strings.Join(got, ",") != want {
+			t.Fatalf("account totals\n got %s\nwant %s", strings.Join(got, ","), want)
+		}
+	})
+
+	t.Run("no cookie value or auth header reaches a Raw read or the store", func(t *testing.T) {
+		db, err := store.OpenRecord(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.WriteDump(db, data, false); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		err = filepath.WalkDir(data, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, secret := range []string{studiofake.SessionValue, studiofake.TokenValue, studiofake.TokenHeader} {
+				if strings.Contains(string(b), secret) {
+					t.Errorf("%s holds %q", path, secret)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestLoggedOut(t *testing.T) {
+	for _, c := range []struct {
+		name, fixture, why string
+	}{
+		{"a login redirect", `{"session_cookie_expires": "2026-07-01T00:00:00Z", "logged_out": "redirect"}`, "Studio sent the browser to its login page"},
+		{"a logged-out API answer", `{"session_cookie_expires": "2026-07-01T00:00:00Z", "logged_out": "api"}`, "Studio answered that nobody is logged in"},
+		{"an expired session cookie", `{"session_cookie_expires": "2026-01-10T08:00:00Z"}`, "the session cookie expired on 2026-01-10"},
+		{"no session cookie", `{}`, "the browser has no TikTok session cookie"},
+	} {
+		t.Run(c.name+" skips TikTok with log in to TikTok again", func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "studio.json"), []byte(c.fixture), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := startStudio(t, dir)
+			data := t.TempDir()
+			res := runPass(t, data, collectors(s, data), passTime)
+			for _, src := range res.Record.Sources {
+				want := tiktok.LoginAgain + " (" + c.why + ")"
+				if src.Status != "skipped" || src.Reason != want {
+					t.Errorf("%s: %s %q, want skipped %q", src.Source, src.Status, src.Reason, want)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(data, "raw")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("a logged-out pass archived something: %v", err)
+			}
+		})
+	}
+
+	t.Run("the testdata fixtures skip the same way", func(t *testing.T) {
+		for dir, why := range map[string]string{"../../testdata/tiktok/logged-out": "login page", "../../testdata/tiktok/expired": "expired"} {
+			s := startStudio(t, dir)
+			_, err := tiktok.New(s.Browser, s.URL).List(passTime)
+			var skip *pass.SkipError
+			if !errors.As(err, &skip) || !strings.HasPrefix(skip.Reason, tiktok.LoginAgain) || !strings.Contains(skip.Reason, why) {
+				t.Errorf("%s: %v", dir, err)
+			}
+		}
+	})
+}
+
+func TestReadsOnlyStudioLinks(t *testing.T) {
+	s := startStudio(t, studioDir)
+	published := passTime.AddDate(0, 0, -8)
+	res, err := tiktok.New(s.Browser, s.URL).Read(passTime, []pass.Due{
+		{Post: content.Post{ID: "t01-A1-tiktok", Platform: content.TikTok, URL: "https://example.com/tiktok/a1", Published: &published}},
+	})
+	if err != nil || len(res.Body) != 0 {
+		t.Fatalf("a link with no TikTok video id was read: %v %s", err, res.Body)
+	}
+	if got := tiktok.PostID(post1 + "/"); got != "7450000000000000001" {
+		t.Fatalf("PostID = %q", got)
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	for name, body := range map[string]string{
+		"a failed insight":     `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 5}}]}`,
+		"a rate above 1":       `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 0, "video_finish_rate": {"value": 21.4}}}]}`,
+		"a negative count":     `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 0, "video_info": {"statistics": {"play_count": -1}}}}]}`,
+		"an unknown key":       `{"at": "2026-01-13T18:00:00-08:00", "cookies": "x"}`,
+		"a list with no owner": `{"at": "2026-01-13T18:00:00-08:00", "list": {"status_code": 0, "item_list": [{"item_id": "1"}]}}`,
+	} {
+		if _, err := raw.Parse(tiktok.Source, []byte(body), "raw/tiktok/2026-01-13/180000-insight.json"); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

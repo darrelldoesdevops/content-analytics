@@ -53,13 +53,15 @@ var usage = `usage:
   ca rebuild [--force] [--no-push]
   ca show [batch|piece|post]
   ca serve [--port N]
+  ca login tiktok
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
 store.sqlite is the record: pass, import-sheet, read and register insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
 recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
 restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
 pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
 serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}
-launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
+launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it
+login tiktok opens Chrome on the profile .chrome-profile/ beside DIR for Darrell to log in; once that folder exists, pass reads TikTok Studio through it`
 
 func locked(data, command string, f func() error) error {
 	unlock, err := datarepo.Lock(data, "ca "+command)
@@ -129,6 +131,8 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		if pos, err = parseInterspersed(fs, args, 1); err == nil {
 			err = show(out, *data, strings.Join(pos, ""), now())
 		}
+	case "login":
+		err = login(fs, data, args, out)
 	default:
 		err = errors.New(usage)
 	}

@@ -183,7 +183,7 @@ func TestShow(t *testing.T) {
 		out := mustCa(t, day, "show", "t01", "--data", data)
 		lineWith(t, out, "t01-A1-youtube", "24h", "past", "limit", "—", "—", "0/1")
 		lineWith(t, out, "t01-A2-youtube", "24h", "due", "—")
-		lineWith(t, out, "t01-A1-tiktok", "7d", "partial", "9000", "168.5h", "8/11")
+		lineWith(t, out, "t01-A1-tiktok", "7d", "partial", "9000", "168.5h", "8/14")
 		lineWith(t, out, "t01-A2-instagram", "28d", "upcoming")
 		if strings.Contains(out, "READ AT") {
 			t.Fatal("a whole batch should print only the summary")

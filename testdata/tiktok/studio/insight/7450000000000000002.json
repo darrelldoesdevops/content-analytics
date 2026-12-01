@@ -1,0 +1,32 @@
+{
+  "status_code": 0,
+  "status_msg": "",
+  "video_info": {
+    "aweme_id": "7450000000000000002",
+    "create_time": 1767747600,
+    "statistics": {
+      "play_count": 5300,
+      "digg_count": 300,
+      "comment_count": 12,
+      "share_count": 9
+    }
+  },
+  "video_per_duration": {
+    "value": 6.1
+  },
+  "video_new_followers": {
+    "value": 4
+  },
+  "video_page_percent": {
+    "value": [
+      {
+        "key": "For You",
+        "value": 0.92
+      },
+      {
+        "key": "Personal Profile",
+        "value": 0.08
+      }
+    ]
+  }
+}

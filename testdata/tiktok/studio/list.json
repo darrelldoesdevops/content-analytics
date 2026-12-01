@@ -1,0 +1,31 @@
+{
+  "status_code": 0,
+  "status_msg": "",
+  "user": {
+    "unique_id": "made.up.creator",
+    "nickname": "Made Up Creator"
+  },
+  "item_list": [
+    {
+      "item_id": "7450000000000000001",
+      "create_time": 1767662400,
+      "desc": "Made-up post 1"
+    },
+    {
+      "item_id": "7450000000000000002",
+      "create_time": 1767747600,
+      "desc": "Made-up post 2"
+    },
+    {
+      "item_id": "7450000000000000003",
+      "create_time": 1768266000,
+      "desc": "Made-up post 3"
+    },
+    {
+      "item_id": "7450000000000000004",
+      "create_time": 1768355100,
+      "desc": "Made-up post 4"
+    }
+  ],
+  "has_more": false
+}
