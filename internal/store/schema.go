@@ -1,7 +1,5 @@
 package store
 
-// No column has a DEFAULT: a number that was not read stays NULL or has no
-// row, never 0. TestNoColumnDefaults holds this.
 const schema = `
 CREATE TABLE contract_tables (
 	table_name TEXT PRIMARY KEY,

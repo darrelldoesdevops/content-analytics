@@ -1,11 +1,4 @@
 // Command ca records the channel's numbers and rebuilds the store from Raw reads.
-//
-//	ca import-sheet <sheet.csv> --batch <batch>   copy a batch sheet into data/raw and rebuild
-//	ca read <piece> <platform> --views N ...      save numbers typed by hand as a Raw read and rebuild
-//	ca rebuild                                    rebuild data/store.sqlite from data/raw
-//	ca show [batch|piece|post]                    list Check-ins and what has been read
-//
-// Every command takes --data (default "data").
 package main
 
 import (
@@ -39,7 +32,6 @@ const usage = `usage:
   ca show [batch|piece|post]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
 
-// printer keeps the first write error so output code can stay linear.
 type printer struct {
 	w   io.Writer
 	err error
@@ -72,7 +64,7 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		}
 	case "show":
 		var pos []string
-		if pos, err = parseUpTo(fs, args, 1); err == nil {
+		if pos, err = parseInterspersed(fs, args, 1); err == nil {
 			err = show(out, *data, strings.Join(pos, ""), now())
 		}
 	default:
@@ -84,16 +76,15 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 	return out.err
 }
 
-// parse accepts flags before or after the positional arguments.
 func parse(fs *flag.FlagSet, args []string, want int) ([]string, error) {
-	pos, err := parseUpTo(fs, args, want)
+	pos, err := parseInterspersed(fs, args, want)
 	if err == nil && len(pos) != want {
 		err = fmt.Errorf("%s takes %d argument(s)\n%s", fs.Name(), want, usage)
 	}
 	return pos, err
 }
 
-func parseUpTo(fs *flag.FlagSet, args []string, most int) ([]string, error) {
+func parseInterspersed(fs *flag.FlagSet, args []string, most int) ([]string, error) {
 	var pos []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -183,7 +174,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		if err != nil {
 			return fmt.Errorf("--through: %w", err)
 		}
-		e.Through = &day
+		e.DailyThrough = &day
 	}
 	if *published != "" {
 		t, err := parseTime(*published)
@@ -254,8 +245,6 @@ func metricFlags() string {
 	return b.String()
 }
 
-// resolvePiece accepts a Piece id (sc01-D5) or, when only one Piece has it,
-// a Piece name (D5), in any case.
 func resolvePiece(posts []content.Post, arg string) (content.PieceID, error) {
 	var byName []content.PieceID
 	seen := map[content.PieceID]bool{}
@@ -310,10 +299,6 @@ func checkAfterPublish(p content.Post, e raw.Entry) error {
 	return nil
 }
 
-// warnAlreadyServed points out a number that arrived after an earlier read
-// already filled its Check-in, which is what a re-typed correction looks like.
-// A number past the Check-in's limit could never have filled it, so it is no
-// correction.
 func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) error {
 	db, err := store.Open(data)
 	if err != nil {
@@ -345,8 +330,6 @@ func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) err
 	return rows.Err()
 }
 
-// warnJustBeforeDue flags a read taken shortly before a Check-in's age: it
-// counts only for an earlier Check-in, so the due one still needs a read.
 func warnJustBeforeDue(out *printer, p content.Post, e raw.Entry) {
 	if e.PublishedAt != nil {
 		p.Published = e.PublishedAt
@@ -356,8 +339,8 @@ func warnJustBeforeDue(out *printer, p content.Post, e raw.Entry) {
 		return
 	}
 	asOf := e.ReadAt
-	if e.Through != nil {
-		asOf = content.EndOfDay(*e.Through)
+	if e.DailyThrough != nil {
+		asOf = content.EndOfDay(*e.DailyThrough)
 	}
 	for _, c := range content.CheckIns {
 		due := origin.Add(c.Age)
@@ -475,9 +458,6 @@ func flush(tw *tabwriter.Writer, p *printer) error {
 	return tw.Flush()
 }
 
-// summaryLine says past limit once a Check-in's limit has passed with nothing
-// read for it: a poll taken now would not count, though a daily bucket for
-// days inside the limit still would.
 func summaryLine(post string, c content.CheckIn, obs []store.ObservationRow, now time.Time) string {
 	var read, exists int
 	views, viewsAge := "—", "—"

@@ -27,8 +27,6 @@ type ObservationRow struct {
 	RawPath string
 }
 
-// Posts lists the Posts whose id, Piece id, Piece name or Batch equals filter,
-// ignoring case, or every Post when filter is empty.
 func Posts(db *sql.DB, filter string) ([]PostRow, error) {
 	rows, err := db.Query(`
 		SELECT p.id, p.platform, COALESCE(p.url, ''), p.age_from,
@@ -55,7 +53,6 @@ func Posts(db *sql.DB, filter string) ([]PostRow, error) {
 	return out, rows.Err()
 }
 
-// Observations lists one Post's observations in Check-in order.
 func Observations(db *sql.DB, post string) ([]ObservationRow, error) {
 	rows, err := db.Query(`
 		SELECT o.post_id, o.check_in, o.metric, o.due_at, o.status, o.value, o.read_at, o.age_hours,

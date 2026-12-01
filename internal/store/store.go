@@ -1,6 +1,4 @@
-// Package store builds data/store.sqlite from Raw reads. The store is a
-// working copy: Rebuild deletes it and derives everything again, so a wrong
-// number is fixed in the Raw reads, never in the store.
+// Package store builds data/store.sqlite from Raw reads.
 //
 // The content creation repo reads the file directly. The contract_tables and
 // contract_columns tables describe every table and column it may rely on.
@@ -32,8 +30,6 @@ type Summary struct {
 	Observed int
 }
 
-// Rebuild loads every Raw read under dataDir and replaces dataDir/store.sqlite.
-// The old store stays in place if anything fails.
 func Rebuild(dataDir string) (Summary, error) {
 	set, err := raw.Load(dataDir)
 	if err != nil {
@@ -57,7 +53,6 @@ func Rebuild(dataDir string) (Summary, error) {
 	return sum, os.Rename(tmp, filepath.Join(dataDir, File))
 }
 
-// Open opens dataDir/store.sqlite read-only.
 func Open(dataDir string) (*sql.DB, error) {
 	path := filepath.Join(dataDir, File)
 	if _, err := os.Stat(path); err != nil {
@@ -66,7 +61,6 @@ func Open(dataDir string) (*sql.DB, error) {
 	return sql.Open("sqlite", "file:"+path+"?mode=ro")
 }
 
-// Build creates the schema in an empty database and loads set into it.
 func Build(db *sql.DB, set raw.Set) (Summary, error) {
 	tx, err := db.Begin()
 	if err != nil {
@@ -136,8 +130,6 @@ type numberKey struct {
 	source content.Source
 }
 
-// collectNumbers flattens Reads into Numbers. When two Raw reads give the same
-// Post, metric, moment, kind and source, the later Raw read wins.
 func collectNumbers(reads []raw.Read, posts map[content.PostID]content.Post) ([]content.Number, error) {
 	index := map[numberKey]int{}
 	var out []content.Number

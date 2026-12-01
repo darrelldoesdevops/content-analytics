@@ -1,9 +1,5 @@
 // Package content holds the words of GLOSSARY.md as types: Platform, Piece,
 // Post, Check-in and the metrics an Observation carries.
-//
-// A number that has not been read does not exist here. Numbers is the only
-// collection of metric values, and its Get reports whether a value was read,
-// so a missing number cannot be mistaken for zero.
 package content
 
 import (
@@ -76,8 +72,6 @@ const (
 	FromUnknown   AgeBasis = "unknown"
 )
 
-// AgeOrigin is the moment a Post's ages are measured from: the actual publish
-// time when known, otherwise the planned one.
 func (p Post) AgeOrigin() (*time.Time, AgeBasis) {
 	switch {
 	case p.Published != nil:
@@ -167,8 +161,6 @@ func (p Platform) Has(m Metric) bool {
 	return false
 }
 
-// CheckIn is a point after a Post is published at which it is judged. Limit
-// is the latest Post age at which a number still counts for it.
 type CheckIn struct {
 	Name      string
 	Age       time.Duration
@@ -193,8 +185,6 @@ func (c CheckIn) Metrics() []Metric {
 	return out
 }
 
-// Numbers holds the values read in one Raw read. A metric that was not read
-// is absent; Get says so instead of returning zero.
 type Numbers struct {
 	m map[Metric]float64
 }
@@ -223,9 +213,6 @@ func (n Numbers) All() iter.Seq2[Metric, float64] {
 	}
 }
 
-// Number is one value from one Raw read. ReadAt is when it was read; AsOf is
-// the moment the running total stands at, which for a daily bucket is the end
-// of its last Pacific day.
 type Number struct {
 	Post    PostID
 	Metric  Metric
@@ -256,12 +243,6 @@ type Observation struct {
 
 var sourceRank = map[Source]int{API: 0, StudioExport: 1, Manual: 2}
 
-// Observe gives every Check-in metric of a Post its Observation: the first
-// number read at or after the Check-in's age and no later than its Limit,
-// kept with the age at which it was actually read. Ages are taken at AsOf, so
-// a daily bucket counts by the end of its last day, however late it was
-// fetched. Each metric is chosen on its own, because a daily bucket can
-// arrive days after the poll that gave the views.
 func Observe(post Post, numbers []Number) []Observation {
 	origin, _ := post.AgeOrigin()
 	var out []Observation
@@ -317,8 +298,6 @@ func earlier(a, b *Number) bool {
 	return a.ReadAt.Before(b.ReadAt)
 }
 
-// EndOfDay is the moment a daily bucket for the Pacific date day stands at:
-// midnight Pacific at the start of the next day.
 func EndOfDay(day time.Time) time.Time {
 	y, m, d := day.Date()
 	return time.Date(y, m, d+1, 0, 0, 0, 0, Pacific)

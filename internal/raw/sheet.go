@@ -16,9 +16,6 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
-// Sheet columns that describe a row but hold no number. The sheet's snapshot
-// and due_at are its own schedule (24h, 72h, 7d); Check-ins come from
-// content.CheckIns, and ages are recomputed from observed_at.
 var sheetIgnored = map[string]bool{
 	"snapshot":                      true,
 	"due_at":                        true,
@@ -36,10 +33,6 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 var sheetRequired = []string{"post", "platform", "planned_publish_at", "actual_publish_at", "url", "observed_at"}
 
-// ParseSheet reads a batch sheet such as sc01's performance-observations.csv.
-// Each row is one Post at one of the sheet's snapshots; its "post" column is
-// the Piece name (D1, D2, ...). A blank cell was not read. Numbers in the
-// sheet were typed by hand, so their source is manual.
 func ParseSheet(b []byte, batch, path string) (Set, error) {
 	if err := checkName("batch", batch); err != nil {
 		return Set{}, fmt.Errorf("%s: %w", path, err)
@@ -77,16 +70,16 @@ func ParseSheet(b []byte, batch, path string) (Set, error) {
 		cell := func(name string) string { return strings.TrimSpace(row[col[name]]) }
 		where := fmt.Sprintf("%s line %d", path, line)
 
-		name := cell("post")
-		if err := checkName("piece", name); err != nil {
+		pieceName := cell("post")
+		if err := checkName("piece", pieceName); err != nil {
 			return Set{}, fmt.Errorf("%s: %w", where, err)
 		}
 		platform, err := content.ParsePlatform(cell("platform"))
 		if err != nil {
 			return Set{}, fmt.Errorf("%s: %w", where, err)
 		}
-		piece := content.NewPieceID(batch, name)
-		post := content.Post{ID: piece.Post(platform), Piece: piece, Batch: batch, PieceName: name, Platform: platform, URL: cell("url")}
+		piece := content.NewPieceID(batch, pieceName)
+		post := content.Post{ID: piece.Post(platform), Piece: piece, Batch: batch, PieceName: pieceName, Platform: platform, URL: cell("url")}
 		if post.Planned, err = optionalTime(cell("planned_publish_at")); err != nil {
 			return Set{}, fmt.Errorf("%s: planned_publish_at: %w", where, err)
 		}
@@ -134,8 +127,6 @@ func optionalTime(s string) (*time.Time, error) {
 	return &t, nil
 }
 
-// ParseNumber reads a number as typed by hand: "1,234" and "12.5%" are
-// accepted. ok is false for a blank: a number not read is absent.
 func ParseNumber(s string) (v float64, ok bool, err error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -149,9 +140,6 @@ func ParseNumber(s string) (v float64, ok bool, err error) {
 	return v, true, nil
 }
 
-// ImportSheet copies a batch sheet byte for byte into
-// dataDir/raw/sheet/<today>/<batch>-<HHMMSS>.csv, after checking it parses.
-// Importing the same bytes as the latest copy is a no-op that returns it.
 func ImportSheet(dataDir, src, batch string, now time.Time) (rel string, copied bool, err error) {
 	b, err := os.ReadFile(src)
 	if err != nil {

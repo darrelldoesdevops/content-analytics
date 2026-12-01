@@ -9,6 +9,8 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
 | Go files are gofmt-formatted | `just check` (`gofmt -l`) | The unformatted files |
 | Go code passes `go vet` | `just check` | vet's findings |
 | Go code passes golangci-lint's standard linters | `just check` (`golangci-lint run`) | The linter's findings |
+| Go code passes revive, set to Go Code Review Comments except that exported names need no doc, and staticcheck's ST style checks | `just check` (`golangci-lint run` with `.golangci.yml`) | The linter's findings |
+| A Go comment is only a package doc, a doc on an exported top-level declaration or on an exported field or method of an exported type (not in `_test.go` files), a `//go:`, `//nolint` or `// Code generated` directive, or a license header. Generated files are skipped | `just check` (`go test ./...`: `TestStrayComments` in `internal/lint/`) | Each stray comment's file:line and first line |
 | Tests pass | `just check` (`go test ./...`) | The failing test |
 | The same check runs locally and on GitHub | `.github/workflows/check.yml` runs `just check` on every pull request and push to `main` | A failed `check` run on the pull request |
 | A pull request that touches what only Darrell approves is flagged for him | `.github/workflows/protected.yml` diffs the pull request against its base and matches `.github/protected-paths.txt` | Nothing fails: the `needs-darrell` GitHub label and one comment listing the paths |
