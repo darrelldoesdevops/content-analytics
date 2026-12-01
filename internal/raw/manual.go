@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"time"
 
@@ -17,6 +18,7 @@ type Entry struct {
 	DailyThrough *time.Time
 	Source       content.Source
 	PublishedAt  *time.Time
+	URL          string
 	Replaces     string
 	Numbers      content.Numbers
 }
@@ -29,6 +31,7 @@ type manualFile struct {
 	Through     string              `json:"through,omitempty"`
 	Source      string              `json:"source"`
 	PublishedAt string              `json:"published_at,omitempty"`
+	URL         string              `json:"url,omitempty"`
 	EnteredAt   string              `json:"entered_at"`
 	Replaces    string              `json:"replaces,omitempty"`
 	Numbers     map[string]*float64 `json:"numbers"`
@@ -45,6 +48,7 @@ func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 		Kind:      string(content.Poll),
 		Source:    string(e.Source),
 		EnteredAt: entered.In(content.Pacific).Format(enteredLayout),
+		URL:       e.URL,
 		Replaces:  e.Replaces,
 		Numbers:   map[string]*float64{},
 	}
@@ -71,6 +75,14 @@ func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 		return "", err
 	}
 	return rel, writeNew(filepath.Join(dataDir, rel), b)
+}
+
+func CheckURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("url %q: want a full http or https link", s)
+	}
+	return nil
 }
 
 const enteredLayout = "2006-01-02T15:04:05.000Z07:00"
@@ -104,7 +116,12 @@ func ParseManual(b []byte, path string) (Read, error) {
 	if err != nil {
 		return fail("entered_at: %v", err)
 	}
-	r := Read{Path: path, Post: content.PieceID(f.Piece).Post(platform), ReadAt: readAt, AsOf: readAt, Source: source, EnteredAt: &entered, Replaces: f.Replaces}
+	r := Read{Path: path, Post: content.PieceID(f.Piece).Post(platform), ReadAt: readAt, AsOf: readAt, Source: source, EnteredAt: &entered, URL: f.URL, Replaces: f.Replaces}
+	if f.URL != "" {
+		if err := CheckURL(f.URL); err != nil {
+			return fail("%v", err)
+		}
+	}
 	if r.Replaces == path {
 		return fail("a Raw read cannot replace itself")
 	}
