@@ -1,0 +1,108 @@
+// Package page answers the decision page's screens as JSON, read from
+// data/store.sqlite: GET /api/home and GET /api/pieces/{piece}. It only
+// reads the store, inside one read transaction per request, so a running
+// Daily pass is never blocked for longer than one request and a request
+// never sees half a write. The page asks and Darrell decides: no answer holds
+// advice or flags.
+//
+// A number that is missing is JSON null, and the field beside it named
+// <field>_missing says why: "not yet read", "past limit", "no publish time",
+// "no baseline yet" or "not registered". A missing number is never 0.
+package page
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
+)
+
+const (
+	notYetRead    = "not yet read"
+	pastLimit     = "past limit"
+	noPublishTime = "no publish time"
+	noBaseline    = "no baseline yet"
+)
+
+var errNotFound = errors.New("not found")
+
+// Handler serves the screens from the store in dataDir, judging what is due
+// by now.
+func Handler(dataDir string, now func() time.Time) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/home", screen(dataDir, func(tx *sql.Tx, _ *http.Request) (any, error) { return home(tx, now()) }))
+	mux.Handle("GET /api/pieces/{piece}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+		return piece(tx, r.PathValue("piece"), now())
+	}))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, http.StatusNotFound, problem{fmt.Sprintf("no screen at %s; try /api/home", r.URL.Path)})
+	})
+	return mux
+}
+
+type problem struct {
+	Error string `json:"error"`
+}
+
+func screen(dataDir string, answer func(*sql.Tx, *http.Request) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		db, err := store.Open(dataDir)
+		if err != nil {
+			reply(w, http.StatusServiceUnavailable, problem{err.Error()})
+			return
+		}
+		defer func() { _ = db.Close() }()
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			reply(w, http.StatusServiceUnavailable, problem{err.Error()})
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		body, err := answer(tx, r)
+		switch {
+		case errors.Is(err, errNotFound):
+			reply(w, http.StatusNotFound, problem{err.Error()})
+		case err != nil:
+			reply(w, http.StatusInternalServerError, problem{err.Error()})
+		default:
+			reply(w, http.StatusOK, body)
+		}
+	})
+}
+
+func reply(w http.ResponseWriter, code int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(body)
+}
+
+func when(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.In(content.Pacific).Format(time.RFC3339)
+	return &s
+}
+
+func round(v float64) float64 { return math.Round(v*100) / 100 }
+
+func missingReason(c content.CheckIn, due *time.Time, now time.Time) string {
+	switch {
+	case due == nil:
+		return noPublishTime
+	case now.After(due.Add(c.Limit - c.Age)):
+		return pastLimit
+	default:
+		return notYetRead
+	}
+}
+
+func pacificDay(t time.Time) string { return t.In(content.Pacific).Format(time.DateOnly) }

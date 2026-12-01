@@ -1,11 +1,11 @@
 ---
 name: verify-content-analytics
-description: Drive the content-analytics `ca` CLI the way Darrell does (ca pass, ca read, ca import-sheet, ca register, ca recompute, ca restore, ca rebuild, ca show) against made-up data in testdata/, and capture terminal and git evidence. Use to prove a change to the Daily pass, the store or the CLI works end to end, not just in unit tests.
+description: Drive the content-analytics `ca` CLI the way Darrell does (ca pass, ca read, ca import-sheet, ca register, ca recompute, ca restore, ca rebuild, ca show, ca serve) against made-up data in testdata/, and capture terminal and git evidence. Use to prove a change to the Daily pass, the store or the CLI works end to end, not just in unit tests.
 ---
 
 # Verify content-analytics
 
-The surface is one CLI, `ca` (`cmd/ca/`). There is no server yet (`ca serve` and the page come later). Each drive is a short-lived command against a scratch data folder; nothing stays running.
+The surface is one CLI, `ca` (`cmd/ca/`). Each drive is a short-lived command against a scratch data folder, except `ca serve`, which answers JSON on `127.0.0.1` until stopped ([features/serve.md](features/serve.md)); the HTML page comes later.
 
 Never drive the real `data/` and never use real numbers or tokens. Agent worktrees have no `data/`; work from `testdata/` only. Never run `launchd/install.sh` without `render`: it loads a LaunchAgent that schedules work.
 
@@ -60,7 +60,7 @@ find "$RUN/data" "$RUN/remote.git" -delete
 find "$RUN" -maxdepth 1 \( -name ca -o -name '*.sqlite' \) -delete
 ```
 
-Keep `$RUN/evidence/`. Nothing else was started, so there is nothing to kill.
+Keep `$RUN/evidence/`. Stop a `ca serve` you started first (`kill -INT $SERVE_PID`); nothing else stays running.
 
 ## Helpers
 
