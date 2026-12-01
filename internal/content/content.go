@@ -185,6 +185,10 @@ var CheckIns = []CheckIn{
 	{Name: "28d", Age: 28 * 24 * time.Hour, Limit: 35 * 24 * time.Hour},
 }
 
+// LateAfter is the Post age past which a read still counts for the Check-in
+// but is marked late: halfway from the Check-in's age to its limit.
+func (c CheckIn) LateAfter() time.Duration { return c.Age + (c.Limit-c.Age)/2 }
+
 func (c CheckIn) Metrics() []Metric {
 	if c.ViewsOnly {
 		return []Metric{"views"}

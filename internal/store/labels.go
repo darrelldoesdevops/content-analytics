@@ -45,7 +45,7 @@ type LabelRow struct {
 	Tactic     string
 }
 
-func Labels(db *sql.DB, piece string) ([]LabelRow, error) {
+func Labels(db Queryer, piece string) ([]LabelRow, error) {
 	rows, err := db.Query(`
 		SELECT pc.id, l.piece_id IS NOT NULL, `+dimensionColumns("l.")+`, l.tactic
 		FROM pieces pc LEFT JOIN piece_labels l ON l.piece_id = pc.id

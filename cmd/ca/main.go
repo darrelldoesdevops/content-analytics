@@ -52,11 +52,13 @@ var usage = `usage:
   ca restore [--force]
   ca rebuild [--force] [--no-push]
   ca show [batch|piece|post]
+  ca serve [--port N]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
 store.sqlite is the record: pass, import-sheet, read and register insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
 recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
 restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
 pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
+serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}
 launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
 
 func locked(data, command string, f func() error) error {
@@ -120,6 +122,8 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		if _, err = parse(fs, args, 0); err == nil {
 			err = locked(*data, "rebuild", func() error { return rebuildFromArchive(out, *data, *force, !*noPush, now()) })
 		}
+	case "serve":
+		err = serve(fs, data, args, out, now)
 	case "show":
 		var pos []string
 		if pos, err = parseInterspersed(fs, args, 1); err == nil {
@@ -736,37 +740,13 @@ func flush(tw *tabwriter.Writer, p *printer) error {
 }
 
 func summaryLine(post string, c content.CheckIn, obs []store.ObservationRow, now time.Time) string {
-	var read, exists int
 	views, viewsAge := "—", "—"
-	var due *time.Time
 	for _, o := range obs {
-		if o.CheckIn != c.Name {
-			continue
-		}
-		due = o.Due
-		if o.Status != string(content.NotOnPlatform) {
-			exists++
-		}
-		if o.Status == string(content.Read) {
-			read++
-			if o.Metric == "views" {
-				views, viewsAge = number(o.Value), hours(o.Age)
-			}
+		if o.CheckIn == c.Name && o.Status == string(content.Read) && o.Metric == "views" {
+			views, viewsAge = number(o.Value), hours(o.Age)
 		}
 	}
-	status := "upcoming"
-	switch {
-	case due == nil:
-		status = "no publish time"
-	case read == exists:
-		status = "read"
-	case read > 0:
-		status = "partial"
-	case now.After(due.Add(c.Limit - c.Age)):
-		status = "past limit"
-	case !now.Before(*due):
-		status = "due"
-	}
+	status, read, exists, due := store.CheckInStatus(c, obs, now)
 	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%d/%d", post, c.Name, clock(due), status, views, viewsAge, read, exists)
 }
 

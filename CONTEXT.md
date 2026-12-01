@@ -16,7 +16,7 @@ Stage order lives here, not in folder names: Go package names can't start with a
 |---|---|---|---|---|---|
 | 1 | Collect | `ca pass`, `ca read`, `ca import-sheet`, `ca register` | Platform APIs, Studio exports, checkout, the content creation repo | Archive under `data/raw/<source>/<YYYY-MM-DD>/…`; rows in the record tables, including `daily_passes` and one `run_records` row per attempt | Every Raw read parses and puts together before it is inserted; a skipped source says why (for example, an expired login). |
 | 2 | Recompute | The end of every write, and `ca recompute` | The record tables | The worked-out tables, then `data/store.sql` | A restore from `store.sql` shows the same, the contract tables match the description table, and no missing number is stored as 0. |
-| 3 | Serve | `ca serve` | `data/store.sqlite` | The page | The verify skill drives it end to end. |
+| 3 | Serve | `ca serve` | `data/store.sqlite`, read-only | JSON for the home and Piece screens on `127.0.0.1`; the page later | The verify skill drives it end to end. |
 
 A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the archived responses inside `data/` and pushes, through `internal/datarepo`: `--no-push` only commits, and a failed push keeps the commit and prints the command to push by hand.
 
