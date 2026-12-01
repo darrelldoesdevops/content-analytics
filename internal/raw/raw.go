@@ -1,7 +1,9 @@
 // Package raw reads and writes Raw reads under data/raw/<source>/<YYYY-MM-DD>/:
 // batch sheets in sheet/ as <batch>-<HHMMSS>.csv, numbers typed by hand in
 // manual/ as one JSON file per entry, and each registered Batch's pieces.json
-// with the labels.yaml it was checked against in labels/.
+// with the labels.yaml it was checked against in labels/, and what a collector
+// returned in the folder named after its source, read by the Parser
+// registered for it.
 package raw
 
 import (
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/runs"
 )
 
 type Read struct {
@@ -36,6 +39,8 @@ type Set struct {
 	Posts  []content.Post
 	Reads  []Read
 	Labels []PieceLabels
+	Totals []AccountTotal
+	Runs   []runs.Record
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -61,6 +66,7 @@ func Load(dataDir string) (Set, error) {
 	var set Set
 	var registered [][]PieceLabels
 	latest := map[string]int{}
+	var collected Collected
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
 		if err != nil {
@@ -89,8 +95,16 @@ func Load(dataDir string) (Set, error) {
 			}
 			latest[pieces[0].Batch] = len(registered)
 			registered = append(registered, pieces)
-		default:
+		case f.source == "sheet" || f.source == "manual" || f.source == "labels":
 			return Set{}, fmt.Errorf("%s: no reader for this Raw read", f.rel)
+		default:
+			c, err := Parse(f.source, b, f.rel)
+			if err != nil {
+				return Set{}, err
+			}
+			collected.Listed = append(collected.Listed, c.Listed...)
+			collected.Reads = append(collected.Reads, c.Reads...)
+			set.Totals = append(set.Totals, c.Totals...)
 		}
 	}
 	for _, i := range latest {
@@ -102,6 +116,14 @@ func Load(dataDir string) (Set, error) {
 	}
 	posts, links := piecePosts(registered)
 	set.Posts = mergePosts(append(set.Posts, posts...), set.Reads, links...)
+	posts, linked, err := attach(set.Posts, collected)
+	if err != nil {
+		return Set{}, err
+	}
+	set.Posts, set.Reads = posts, append(set.Reads, linked...)
+	if set.Runs, err = runs.Load(dataDir); err != nil {
+		return Set{}, err
+	}
 	return set, nil
 }
 

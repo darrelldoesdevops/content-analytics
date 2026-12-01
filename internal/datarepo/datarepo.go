@@ -2,6 +2,10 @@
 // content-analytics-data, and pushes them so GitHub holds a copy. A folder
 // that is not itself a git clone, such as testdata/, is left alone; a clone
 // that is not on a branch, or does not ignore store.sqlite, is refused.
+//
+// Lock serializes the ca commands that write Raw reads or rebuild. Its lock
+// file sits in the clone's .git folder, so it never shows as a change, or in
+// the folder itself as .ca.lock when that is not a clone.
 package datarepo
 
 import (
@@ -13,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 func Save(dir, message string, push bool, paths ...string) (string, error) {
@@ -42,6 +47,13 @@ func Save(dir, message string, push bool, paths ...string) (string, error) {
 	if !push {
 		return fmt.Sprintf("committed %q in %s, not pushed", message, dir), nil
 	}
+	if byHand, err := pushUpstream(dir); err != nil {
+		return fmt.Sprintf("warning: committed %q in %s but could not push: %v; push by hand: %s", message, dir, err, byHand), nil
+	}
+	return fmt.Sprintf("committed and pushed %q in %s", message, dir), nil
+}
+
+func pushUpstream(dir string) (string, error) {
 	byHand := "git -C " + dir + " push"
 	out, err := git(dir, "push", "--porcelain")
 	if err != nil && strings.Contains(out, "[rejected]") {
@@ -52,10 +64,70 @@ func Save(dir, message string, push bool, paths ...string) (string, error) {
 			_, err = git(dir, "push", "--porcelain")
 		}
 	}
-	if err != nil {
-		return fmt.Sprintf("warning: committed %q in %s but could not push: %v; push by hand: %s", message, dir, err, byHand), nil
+	return byHand, err
+}
+
+func PushIfAhead(dir string) (string, error) {
+	if !isClone(dir) {
+		return "", nil
 	}
-	return fmt.Sprintf("committed and pushed %q in %s", message, dir), nil
+	out, err := git(dir, "rev-list", "--count", "@{upstream}..HEAD")
+	if err != nil || strings.TrimSpace(out) == "0" {
+		return "", nil
+	}
+	n := strings.TrimSpace(out)
+	if byHand, err := pushUpstream(dir); err != nil {
+		return fmt.Sprintf("warning: %s is %s commit(s) ahead of its remote and could not push: %v; push by hand: %s", dir, n, err, byHand), nil
+	}
+	return fmt.Sprintf("pushed %s earlier commit(s) in %s", n, dir), nil
+}
+
+func PushesToNetwork(dir string) bool {
+	if !isClone(dir) {
+		return false
+	}
+	out, err := git(dir, "remote", "-v")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		u := fields[1]
+		if !strings.HasPrefix(u, "/") && !strings.HasPrefix(u, ".") && !strings.HasPrefix(u, "file://") {
+			return true
+		}
+	}
+	return false
+}
+
+func isClone(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+func Lock(dir string) (func(), error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, ".ca.lock")
+	if fi, err := os.Stat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() {
+		path = filepath.Join(dir, ".git", "ca.lock")
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("another ca command is writing %s (it holds %s); run this again when it finishes", dir, path)
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
 }
 
 var repoEnv = []string{

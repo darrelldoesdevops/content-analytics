@@ -1,0 +1,65 @@
+---
+name: verify-content-analytics
+description: Drive the content-analytics `ca` CLI the way Darrell does (ca pass, ca rebuild, ca show, ca read, ca import-sheet) against made-up data in testdata/, and capture terminal and git evidence. Use to prove a change to the Daily pass, the store or the CLI works end to end, not just in unit tests.
+---
+
+# Verify content-analytics
+
+The surface is one CLI, `ca` (`cmd/ca/`). There is no server yet (`ca serve` and the page come later). Each drive is a short-lived command against a scratch data folder; nothing stays running.
+
+Never drive the real `data/` and never use real numbers or tokens. Agent worktrees have no `data/`; work from `testdata/` only. Never run `launchd/install.sh` without `render`: it loads a LaunchAgent that schedules work.
+
+## Launch
+
+From the repo root:
+
+```bash
+RUN_ID=$(date +%Y%m%d-%H%M%S)
+RUN=_work/verify/$RUN_ID            # _work/ is gitignored; evidence stays here
+mkdir -p "$RUN/evidence"
+go build -o "$RUN/ca" ./cmd/ca
+DATA=$(.agents/skills/verify-content-analytics/scripts/scratch-data.sh "$PWD/$RUN")
+```
+
+Ready when `$RUN/ca` exists and `$DATA` is a clone whose `origin` is `$RUN/remote.git`. A folder that is not a git clone (`DATA=$(mktemp -d)`) also works; `ca` then writes but commits nothing.
+
+## Doctor
+
+```bash
+"$RUN/ca" 2>&1 | head -3                        # usage lists "ca pass [--fake DIR] [--no-push]"
+git -C "$DATA" remote get-url origin            # must be "$PWD/$RUN/remote.git", never GitHub
+git -C "$DATA" check-ignore -q store.sqlite && echo ignores-store
+```
+
+If `origin` is anything but the scratch `remote.git`, stop: you are pointed at a real data repo.
+
+## Drive
+
+Every command takes `--data "$DATA"`. Times in `ca read --at` are Pacific. The fixtures are dated January 2026, so fix the clock with `CA_NOW` (RFC 3339 or `"YYYY-MM-DD HH:MM"` Pacific) on every command; without it, `ca` uses the machine's clock and nothing in the fixtures is due. Seed data is `testdata/t01-sheet.csv` (Batch t01, Posts published Jan 5 and 6, 2026) and the fake collector `testdata/pass/fake/`. The feature map is in [`features/`](features/README.md); each file is a recipe.
+
+## Evidence
+
+Save each command's stdout, stderr and exit code to `$RUN/evidence/<feature>-<step>.txt`:
+
+```bash
+{ "$RUN/ca" pass --fake testdata/pass/fake --no-push --data "$DATA"; echo "exit=$?"; } >"$RUN/evidence/pass-first.txt" 2>&1
+```
+
+Proof standards:
+
+- Drive the CLI, not Go functions or the store file directly, then check side effects with a read-only second view: `git -C "$DATA" log --stat -1`, `git -C "$RUN/remote.git" log -1 main`, `ls "$DATA/raw" "$DATA/runs"`, `sqlite3 -readonly "$DATA/store.sqlite" '<query>'`.
+- `--no-push` is the dry-run of pushing. Prove it by checking `remote.git` did not move, not by trusting the flag.
+- A missing number must show as `—` or NULL, never 0.
+
+## Cleanup
+
+```bash
+find "$RUN/data" "$RUN/remote.git" -delete
+find "$RUN" -maxdepth 1 \( -name ca -o -name '*.sqlite' \) -delete
+```
+
+Keep `$RUN/evidence/`. Nothing else was started, so there is nothing to kill.
+
+## Helpers
+
+- `scripts/scratch-data.sh RUN_DIR` creates `RUN_DIR/remote.git` (a bare repo standing in for GitHub) and `RUN_DIR/data` (its clone, ignoring `store.sqlite`) and prints the data path. It refuses an existing `RUN_DIR/data`.

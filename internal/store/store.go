@@ -109,6 +109,10 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 		}
 	}
 
+	if err := loadPass(tx, set); err != nil {
+		return Summary{}, err
+	}
+
 	sum := Summary{Posts: len(set.Posts), Numbers: len(numbers)}
 	var observed []content.Observation
 	for _, p := range set.Posts {
@@ -224,6 +228,30 @@ func loadCatalog(tx *sql.Tx) error {
 	}
 	return nil
 }
+
+func loadPass(tx *sql.Tx, set raw.Set) error {
+	for _, a := range set.Totals {
+		if _, err := tx.Exec(`INSERT INTO account_totals (platform, metric, value, from_day, through_day, read_at, source, raw_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(a.Platform), a.Metric, a.Value, day(a.From), day(a.Through), stamp(a.ReadAt), string(a.Source), a.Path); err != nil {
+			return fmt.Errorf("%s: %w", a.Path, err)
+		}
+	}
+	for _, r := range set.Runs {
+		for _, s := range r.Sources {
+			var days any
+			if n, ok := s.DaysUnread(r.Date); ok {
+				days = n
+			}
+			if _, err := tx.Exec(`INSERT INTO daily_pass_sources (pass_date, source, status, reason, last_read_on, days_unread, listed, due_reads, raw_reads, run_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				r.Date, s.Source, string(s.Status), nullable(s.Reason), nullable(s.LastReadOn), days, s.Listed, len(s.Due), len(s.RawReads), r.Path); err != nil {
+				return fmt.Errorf("%s: %w", r.Path, err)
+			}
+		}
+	}
+	return nil
+}
+
+func day(t time.Time) string { return t.In(content.Pacific).Format(time.DateOnly) }
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 

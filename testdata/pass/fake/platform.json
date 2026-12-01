@@ -1,0 +1,23 @@
+{
+  "posts": [
+    {"platform": "tiktok", "id": "7001", "url": "https://www.example.com/tiktok/a1", "published_at": "2026-01-05T17:01:00-08:00"},
+    {"platform": "tiktok", "id": "7002", "url": "https://example.com/tiktok/a2/", "published_at": "2026-01-06T17:04:00-08:00"},
+    {"platform": "youtube", "id": "yt-a1", "url": "https://example.com/youtube/a1", "published_at": "2026-01-05T17:00:00-08:00"},
+    {"platform": "youtube", "id": "yt-a2", "url": "https://example.com/youtube/a2", "published_at": "2026-01-06T17:00:00-08:00"},
+    {"platform": "youtube", "id": "yt-b1", "url": "https://example.com/youtube/b1", "published_at": "2026-01-12T09:00:00-08:00"},
+    {"platform": "instagram", "id": "ig-c1", "url": "https://example.com/instagram/c1", "published_at": "2026-01-13T17:30:00-08:00"},
+    {"platform": "tiktok", "id": "7009", "url": "https://example.com/tiktok/later", "published_at": "2026-01-20T17:00:00-08:00"}
+  ],
+  "numbers": {
+    "https://example.com/tiktok/a1": {"views": 9400, "likes": 310, "accounts_reached": 7100},
+    "https://example.com/tiktok/a2": {"views": 5200, "likes": 210, "shares": 14},
+    "https://example.com/youtube/a1": {"views": 3100, "likes": 90},
+    "https://example.com/youtube/a2": {"views": 2700, "likes": 75},
+    "https://example.com/youtube/b1": {"views": 800},
+    "https://example.com/instagram/c1": {"views": 40}
+  },
+  "account_totals": [
+    {"platform": "tiktok", "metric": "followers", "value": 1200, "from": "2026-01-12", "through": "2026-01-12"},
+    {"platform": "youtube", "metric": "net_follows", "value": -2, "from": "2026-01-06", "through": "2026-01-12"}
+  ]
+}

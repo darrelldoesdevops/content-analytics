@@ -1,0 +1,196 @@
+package raw
+
+import (
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+)
+
+// Listed is one Post a collector found on its Platform. Its link decides
+// which Post it is: a known link is that Post, any other is a new Post that
+// is the only Post of its own Piece outside any Batch, until it is linked.
+type Listed struct {
+	Platform    content.Platform
+	Key         string
+	URL         string
+	PublishedAt *time.Time
+}
+
+// AccountTotal is one account-wide number for a Platform over whole Pacific
+// days From through Through.
+type AccountTotal struct {
+	Platform content.Platform
+	Metric   string
+	Value    float64
+	From     time.Time
+	Through  time.Time
+	ReadAt   time.Time
+	Source   content.Source
+	Path     string
+}
+
+// Collected is what a collector's Raw read holds once parsed. Its Reads name
+// their Post by URL; Load resolves them.
+type Collected struct {
+	Listed []Listed
+	Reads  []Read
+	Totals []AccountTotal
+}
+
+// Parser parses one Raw read a collector wrote under raw/<source>/.
+type Parser func(b []byte, path string) (Collected, error)
+
+var (
+	parsersMu sync.RWMutex
+	parsers   = map[string]Parser{}
+)
+
+func RegisterParser(source string, p Parser) {
+	parsersMu.Lock()
+	defer parsersMu.Unlock()
+	parsers[source] = p
+}
+
+func Parse(source string, b []byte, path string) (Collected, error) {
+	parsersMu.RLock()
+	p, ok := parsers[source]
+	parsersMu.RUnlock()
+	if !ok {
+		return Collected{}, fmt.Errorf("%s: no reader for source %q", path, source)
+	}
+	c, err := p(b, path)
+	if err != nil {
+		return Collected{}, fmt.Errorf("%s: %w", path, err)
+	}
+	for _, l := range c.Listed {
+		if _, err := content.ParsePlatform(string(l.Platform)); err != nil {
+			return Collected{}, fmt.Errorf("%s: %w", path, err)
+		}
+		if err := CheckURL(l.URL); err != nil {
+			return Collected{}, fmt.Errorf("%s: listed Post: %w", path, err)
+		}
+		if alnum(l.Key) == "" {
+			return Collected{}, fmt.Errorf("%s: listed Post %s has no key", path, l.URL)
+		}
+	}
+	for _, r := range c.Reads {
+		if r.URL == "" {
+			return Collected{}, fmt.Errorf("%s: a read with no link", path)
+		}
+		if r.Numbers.Len() == 0 {
+			return Collected{}, fmt.Errorf("%s: a read of %s with no numbers", path, r.URL)
+		}
+	}
+	type totalKey struct {
+		platform      content.Platform
+		metric        string
+		from, through string
+	}
+	seen := map[totalKey]bool{}
+	for _, a := range c.Totals {
+		if _, err := content.ParsePlatform(string(a.Platform)); err != nil {
+			return Collected{}, fmt.Errorf("%s: account total: %w", path, err)
+		}
+		if _, err := content.ParseSource(string(a.Source)); err != nil {
+			return Collected{}, fmt.Errorf("%s: account total: %w", path, err)
+		}
+		if a.Metric == "" || a.Through.Before(a.From) {
+			return Collected{}, fmt.Errorf("%s: account total %q needs a metric and from no later than through", path, a.Metric)
+		}
+		k := totalKey{a.Platform, a.Metric, a.From.In(content.Pacific).Format(time.DateOnly), a.Through.In(content.Pacific).Format(time.DateOnly)}
+		if seen[k] {
+			return Collected{}, fmt.Errorf("%s: account total %s %s %s..%s appears twice", path, a.Platform, a.Metric, k.from, k.through)
+		}
+		seen[k] = true
+	}
+	return c, nil
+}
+
+func WriteCollected(dataDir, source, name string, body []byte, at time.Time) (string, Collected, error) {
+	if err := checkName("source", source); err != nil {
+		return "", Collected{}, err
+	}
+	if name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+		return "", Collected{}, fmt.Errorf("%s: response name %q is not a plain file name", source, name)
+	}
+	local := at.In(content.Pacific)
+	rel := filepath.ToSlash(filepath.Join("raw", source, local.Format(time.DateOnly), local.Format("150405")+"-"+name))
+	c, err := Parse(source, body, rel)
+	if err != nil {
+		return "", Collected{}, err
+	}
+	return rel, c, writeNew(filepath.Join(dataDir, filepath.FromSlash(rel)), body)
+}
+
+func LinkKey(s string) string {
+	s = strings.TrimSpace(s)
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(s, "/")
+	}
+	key := strings.TrimPrefix(strings.ToLower(u.Host), "www.") + strings.TrimRight(u.Path, "/")
+	if v := u.Query().Get("v"); v != "" {
+		key += "?v=" + v
+	}
+	return key
+}
+
+func alnum(s string) string {
+	return strings.Map(func(r rune) rune {
+		if namePattern.MatchString(string(r)) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+func attach(posts []content.Post, c Collected) ([]content.Post, []Read, error) {
+	byLink := map[string]content.PostID{}
+	index := map[content.PostID]int{}
+	for i, p := range posts {
+		index[p.ID] = i
+		if p.URL != "" {
+			byLink[LinkKey(p.URL)] = p.ID
+		}
+	}
+	for _, l := range c.Listed {
+		key := LinkKey(l.URL)
+		if id, ok := byLink[key]; ok {
+			if p := &posts[index[id]]; p.Published == nil && l.PublishedAt != nil {
+				p.Published = l.PublishedAt
+			}
+			continue
+		}
+		name := string(l.Platform) + alnum(l.Key)
+		piece := content.NewPieceID("", name)
+		p := content.Post{ID: piece.Post(l.Platform), Piece: piece, PieceName: name, Platform: l.Platform, URL: l.URL, Published: l.PublishedAt}
+		if i, taken := index[p.ID]; taken {
+			if old := posts[i]; old.Batch != "" || old.Platform != l.Platform {
+				return nil, nil, fmt.Errorf("listed Post %s would be %s, which is already a Post in Batch %s", l.URL, p.ID, old.Batch)
+			}
+			byLink[key] = p.ID
+			continue
+		}
+		index[p.ID] = len(posts)
+		byLink[key] = p.ID
+		posts = append(posts, p)
+	}
+	sort.Slice(posts, func(i, j int) bool { return posts[i].ID < posts[j].ID })
+
+	reads := make([]Read, 0, len(c.Reads))
+	for _, r := range c.Reads {
+		id, ok := byLink[LinkKey(r.URL)]
+		if !ok {
+			return nil, nil, fmt.Errorf("%s: no Post has the link %s; a collector lists a Post before reading it", r.Path, r.URL)
+		}
+		r.Post = id
+		reads = append(reads, r)
+	}
+	return posts, reads, nil
+}

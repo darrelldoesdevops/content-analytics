@@ -21,13 +21,24 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout, time.Now); err != nil {
+	now := time.Now
+	if s := os.Getenv("CA_NOW"); s != "" {
+		t, err := parseTime(s)
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "ca: CA_NOW:", err)
+			os.Exit(1)
+		}
+		now = func() time.Time { return t }
+		fixedClock = true
+	}
+	if err := run(os.Args[1:], os.Stdout, now); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "ca:", err)
 		os.Exit(1)
 	}
 }
 
 const usage = `usage:
+  ca pass [--fake DIR] [--no-push]
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
   ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
   ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
@@ -35,7 +46,24 @@ const usage = `usage:
   ca show [batch|piece|post]
   ca jev [--diff FILE | --base REF] [--comment FILE]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
-when DIR is a git clone, import-sheet, read and register commit the new Raw read there and push it; --no-push only commits`
+when DIR is a git clone, pass, import-sheet, read and register commit what they wrote there and push it; --no-push only commits
+pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins closing before 9:00 tomorrow; --fake DIR adds the made-up collector over DIR, for example testdata/pass/fake
+CA_NOW=TIME fixes the clock, only for verifying against testdata/
+launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
+
+var fixedClock bool
+
+func locked(data string, f func() error) error {
+	if fixedClock && datarepo.PushesToNetwork(data) {
+		return fmt.Errorf("CA_NOW is set and %s pushes to a network remote; unset CA_NOW so back-dated reads are never pushed", data)
+	}
+	unlock, err := datarepo.Lock(data)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return f()
+}
 
 const noPushUsage = "commit the new Raw read in --data but do not push it"
 
@@ -61,6 +89,8 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 	data := fs.String("data", "data", "data directory")
 	var err error
 	switch cmd {
+	case "pass":
+		err = runPass(fs, data, args, out, now)
 	case "import-sheet":
 		err = importSheet(fs, data, args, out, now())
 	case "read":
@@ -69,7 +99,7 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		err = register(fs, data, args, out, now())
 	case "rebuild":
 		if _, err = parse(fs, args, 0); err == nil {
-			err = rebuild(out, *data)
+			err = locked(*data, func() error { return rebuild(out, *data) })
 		}
 	case "show":
 		var pos []string
@@ -128,7 +158,11 @@ func importSheet(fs *flag.FlagSet, data *string, args []string, out *printer, no
 	if *batch == "" {
 		return errors.New("import-sheet needs --batch")
 	}
-	rel, copied, err := raw.ImportSheet(*data, pos[0], *batch, now)
+	return locked(*data, func() error { return importSheetLocked(*data, pos[0], *batch, !*noPush, out, now) })
+}
+
+func importSheetLocked(data, sheet, batch string, push bool, out *printer, now time.Time) error {
+	rel, copied, err := raw.ImportSheet(data, sheet, batch, now)
 	if err != nil {
 		return err
 	}
@@ -137,10 +171,10 @@ func importSheet(fs *flag.FlagSet, data *string, args []string, out *printer, no
 	} else {
 		out.printf("already imported as %s\n", rel)
 	}
-	if err := rebuild(out, *data); err != nil {
+	if err := rebuild(out, data); err != nil {
 		return err
 	}
-	return save(out, *data, !*noPush, "import-sheet "+*batch, rel)
+	return save(out, data, push, "import-sheet "+batch, rel)
 }
 
 func save(out *printer, data string, push bool, message string, paths ...string) error {
@@ -219,12 +253,17 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if nums.Len() == 0 {
 		return fmt.Errorf("give at least one number, for example --views 1234\n%s", metricFlags())
 	}
+	return locked(*data, func() error { return readLocked(*data, pos[0], e, nums, !*noPush, out, now) })
+}
 
-	set, err := raw.Load(*data)
+func readLocked(data, piece string, e raw.Entry, nums content.Numbers, push bool, out *printer, now time.Time) error {
+	platform := e.Platform
+
+	set, err := raw.Load(data)
 	if err != nil {
 		return err
 	}
-	if e.Piece, err = resolvePiece(set.Posts, pos[0]); err != nil {
+	if e.Piece, err = resolvePiece(set.Posts, piece); err != nil {
 		return err
 	}
 	post := e.Piece.Post(platform)
@@ -253,21 +292,21 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		}
 	}
 	warnJustBeforeDue(out, p, e)
-	rel, err := raw.WriteManual(*data, e, now)
+	rel, err := raw.WriteManual(data, e, now)
 	if err != nil {
 		return err
 	}
 	out.printf("wrote %s with %d number(s); any that serve no Check-in stay in the numbers table\n", rel, nums.Len())
-	if err := rebuild(out, *data); err != nil {
+	if err := rebuild(out, data); err != nil {
 		return err
 	}
-	if err := save(out, *data, !*noPush, "read "+string(post), rel); err != nil {
+	if err := save(out, data, push, "read "+string(post), rel); err != nil {
 		return err
 	}
-	if err := warnAlreadyServed(out, *data, rel, nums); err != nil {
+	if err := warnAlreadyServed(out, data, rel, nums); err != nil {
 		return err
 	}
-	return show(out, *data, string(post), now)
+	return show(out, data, string(post), now)
 }
 
 func metricFlags() string {

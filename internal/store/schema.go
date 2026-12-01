@@ -116,6 +116,33 @@ CREATE TABLE piece_labels (
 	tactic         TEXT CHECK (tactic <> ''),
 	raw_path       TEXT NOT NULL
 );
+CREATE TABLE account_totals (
+	platform    TEXT NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram')),
+	metric      TEXT NOT NULL,
+	value       NUMERIC NOT NULL,
+	from_day    TEXT NOT NULL,
+	through_day TEXT NOT NULL,
+	read_at     TEXT NOT NULL,
+	source      TEXT NOT NULL CHECK (source IN ('api', 'studio_export', 'manual')),
+	raw_path    TEXT NOT NULL,
+	PRIMARY KEY (platform, metric, from_day, through_day, raw_path),
+	CHECK (from_day <= through_day)
+);
+CREATE TABLE daily_pass_sources (
+	pass_date    TEXT NOT NULL,
+	source       TEXT NOT NULL,
+	status       TEXT NOT NULL CHECK (status IN ('read', 'skipped')),
+	reason       TEXT,
+	last_read_on TEXT,
+	days_unread  INTEGER,
+	listed       INTEGER NOT NULL,
+	due_reads    INTEGER NOT NULL,
+	raw_reads    INTEGER NOT NULL,
+	run_path     TEXT NOT NULL,
+	PRIMARY KEY (pass_date, source),
+	CHECK ((status = 'skipped') = (reason IS NOT NULL)),
+	CHECK ((last_read_on IS NULL) = (days_unread IS NULL))
+);
 `
 
 type tableDoc struct {
@@ -233,5 +260,27 @@ var contract = []tableDoc{
 		{"call_to_action", "Call to action Label, a value from labels.yaml; NULL when unlabelled.", ""},
 		{"tactic", "Tactic: the one thing the Piece tries on purpose, in Darrell's words; NULL when none was given.", ""},
 		{"raw_path", "The registered pieces.json it came from, relative to data/. The labels.yaml it was checked against sits beside it.", ""},
+	}},
+	{"account_totals", "One row per account-wide number a collector read for a Platform over a range of whole Pacific days. The same range read twice keeps both rows; the latest read_at is the current one.", []columnDoc{
+		{"platform", "youtube, tiktok or instagram.", ""},
+		{"metric", "The collector's name for the number, for example followers or net_follows. Not a metrics.name: account numbers are not Post numbers.", ""},
+		{"value", "The number the Platform showed for the whole range. Can be negative for a net change. A number not read has no row, never 0.", ""},
+		{"from_day", "First Pacific day the number covers.", "YYYY-MM-DD, Pacific"},
+		{"through_day", "Last Pacific day the number covers, inclusive.", "YYYY-MM-DD, Pacific"},
+		{"read_at", "When the number was read.", timeUnit},
+		{"source", "api, studio_export or manual.", ""},
+		{"raw_path", "The Raw read it came from, relative to data/.", ""},
+	}},
+	{"daily_pass_sources", "One row per Daily pass and source, from data/runs/<pass_date>.json: whether the source was read or skipped and why. A skipped source with days_unread is what the page shows as, for example, log in to TikTok again.", []columnDoc{
+		{"pass_date", "Pacific day of the Daily pass.", "YYYY-MM-DD, Pacific"},
+		{"source", "The collector, named as its raw/<source>/ folder, for example tiktok.", ""},
+		{"status", "read, or skipped (for example an expired login).", ""},
+		{"reason", "Why the source was skipped; NULL when read.", ""},
+		{"last_read_on", "Last Pacific day the source was read, this pass included; NULL when never read.", "YYYY-MM-DD, Pacific"},
+		{"days_unread", "Whole days from last_read_on to pass_date: 0 when read this pass; NULL when never read.", "days"},
+		{"listed", "Posts the source listed this pass.", "count"},
+		{"due_reads", "Post Check-ins that were due when the source was asked to read.", "count"},
+		{"raw_reads", "Raw reads the source wrote this pass.", "count"},
+		{"run_path", "The run record, relative to data/.", ""},
 	}},
 }
