@@ -79,6 +79,17 @@ func TestReadEntersADailyBucket(t *testing.T) {
 	lineWith(t, out, "7d", "shares", "9", "175.0h", "daily", "studio_export")
 }
 
+func TestReadWarnsWhenTakenJustBeforeACheckIn(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "t01-A2", "youtube", "--views", "700", "--at", "2026-01-07 16:55", "--data", data)
+	if !strings.Contains(out, "is 5m before the 24h Check-in") {
+		t.Fatalf("no warning:\n%s", out)
+	}
+	lineWith(t, out, "t01-A2-youtube", "24h", "due", "—")
+}
+
 func TestReadRefusesMistakes(t *testing.T) {
 	data := t.TempDir()
 	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)

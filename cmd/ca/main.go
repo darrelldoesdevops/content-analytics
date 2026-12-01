@@ -188,7 +188,8 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		return err
 	}
 	post := e.Piece.Post(platform)
-	if !hasPost(set.Posts, post) {
+	p, ok := findPost(set.Posts, post)
+	if !ok {
 		return fmt.Errorf("no Post %s; known pieces: %s", post, knownPieces(set.Posts))
 	}
 	for m := range nums.All() {
@@ -196,6 +197,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 			out.printf("note: %s is not listed for %s; it is kept anyway\n", m, platform)
 		}
 	}
+	warnJustBeforeDue(out, p, e)
 	rel, err := raw.WriteManual(*data, e, now)
 	if err != nil {
 		return err
@@ -207,13 +209,36 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	return show(out, *data, string(post), now)
 }
 
-func hasPost(posts []content.Post, id content.PostID) bool {
+func findPost(posts []content.Post, id content.PostID) (content.Post, bool) {
 	for _, p := range posts {
 		if p.ID == id {
-			return true
+			return p, true
 		}
 	}
-	return false
+	return content.Post{}, false
+}
+
+// warnJustBeforeDue flags a read taken shortly before a Check-in's age: it
+// counts only for an earlier Check-in, so the due one still needs a read.
+func warnJustBeforeDue(out *printer, p content.Post, e raw.Entry) {
+	if e.PublishedAt != nil {
+		p.Published = e.PublishedAt
+	}
+	origin, _ := p.AgeOrigin()
+	if origin == nil {
+		return
+	}
+	asOf := e.ReadAt
+	if e.Through != nil {
+		asOf = content.EndOfDay(*e.Through)
+	}
+	for _, c := range content.CheckIns {
+		due := origin.Add(c.Age)
+		if early := due.Sub(asOf); early > 0 && early <= 3*time.Hour {
+			out.printf("note: this read is %s before the %s Check-in (due %s), so it does not count for %s; read again at or after that time\n",
+				strings.TrimSuffix(early.Round(time.Minute).String(), "0s"), c.Name, clock(&due), c.Name)
+		}
+	}
 }
 
 func knownPieces(posts []content.Post) string {
