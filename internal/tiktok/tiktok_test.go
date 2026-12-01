@@ -98,7 +98,7 @@ func TestPass(t *testing.T) {
 
 	t.Run("lists every Post and reads only the due ones", func(t *testing.T) {
 		src := res.Record.Sources[0]
-		if src.Source != tiktok.Source || src.Status != "read" || src.Listed != 4 || len(src.NewPosts) != 4 {
+		if src.Source != tiktok.Source || src.Status != "read" || src.Listed != 35 || len(src.NewPosts) != 35 || len(src.Notes) != 3 {
 			t.Fatalf("tiktok source %+v", src)
 		}
 		var due []string
@@ -108,6 +108,14 @@ func TestPass(t *testing.T) {
 		want := "tiktok7450000000000000001-tiktok 7d,tiktok7450000000000000002-tiktok 7d,tiktok7450000000000000003-tiktok 24h"
 		if strings.Join(due, ",") != want {
 			t.Fatalf("due %v, want %s (the 15-minute-old Post is not due)", due, want)
+		}
+	})
+
+	t.Run("each passed-over item and empty page is a note in run_records", func(t *testing.T) {
+		rows := query(t, data, `SELECT notes FROM run_records WHERE source = 'tiktok'`)
+		var notes string
+		if !rows.Next() || rows.Scan(&notes) != nil || notes != `["list page 2: cursor=1 gave no items","7450000000000000006: not published yet (post_time after this read)","7450000000000000005: in review"]` {
+			t.Fatalf("run_records.notes = %s", notes)
 		}
 	})
 
@@ -281,7 +289,7 @@ func TestParseRejects(t *testing.T) {
 
 func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"studio.json", "list.json", "list-2.json", "insight/7450000000000000001.json"} {
+	for _, name := range []string{"studio.json", "list.json", "list-1.json", "list-33.json", "insight/7450000000000000001.json"} {
 		copyFile(t, filepath.Join(studioDir, name), filepath.Join(dir, name))
 	}
 	bad := map[string]string{
@@ -403,15 +411,32 @@ func TestListPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
+	got := map[string]string{}
 	for _, l := range c.Listed {
-		got = append(got, l.URL+" "+l.PublishedAt.Format(time.RFC3339))
+		got[l.URL] = l.PublishedAt.Format(time.RFC3339)
+	}
+	if len(c.Listed) != 35 || len(got) != 35 {
+		t.Fatalf("listed %d Posts (%d distinct), want 33 from page 1 and 2 more from page 2", len(c.Listed), len(got))
+	}
+	for link, want := range map[string]string{
+		post4: "2026-01-14T01:45:00Z", post3: "2026-01-13T01:00:00Z", post2: "2026-01-07T01:00:00Z", post1: "2026-01-06T01:20:00Z",
+		"https://www.tiktok.com/@made.up.creator/video/7440000000000000000": "2025-10-01T17:00:00Z",
+	} {
+		if got[link] != want {
+			t.Errorf("%s published %q, want %q (post_time; a past or future schedule_time drops nothing)", link, got[link], want)
+		}
+	}
+	for _, id := range []string{"7450000000000000005", "7450000000000000006"} {
+		if _, ok := got["https://www.tiktok.com/@made.up.creator/video/"+id]; ok {
+			t.Errorf("%s was listed; it is in review or not yet published", id)
+		}
 	}
 	want := []string{
-		post4 + " 2026-01-14T01:45:00Z", post3 + " 2026-01-13T01:00:00Z",
-		post2 + " 2026-01-07T01:00:00Z", post1 + " 2026-01-06T01:20:00Z",
+		"list page 2: cursor=1 gave no items",
+		"7450000000000000006: not published yet (post_time after this read)",
+		"7450000000000000005: in review",
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("listed (both pages, post_time, nothing in review or scheduled ahead):\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if strings.Join(r.Notes, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notes\n%s\nwant\n%s", strings.Join(r.Notes, "\n"), strings.Join(want, "\n"))
 	}
 }

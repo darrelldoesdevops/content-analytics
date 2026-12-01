@@ -189,5 +189,28 @@ func sourceLine(date string, s runs.Source) string {
 	if len(s.NewPosts) > 0 {
 		line += fmt.Sprintf(", %d new (%s)", len(s.NewPosts), strings.Join(s.NewPosts, ", "))
 	}
-	return line + fmt.Sprintf("; %d Check-ins due; %d Raw reads; %d archived responses", len(s.Due), s.Reads, len(s.Archived))
+	return line + fmt.Sprintf("; %d Check-ins due; %d Raw reads; %d archived responses", len(s.Due), s.Reads, len(s.Archived)) + notesLine(s.Notes)
+}
+
+func notesLine(notes []string) string {
+	if len(notes) == 0 {
+		return ""
+	}
+	var reasons []string
+	count := map[string]int{}
+	for _, n := range notes {
+		_, why, ok := strings.Cut(n, ": ")
+		if !ok {
+			why = n
+		}
+		if count[why] == 0 {
+			reasons = append(reasons, why)
+		}
+		count[why]++
+	}
+	parts := make([]string, len(reasons))
+	for i, r := range reasons {
+		parts[i] = fmt.Sprintf("%s (%d)", r, count[r])
+	}
+	return fmt.Sprintf("; %d notes in run_records: %s", len(notes), strings.Join(parts, ", "))
 }

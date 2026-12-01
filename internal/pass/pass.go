@@ -39,10 +39,12 @@ type Due struct {
 
 // Response is what a source returned, kept exactly as it arrived. Name is the
 // file name it is kept under, for example list.json; an empty Body keeps
-// nothing.
+// nothing. Notes say what the source passed over and why; they go into the
+// run record.
 type Response struct {
-	Name string
-	Body []byte
+	Name  string
+	Body  []byte
+	Notes []string
 }
 
 // Collector is one source of Raw reads, for example YouTube or TikTok; each
@@ -166,6 +168,7 @@ func short(at target, collectors []Collector, now func() time.Time, rec runs.Rec
 		s.Due = append(s.Due, a.Due...)
 		s.Reads += a.Reads
 		s.Archived = append(s.Archived, a.Archived...)
+		s.Notes = append(s.Notes, a.Notes...)
 		if a.Status == runs.Skipped {
 			s.Status, s.Reason, s.LastReadOn = a.Status, a.Reason, a.LastReadOn
 		}
@@ -259,6 +262,7 @@ func readDue(at target, c Collector, now func() time.Time, due []Due, s *runs.So
 }
 
 func keep(at target, source string, r Response, when time.Time, s *runs.Source) (int, error) {
+	s.Notes = append(s.Notes, r.Notes...)
 	if len(r.Body) == 0 {
 		return 0, nil
 	}

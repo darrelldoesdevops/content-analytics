@@ -38,7 +38,7 @@ const File = "store.sqlite"
 // The migrations a store has had are in schema_migrations.
 const ContractVersion = 1
 
-var migrations = []string{schema, checkoutSchema, postTypes}
+var migrations = []string{schema, checkoutSchema, postTypes, runNotesSchema}
 
 const busy = "_pragma=busy_timeout(5000)"
 

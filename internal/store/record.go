@@ -227,8 +227,12 @@ func putPass(tx *sql.Tx, r runs.Record, attempts []runs.Attempt, at time.Time) e
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO run_records (pass_date, pass_started_at, attempted_at, pass, source, status, reason, last_read_on, listed, new_posts, due, reads, archived, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.Date, recTime(a.PassStarted), recTime(a.At), a.Pass, a.Source.Source, string(a.Status), nullable(a.Reason), nullable(a.LastReadOn), a.Listed, string(newPosts), string(due), a.Reads, string(reads), now); err != nil {
+		notes, err := json.Marshal(nonNil(a.Notes))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO run_records (pass_date, pass_started_at, attempted_at, pass, source, status, reason, last_read_on, listed, new_posts, due, reads, archived, recorded_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Date, recTime(a.PassStarted), recTime(a.At), a.Pass, a.Source.Source, string(a.Status), nullable(a.Reason), nullable(a.LastReadOn), a.Listed, string(newPosts), string(due), a.Reads, string(reads), now, string(notes)); err != nil {
 			return err
 		}
 	}
@@ -300,7 +304,7 @@ func loadRuns(q queryer, only ...string) ([]runs.Record, error) {
 }
 
 func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
-	rows, err := q.Query(`SELECT pass_started_at, attempted_at, pass, source, status, COALESCE(reason, ''), COALESCE(last_read_on, ''), listed, new_posts, due, reads, archived FROM run_records WHERE pass_date = ? ORDER BY id`, date)
+	rows, err := q.Query(`SELECT pass_started_at, attempted_at, pass, source, status, COALESCE(reason, ''), COALESCE(last_read_on, ''), listed, new_posts, due, reads, archived, COALESCE(notes, '[]') FROM run_records WHERE pass_date = ? ORDER BY id`, date)
 	if err != nil {
 		return nil, err
 	}
@@ -308,8 +312,8 @@ func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
 	var out []runs.Attempt
 	for rows.Next() {
 		var a runs.Attempt
-		var started, at, status, newPosts, due, reads string
-		if err := rows.Scan(&started, &at, &a.Pass, &a.Source.Source, &status, &a.Reason, &a.LastReadOn, &a.Listed, &newPosts, &due, &a.Reads, &reads); err != nil {
+		var started, at, status, newPosts, due, reads, notes string
+		if err := rows.Scan(&started, &at, &a.Pass, &a.Source.Source, &status, &a.Reason, &a.LastReadOn, &a.Listed, &newPosts, &due, &a.Reads, &reads, &notes); err != nil {
 			return nil, err
 		}
 		a.Status = runs.Status(status)
@@ -322,7 +326,7 @@ func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
 		for _, f := range []struct {
 			text string
 			into any
-		}{{newPosts, &a.NewPosts}, {due, &a.Due}, {reads, &a.Archived}} {
+		}{{newPosts, &a.NewPosts}, {due, &a.Due}, {reads, &a.Archived}, {notes, &a.Notes}} {
 			if err := json.Unmarshal([]byte(f.text), f.into); err != nil {
 				return nil, fmt.Errorf("run_records %s %s: %w", date, a.Source.Source, err)
 			}
@@ -332,6 +336,9 @@ func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
 		}
 		if len(a.Due) == 0 {
 			a.Due = nil
+		}
+		if len(a.Notes) == 0 {
+			a.Notes = nil
 		}
 		if len(a.Archived) == 0 {
 			a.Archived = nil

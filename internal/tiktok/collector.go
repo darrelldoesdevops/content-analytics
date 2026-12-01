@@ -66,26 +66,45 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		return pass.Response{}, err
 	}
 	pages := [][]byte{body}
+	var notes []string
+	seen := len(listItems(body))
+	from := p.From
 	for len(pages) < MaxListPages {
-		next, ok := nextPage(p.From, body)
-		if !ok {
+		more, cursor := listMore(body)
+		if !more {
 			break
 		}
-		p, err = c.b.Fetch(next)
-		if err == nil {
-			body, err = landed(p, ListPage)
-		}
-		if err == nil {
-			err = answered(ListPage, body)
-		}
-		var skip *pass.SkipError
-		if errors.As(err, &skip) {
-			return pass.Response{}, err
-		}
-		if err != nil {
+		got := false
+		for _, next := range nextPages(from, cursor, seen) {
+			p, err := c.b.Fetch(next)
+			if err == nil {
+				body, err = landed(p, ListPage)
+			}
+			if err == nil {
+				err = answered(ListPage, body)
+			}
+			var skip *pass.SkipError
+			if errors.As(err, &skip) {
+				return pass.Response{}, err
+			}
+			page := fmt.Sprintf("list page %d", len(pages)+1)
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("%s: %v", page, err))
+				continue
+			}
+			pages = append(pages, body)
+			n := len(listItems(body))
+			if n == 0 {
+				notes = append(notes, fmt.Sprintf("%s: %s gave no items", page, query(next)))
+				continue
+			}
+			seen += n
+			from, got = next, true
 			break
 		}
-		pages = append(pages, body)
+		if !got {
+			break
+		}
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\n  \"at\": %s,\n  \"handle\": %s,\n  \"pages\": [", quote(now.Format(time.RFC3339)), quote(c.handle))
@@ -97,7 +116,11 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		b.Write(bytes.TrimSpace(pg))
 	}
 	b.WriteString("\n  ]\n}\n")
-	return pass.Response{Name: "list.json", Body: b.Bytes()}, nil
+	for _, pg := range pages {
+		_, dropped := listPosts(pg, c.handle, now)
+		notes = append(notes, dropped...)
+	}
+	return pass.Response{Name: "list.json", Body: b.Bytes(), Notes: notes}, nil
 }
 
 // HandleName is the .env name of the account's TikTok handle.
@@ -105,26 +128,60 @@ const HandleName = "TIKTOK_HANDLE"
 
 var handlePattern = regexp.MustCompile(`^[A-Za-z0-9._]{1,64}$`)
 
-func nextPage(from string, body []byte) (string, bool) {
+func listItems(body []byte) []listItem {
 	var l listing
-	if from == "" || json.Unmarshal(body, &l) != nil || !l.HasMore {
-		return "", false
+	if json.Unmarshal(body, &l) != nil {
+		return nil
+	}
+	return l.Items
+}
+
+func listMore(body []byte) (bool, int64) {
+	var l listing
+	if json.Unmarshal(body, &l) != nil || !l.HasMore {
+		return false, 0
 	}
 	cursor, ok := l.Cursor.int64()
-	if !ok {
-		return "", false
-	}
+	return ok, cursor
+}
+
+func nextPages(from string, cursor int64, seen int) []string {
 	u, err := url.Parse(from)
+	if from == "" || err != nil {
+		return nil
+	}
+	var out []string
+	try := func(key string, v int64) {
+		q := u.Query()
+		if q.Get(key) == strconv.FormatInt(v, 10) {
+			return
+		}
+		q.Set(key, strconv.FormatInt(v, 10))
+		next := *u
+		next.RawQuery = q.Encode()
+		if s := next.String(); !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	try("cursor", cursor)
+	try("cursor", int64(seen))
+	try("offset", int64(seen))
+	return out
+}
+
+func query(link string) string {
+	u, err := url.Parse(link)
 	if err != nil {
-		return "", false
+		return link
 	}
 	q := u.Query()
-	if q.Get("cursor") == strconv.FormatInt(cursor, 10) {
-		return "", false
+	var parts []string
+	for _, k := range []string{"cursor", "offset", "count"} {
+		if v := q.Get(k); v != "" {
+			parts = append(parts, k+"="+v)
+		}
 	}
-	q.Set("cursor", strconv.FormatInt(cursor, 10))
-	u.RawQuery = q.Encode()
-	return u.String(), true
+	return strings.Join(parts, " ")
 }
 
 func (c *Collector) Read(now time.Time, due []pass.Due) (pass.Response, error) {
@@ -193,15 +250,16 @@ type archived struct {
 }
 
 type listing struct {
-	Cursor  *flex `json:"cursor"`
-	HasMore bool  `json:"has_more"`
-	Items   []struct {
-		ID           flexID `json:"item_id"`
-		CreateTime   *flex  `json:"create_time"`
-		PostTime     *flex  `json:"post_time"`
-		ScheduleTime *flex  `json:"schedule_time"`
-		InReview     bool   `json:"in_review"`
-	} `json:"item_list"`
+	Cursor  *flex      `json:"cursor"`
+	HasMore bool       `json:"has_more"`
+	Items   []listItem `json:"item_list"`
+}
+
+type listItem struct {
+	ID         flexID `json:"item_id"`
+	CreateTime *flex  `json:"create_time"`
+	PostTime   *flex  `json:"post_time"`
+	InReview   bool   `json:"in_review"`
 }
 
 // Parse reads a response Collector archived under raw/tiktok/: the Posts a
@@ -257,25 +315,37 @@ func parseList(b []byte, handle string, at time.Time) ([]raw.Listed, error) {
 	if err := json.Unmarshal(b, &l); err != nil {
 		return nil, fmt.Errorf("list: %w", err)
 	}
+	listed, _ := listPosts(b, handle, at)
+	return listed, nil
+}
+
+func listPosts(b []byte, handle string, at time.Time) ([]raw.Listed, []string) {
 	var out []raw.Listed
-	for _, it := range l.Items {
-		if it.ID == "" || it.InReview {
-			continue
-		}
-		if sched, ok := it.ScheduleTime.int64(); ok && sched > at.Unix() {
+	var dropped []string
+	for i, it := range listItems(b) {
+		if it.ID == "" {
+			dropped = append(dropped, fmt.Sprintf("list item %d: no usable item_id", i+1))
 			continue
 		}
 		id := string(it.ID)
+		if it.InReview {
+			dropped = append(dropped, id+": in review")
+			continue
+		}
 		p := raw.Listed{Platform: content.TikTok, Key: id, URL: postLink(handle, id)}
 		sec, ok := it.PostTime.int64()
 		if !ok || sec <= 0 {
 			sec, ok = it.CreateTime.int64()
 		}
 		if ok && sec > 0 {
+			if sec > at.Unix() {
+				dropped = append(dropped, id+": not published yet (post_time after this read)")
+				continue
+			}
 			t := time.Unix(sec, 0).UTC()
 			p.PublishedAt = &t
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	return out, dropped
 }

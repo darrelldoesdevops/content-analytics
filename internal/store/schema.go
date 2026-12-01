@@ -286,6 +286,8 @@ CREATE TRIGGER calls_no_delete BEFORE DELETE ON calls BEGIN SELECT RAISE(ABORT, 
 CREATE TRIGGER calls_no_overwrite BEFORE INSERT ON calls WHEN EXISTS (SELECT 1 FROM calls o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'calls is insert-only: a row with this key is already recorded'); END;
 `
 
+const runNotesSchema = `ALTER TABLE run_records ADD COLUMN notes TEXT;`
+
 const checkoutSchema = `
 CREATE TABLE checkout_reads (
 	id          INTEGER PRIMARY KEY,
@@ -558,6 +560,7 @@ var contract = []tableDoc{
 		{"reads", "Raw reads this attempt inserted into raw_reads.", "count"},
 		{"archived", "Responses this attempt archived under data/raw/, relative to data/.", "JSON array"},
 		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+		{"notes", "What the source passed over and why, one line each, for example a listed item it could not use; [] when nothing, NULL on attempts recorded before this column existed.", "JSON array"},
 	}},
 	{"schema_migrations", "One row per migration applied to this store, in order. ca applies any it lacks when it opens the store.", []columnDoc{
 		{"version", "Migration number, from 1.", ""},
