@@ -10,8 +10,8 @@ import (
 func hoursFrom(first time.Time, values ...float64) []hourViews {
 	out := make([]hourViews, len(values))
 	for i := range values {
-		start := first.Add(time.Duration(i) * time.Hour).Unix()
-		out[i] = hourViews{Start: &start, Views: &values[i]}
+		start := float64(first.Add(time.Duration(i) * time.Hour).Unix())
+		out[i] = hourViews{Start: flex{v: &start}, Views: flex{v: &values[i]}}
 	}
 	return out
 }
@@ -57,7 +57,7 @@ func TestViewsAt24h(t *testing.T) {
 			t.Fatal("an hour listed twice was summed")
 		}
 		h = hoursFrom(onHour, ones(25)...)
-		h[5].Views = nil
+		h[5].Views = flex{}
 		if _, _, ok := viewsAt24h(onHour, later, h); ok {
 			t.Fatal("an hour with no value was summed")
 		}
@@ -75,7 +75,7 @@ func TestViewsAt24h(t *testing.T) {
 
 	t.Run("a broken hour after the 24-hour mark does not matter", func(t *testing.T) {
 		h := hoursFrom(onHour, ones(30)...)
-		h[27].Views = nil
+		h[27].Views = flex{}
 		if got, _, ok := viewsAt24h(onHour, later, h); !ok || got != 24 {
 			t.Fatalf("viewsAt24h = %v, %v", got, ok)
 		}

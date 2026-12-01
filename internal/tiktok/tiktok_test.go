@@ -313,3 +313,72 @@ func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 		}
 	})
 }
+
+func writeStudio(t *testing.T, files map[string]string) *studiofake.Studio {
+	t.Helper()
+	dir := t.TempDir()
+	files["studio.json"] = `{"session_cookie_expires": "2026-07-01T00:00:00Z"}`
+	for name, body := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return startStudio(t, dir)
+}
+
+func TestStringsOrNumbers(t *testing.T) {
+	s := writeStudio(t, map[string]string{
+		"list.json": `{"status_code": "0", "user": {"unique_id": "made.up.creator"}, "item_list": [
+			{"item_id": "7450000000000000001", "create_time": "1767662400"},
+			{"item_id": 7450000000000000002, "create_time": 1767748800},
+			{"item_id": {"nested": true}, "create_time": "1767748800"},
+			{"item_id": "7450000000000000009", "create_time": "yesterday"}]}`,
+		"insight/7450000000000000001.json": `{"status_code": "0", "video_info": {"aweme_id": 7450000000000000001, "statistics": {"play_count": "12,000", "digg_count": 840, "comment_count": "lots", "share_count": null}},
+			"video_finish_rate": {"value": "0.214"}, "video_retention": {"value": [{"second": "3", "rate": "0.62"}]}}`,
+	})
+	data := t.TempDir()
+	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+	if src.Status != "read" || src.Listed != 3 || src.Reads != 1 {
+		t.Fatalf("tiktok %+v; want 3 Posts listed (the item with no usable id passed over) and post 1 read", src)
+	}
+	rows := query(t, data, `SELECT url, quote(published_at) FROM posts ORDER BY url`)
+	var got []string
+	for rows.Next() {
+		var u, p string
+		if err := rows.Scan(&u, &p); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, u[strings.LastIndex(u, "/")+1:]+" "+p)
+	}
+	want := "7450000000000000001 '2026-01-06T01:20:00Z',7450000000000000002 '2026-01-07T01:20:00Z',7450000000000000009 NULL"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("posts %s\nwant  %s", strings.Join(got, ","), want)
+	}
+	for metric, want := range map[string]string{"views": "12000", "likes": "840", "completion_percent": "21.4", "three_second_hold_percent": "62", "comments": "", "shares": ""} {
+		v, _ := number(t, data, post1, "7d", metric)
+		if (want == "") != (v == nil) || (v != nil && strconv.FormatFloat(*v, 'f', -1, 64) != want) {
+			t.Errorf("7d %s = %v, want %q (a value that is not a number stays missing)", metric, v, want)
+		}
+	}
+}
+
+func TestUnreadableResponseIsKept(t *testing.T) {
+	list := `{"status_code": 0, "item_list": [{"item_id": "7450000000000000001"}]}`
+	s := writeStudio(t, map[string]string{"list.json": list})
+	data := t.TempDir()
+	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+	kept := "_damaged/raw/tiktok/2026-01-13/180000-list.json"
+	if src.Status != "skipped" || !strings.Contains(src.Reason, "no user.unique_id") || !strings.Contains(src.Reason, "kept, unread, in "+kept) {
+		t.Fatalf("tiktok %+v", src)
+	}
+	b, err := os.ReadFile(filepath.Join(data, kept))
+	if err != nil || !strings.Contains(string(b), list) {
+		t.Fatalf("the response was not kept as it arrived (%v):\n%s", err, b)
+	}
+	if _, err := os.Stat(filepath.Join(data, "raw", "tiktok")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an unreadable response landed in raw/, which the rebuild reads: %v", err)
+	}
+}

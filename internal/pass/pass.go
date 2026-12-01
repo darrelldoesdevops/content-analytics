@@ -264,6 +264,9 @@ func keep(at target, source string, r Response, when time.Time, s *runs.Source) 
 	}
 	rel, collected, err := raw.WriteCollected(at.dir, source, r.Name, r.Body, when)
 	if err != nil {
+		if kept, kerr := keepUnread(at.dir, source, r.Name, r.Body, when); kerr == nil {
+			err = fmt.Errorf("%w; the response is kept, unread, in %s", err, kept)
+		}
 		return 0, err
 	}
 	var parts raw.Parts

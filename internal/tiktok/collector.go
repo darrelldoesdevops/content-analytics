@@ -118,8 +118,8 @@ type listing struct {
 		UniqueID string `json:"unique_id"`
 	} `json:"user"`
 	Items []struct {
-		ID         string `json:"item_id"`
-		CreateTime *int64 `json:"create_time"`
+		ID         flexID `json:"item_id"`
+		CreateTime *flex  `json:"create_time"`
 	} `json:"item_list"`
 }
 
@@ -171,11 +171,12 @@ func parseList(b []byte) ([]raw.Listed, error) {
 	var out []raw.Listed
 	for _, it := range l.Items {
 		if it.ID == "" {
-			return nil, errors.New("list: an item with no item_id")
+			continue
 		}
-		p := raw.Listed{Platform: content.TikTok, Key: it.ID, URL: postLink(l.User.UniqueID, it.ID)}
-		if it.CreateTime != nil {
-			t := time.Unix(*it.CreateTime, 0).UTC()
+		id := string(it.ID)
+		p := raw.Listed{Platform: content.TikTok, Key: id, URL: postLink(l.User.UniqueID, id)}
+		if sec, ok := it.CreateTime.int64(); ok && sec > 0 {
+			t := time.Unix(sec, 0).UTC()
 			p.PublishedAt = &t
 		}
 		out = append(out, p)

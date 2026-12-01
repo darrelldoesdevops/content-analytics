@@ -30,7 +30,8 @@ Preconditions: Launch and Doctor from `SKILL.md` passed; `$DATA` holds only `.gi
 
 ## Gotchas
 
-- The insight JSON, list and ZIP shapes are made up; real field names are still to be checked against one real response.
+- The insight JSON, list and ZIP shapes are made up; real field names are still to be checked against one real response. Ids, times and counts parse as a number or a numeric string; anything else stays missing.
+- A response that does not parse is kept as it arrived under `$DATA/_damaged/raw/<source>/<day>/` (never `raw/`, which the rebuild reads), and the run record names that path.
 - `tiktokexport` reports `read` on days the ZIP is not due, so its `last_read_on` is the last day it was checked.
 - The real `Download` is not automated yet: on Darrell's Mac the export source skips with `drop a ZIP downloaded by hand into data/raw/tiktokexport/<day>/`.
 - `--tiktok-fake` and a `.chrome-profile/` beside `$DATA` together would add two `tiktok` sources and the pass refuses; scratch data has no profile beside it.

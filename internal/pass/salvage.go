@@ -6,13 +6,17 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/atomicfile"
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 )
 
 // DamagedDir is where Salvage moves a left-over file that does not parse,
-// under its own relative path. Nothing in data/ reads it, so the rebuild
+// under its own relative path, and where the pass keeps, as it arrived, a
+// response that does not parse or that the store will not take. Nothing in data/ reads it, so the rebuild
 // ignores it and no pass commits it.
 const DamagedDir = "_damaged"
 
@@ -94,6 +98,38 @@ func Salvage(dataDir string, leftovers []string) (kept, damaged []string, err er
 func loads(dataDir string) error {
 	_, err := raw.Load(dataDir)
 	return err
+}
+
+func keepUnread(dataDir, source, name string, body []byte, at time.Time) (string, error) {
+	name = filepath.Base(name)
+	if name == "." || name == string(filepath.Separator) || strings.HasPrefix(name, ".") {
+		name = "response"
+	}
+	local := at.In(content.Pacific)
+	base := filepath.ToSlash(filepath.Join(DamagedDir, "raw", filepath.Base(source), local.Format(time.DateOnly), local.Format("150405")+"-"+name))
+	for n := 1; n < 1000; n++ {
+		rel := base
+		if n > 1 {
+			rel = fmt.Sprintf("%s-%d", base, n)
+		}
+		path := filepath.Join(dataDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, werr := f.Write(body)
+		if err := errors.Join(werr, f.Close()); err != nil {
+			return "", err
+		}
+		return rel, nil
+	}
+	return "", fmt.Errorf("%s: too many responses with this name", base)
 }
 
 func move(src, dst string) error {

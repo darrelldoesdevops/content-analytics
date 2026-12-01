@@ -3,6 +3,7 @@ package tiktok
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
@@ -14,35 +15,35 @@ type valueOf[T any] struct {
 }
 
 type keyShare struct {
-	Key   string   `json:"key"`
-	Value *float64 `json:"value"`
+	Key   string `json:"key"`
+	Value flex   `json:"value"`
 }
 
 type retained struct {
-	Second *float64 `json:"second"`
-	Rate   *float64 `json:"rate"`
+	Second flex `json:"second"`
+	Rate   flex `json:"rate"`
 }
 
 type hourViews struct {
-	Start *int64   `json:"start"`
-	Views *float64 `json:"value"`
+	Start flex `json:"start"`
+	Views flex `json:"value"`
 }
 
 type insight struct {
-	Status    *int `json:"status_code"`
+	Status    *flex `json:"status_code"`
 	VideoInfo *struct {
-		ID         string `json:"aweme_id"`
+		ID         flexID `json:"aweme_id"`
 		Statistics *struct {
-			Plays    *float64 `json:"play_count"`
-			Diggs    *float64 `json:"digg_count"`
-			Comments *float64 `json:"comment_count"`
-			Shares   *float64 `json:"share_count"`
-			Collects *float64 `json:"collect_count"`
+			Plays    *flex `json:"play_count"`
+			Diggs    *flex `json:"digg_count"`
+			Comments *flex `json:"comment_count"`
+			Shares   *flex `json:"share_count"`
+			Collects *flex `json:"collect_count"`
 		} `json:"statistics"`
 	} `json:"video_info"`
-	AverageWatch *valueOf[float64]     `json:"video_per_duration"`
-	FinishRate   *valueOf[float64]     `json:"video_finish_rate"`
-	NewFollowers *valueOf[float64]     `json:"video_new_followers"`
+	AverageWatch *valueOf[flex]        `json:"video_per_duration"`
+	FinishRate   *valueOf[flex]        `json:"video_finish_rate"`
+	NewFollowers *valueOf[flex]        `json:"video_new_followers"`
 	Retention    *valueOf[[]retained]  `json:"video_retention"`
 	TrafficShare *valueOf[[]keyShare]  `json:"video_page_percent"`
 	HourlyViews  *valueOf[[]hourViews] `json:"video_vv_history_hourly"`
@@ -53,52 +54,55 @@ const (
 	searchKey = "Search"
 )
 
+func scalar(v *valueOf[flex]) *flex {
+	if v == nil {
+		return nil
+	}
+	return v.Value
+}
+
 func parseInsight(b []byte, link string, published *time.Time, at time.Time, path string) ([]raw.Read, error) {
 	var in insight
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, err
 	}
-	if in.Status == nil || *in.Status != 0 {
-		return nil, fmt.Errorf("the insight is not a successful response (status_code %v)", in.Status)
+	if code, ok := in.Status.int64(); !ok || code != 0 {
+		return nil, fmt.Errorf("the insight is not a successful response (status_code %s)", describe(in.Status))
 	}
-	if in.VideoInfo != nil && in.VideoInfo.ID != "" && in.VideoInfo.ID != PostID(link) {
+	if in.VideoInfo != nil && in.VideoInfo.ID != "" && string(in.VideoInfo.ID) != PostID(link) {
 		return nil, fmt.Errorf("the insight is for video %s, not this Post", in.VideoInfo.ID)
 	}
 	var n content.Numbers
-	set := func(m content.Metric, v *float64, scale float64) error {
-		if v == nil {
-			return nil
+	var problems []string
+	set := func(m content.Metric, f *flex, scale float64) {
+		v := f.value()
+		switch {
+		case f != nil && f.bad != "":
+			problems = append(problems, fmt.Sprintf("%s is %s, not a number", m, f.bad))
+		case v == nil:
+		case *v < 0 || (scale == 100 && *v > 1):
+			problems = append(problems, fmt.Sprintf("%s %v is out of range", m, *v))
+		default:
+			n.Set(m, *v*scale)
 		}
-		if *v < 0 || (scale == 100 && *v > 1) {
-			return fmt.Errorf("%s: %v is out of range", m, *v)
-		}
-		n.Set(m, *v*scale)
-		return nil
 	}
-	var errs []error
 	if in.VideoInfo != nil && in.VideoInfo.Statistics != nil {
 		s := in.VideoInfo.Statistics
-		errs = append(errs, set("views", s.Plays, 1), set("likes", s.Diggs, 1), set("comments", s.Comments, 1), set("shares", s.Shares, 1), set("saves", s.Collects, 1))
+		set("views", s.Plays, 1)
+		set("likes", s.Diggs, 1)
+		set("comments", s.Comments, 1)
+		set("shares", s.Shares, 1)
+		set("saves", s.Collects, 1)
 	}
-	if in.AverageWatch != nil {
-		errs = append(errs, set("average_watch_seconds", in.AverageWatch.Value, 1))
-	}
-	if in.FinishRate != nil {
-		errs = append(errs, set("completion_percent", in.FinishRate.Value, 100))
-	}
-	if in.NewFollowers != nil {
-		errs = append(errs, set("follows_attributed", in.NewFollowers.Value, 1))
-	}
+	set("average_watch_seconds", scalar(in.AverageWatch), 1)
+	set("completion_percent", scalar(in.FinishRate), 100)
+	set("follows_attributed", scalar(in.NewFollowers), 1)
 	if in.Retention != nil && in.Retention.Value != nil {
-		errs = append(errs, set("three_second_hold_percent", threeSecondHold(*in.Retention.Value), 100))
+		set("three_second_hold_percent", threeSecondHold(*in.Retention.Value), 100)
 	}
 	if in.TrafficShare != nil && in.TrafficShare.Value != nil {
-		errs = append(errs, set("for_you_percent", share(*in.TrafficShare.Value, forYouKey), 100), set("search_percent", share(*in.TrafficShare.Value, searchKey), 100))
-	}
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
-		}
+		set("for_you_percent", share(*in.TrafficShare.Value, forYouKey), 100)
+		set("search_percent", share(*in.TrafficShare.Value, searchKey), 100)
 	}
 
 	var out []raw.Read
@@ -112,22 +116,37 @@ func parseInsight(b []byte, link string, published *time.Time, at time.Time, pat
 			out = append(out, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API, Numbers: day})
 		}
 	}
+	if len(out) == 0 && len(problems) > 0 {
+		return nil, fmt.Errorf("no number could be read: %s", strings.Join(problems, "; "))
+	}
 	return out, nil
 }
 
-func threeSecondHold(points []retained) *float64 {
-	for _, p := range points {
-		if p.Second != nil && *p.Second == 3 {
-			return p.Rate
+func describe(f *flex) string {
+	switch {
+	case f == nil:
+		return "missing"
+	case f.bad != "":
+		return f.bad
+	case f.v == nil:
+		return "null"
+	}
+	return fmt.Sprint(*f.v)
+}
+
+func threeSecondHold(points []retained) *flex {
+	for i, p := range points {
+		if s := p.Second.value(); s != nil && *s == 3 {
+			return &points[i].Rate
 		}
 	}
 	return nil
 }
 
-func share(shares []keyShare, key string) *float64 {
-	for _, s := range shares {
+func share(shares []keyShare, key string) *flex {
+	for i, s := range shares {
 		if s.Key == key {
-			return s.Value
+			return &shares[i].Value
 		}
 	}
 	return nil
@@ -136,8 +155,9 @@ func share(shares []keyShare, key string) *float64 {
 func viewsAt24h(published, readAt time.Time, hours []hourViews) (float64, time.Time, bool) {
 	byStart := map[int64][]*float64{}
 	for _, h := range hours {
-		if h.Start != nil && !time.Unix(*h.Start, 0).Add(time.Hour).After(readAt) {
-			byStart[*h.Start] = append(byStart[*h.Start], h.Views)
+		start, ok := h.Start.int64()
+		if ok && !time.Unix(start, 0).Add(time.Hour).After(readAt) {
+			byStart[start] = append(byStart[start], h.Views.value())
 		}
 	}
 	mark := published.Add(24 * time.Hour)

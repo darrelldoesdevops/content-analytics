@@ -108,19 +108,20 @@ func (s studio) json(page, match string) ([]byte, error) {
 
 func answered(page string, body []byte) error {
 	var status struct {
-		Code *int   `json:"status_code"`
+		Code *flex  `json:"status_code"`
 		Msg  string `json:"status_msg"`
 	}
 	if err := json.Unmarshal(body, &status); err != nil {
 		return fmt.Errorf("%s: the response is not JSON: %w", page, err)
 	}
+	code, ok := status.Code.int64()
 	switch {
-	case status.Code == nil:
-		return fmt.Errorf("%s: the response has no status_code", page)
-	case *status.Code == notLoggedIn:
+	case !ok:
+		return fmt.Errorf("%s: the response's status_code is %s, not a number", page, describe(status.Code))
+	case code == notLoggedIn:
 		return loggedOut("Studio answered that nobody is logged in")
-	case *status.Code != 0:
-		return fmt.Errorf("%s: Studio answered status_code %d %q", page, *status.Code, status.Msg)
+	case code != 0:
+		return fmt.Errorf("%s: Studio answered status_code %d %q", page, code, status.Msg)
 	}
 	return nil
 }

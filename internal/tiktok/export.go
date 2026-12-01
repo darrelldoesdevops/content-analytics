@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -256,11 +257,7 @@ func dailyRows(rows [][]string, columns map[string]string, readAt time.Time, add
 			if !ok {
 				continue
 			}
-			v, ok, err := number(row[i+1])
-			if err != nil {
-				return fmt.Errorf("%s %s: %w", row[0], h, err)
-			}
-			if ok {
+			if v, ok := number(row[i+1]); ok {
 				add(dayTotal{metric, d}, v)
 			}
 		}
@@ -297,11 +294,7 @@ func liveRows(rows [][]string, add func(dayTotal, float64)) error {
 		var cells []cell
 		streamed := false
 		for i, h := range header[1:] {
-			v, ok, err := number(row[i+1])
-			if err != nil {
-				return fmt.Errorf("%s %s: %w", row[0], h, err)
-			}
-			if ok {
+			if v, ok := number(row[i+1]); ok {
 				cells = append(cells, cell{"live_" + strings.Trim(notLetters.ReplaceAllString(strings.ToLower(h), "_"), "_"), v})
 				streamed = streamed || v != 0
 			}
@@ -329,22 +322,22 @@ func liveDay(label string) (time.Time, error) {
 	return time.Date(y, mo, d, 0, 0, 0, 0, content.Pacific), nil
 }
 
-func number(s string) (float64, bool, error) {
+func number(s string) (float64, bool) {
 	s = strings.TrimSpace(strings.ReplaceAll(s, ",", ""))
 	if s == "" || s == "-" {
-		return 0, false, nil
+		return 0, false
 	}
 	if m := clockTime.FindStringSubmatch(s); m != nil {
 		h, _ := strconv.Atoi(m[1])
 		mi, _ := strconv.Atoi(m[2])
 		se, _ := strconv.Atoi(m[3])
-		return float64(h*3600 + mi*60 + se), true, nil
+		return float64(h*3600 + mi*60 + se), true
 	}
 	v, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
-	if err != nil {
-		return 0, false, fmt.Errorf("%q is not a number", s)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
 	}
-	return v, true, nil
+	return v, true
 }
 
 func allEqual(vs []float64) bool {
