@@ -40,11 +40,57 @@ func TestObserveTakesFirstNumberAtOrAfterTheCheckInAge(t *testing.T) {
 	}
 }
 
-func TestObserveUsesALateReadWhenNothingCameEarlier(t *testing.T) {
+func TestObserveUsesALateReadInsideTheLimit(t *testing.T) {
+	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
+	o := find(t, Observe(post, []Number{poll(post.ID, "views", 1800, 40)}), "24h", "views")
+	if o.Status != Read || o.Number.Value != 1800 || o.Number.AsOf != at(40) {
+		t.Fatalf("24h views = %+v, want the 40h read kept with its age", o)
+	}
+}
+
+func TestObserveLeavesTheCheckInMissingWhenTheOnlyReadIsPastItsLimit(t *testing.T) {
 	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
 	o := find(t, Observe(post, []Number{poll(post.ID, "views", 2200, 73)}), "24h", "views")
-	if o.Status != Read || o.Number.Value != 2200 || o.Number.AsOf != at(73) {
-		t.Fatalf("24h views = %+v, want the 73h read kept with its age", o)
+	if o.Status != NotYetRead || o.Number != nil {
+		t.Fatalf("24h views = %+v, want not_yet_read: 73h is past the 48h limit", o)
+	}
+}
+
+func TestObserveCountsAReadExactlyAtTheLimit(t *testing.T) {
+	post := Post{ID: "t01-A1-tiktok", Platform: TikTok, Published: &published}
+	for _, c := range []struct {
+		checkIn string
+		limit   float64
+	}{{"24h", 48}, {"7d", 216}, {"28d", 840}} {
+		if o := find(t, Observe(post, []Number{poll(post.ID, "views", 10, c.limit)}), c.checkIn, "views"); o.Status != Read {
+			t.Errorf("%s views read at %vh = %+v, want read", c.checkIn, c.limit, o)
+		}
+		justAfter := c.limit + 1.0/3600
+		if o := find(t, Observe(post, []Number{poll(post.ID, "views", 10, justAfter)}), c.checkIn, "views"); o.Status != NotYetRead {
+			t.Errorf("%s views read one second past %vh = %+v, want not_yet_read", c.checkIn, c.limit, o)
+		}
+	}
+}
+
+func dailyShares(post PostID, v float64, through, readAt time.Time) Number {
+	return Number{Post: post, Metric: "shares", Value: v, Kind: Daily, Source: API, ReadAt: readAt, AsOf: EndOfDay(through), RawPath: "raw/youtube/x.json"}
+}
+
+func TestObserveCountsAnInLimitDailyBucketFetchedPastTheLimit(t *testing.T) {
+	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
+	late := poll(post.ID, "shares", 9, 230)
+	bucket := dailyShares(post.ID, 7, time.Date(2026, 1, 13, 0, 0, 0, 0, Pacific), time.Date(2026, 1, 16, 9, 0, 0, 0, Pacific))
+	o := find(t, Observe(post, []Number{late, bucket}), "7d", "shares")
+	if o.Status != Read || o.Number.Value != 7 || o.Number.AsOf.Sub(published).Hours() != 199 {
+		t.Fatalf("7d shares = %+v, want the bucket through Jan 13 (199h), fetched at 256h after a late 230h poll", o)
+	}
+}
+
+func TestObserveCapsADailyBucketByTheEndOfItsLastDay(t *testing.T) {
+	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
+	bucket := dailyShares(post.ID, 7, time.Date(2026, 1, 14, 0, 0, 0, 0, Pacific), time.Date(2026, 1, 15, 9, 0, 0, 0, Pacific))
+	if o := find(t, Observe(post, []Number{bucket}), "7d", "shares"); o.Status != NotYetRead || o.Number != nil {
+		t.Fatalf("7d shares = %+v, want not_yet_read: a bucket through Jan 14 stands at 223h, past the 216h limit", o)
 	}
 }
 

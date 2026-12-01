@@ -167,17 +167,19 @@ func (p Platform) Has(m Metric) bool {
 	return false
 }
 
-// CheckIn is a point after a Post is published at which it is judged.
+// CheckIn is a point after a Post is published at which it is judged. Limit
+// is the latest Post age at which a number still counts for it.
 type CheckIn struct {
 	Name      string
 	Age       time.Duration
+	Limit     time.Duration
 	ViewsOnly bool
 }
 
 var CheckIns = []CheckIn{
-	{Name: "24h", Age: 24 * time.Hour, ViewsOnly: true},
-	{Name: "7d", Age: 7 * 24 * time.Hour},
-	{Name: "28d", Age: 28 * 24 * time.Hour},
+	{Name: "24h", Age: 24 * time.Hour, Limit: 48 * time.Hour, ViewsOnly: true},
+	{Name: "7d", Age: 7 * 24 * time.Hour, Limit: 9 * 24 * time.Hour},
+	{Name: "28d", Age: 28 * 24 * time.Hour, Limit: 35 * 24 * time.Hour},
 }
 
 func (c CheckIn) Metrics() []Metric {
@@ -255,9 +257,11 @@ type Observation struct {
 var sourceRank = map[Source]int{API: 0, StudioExport: 1, Manual: 2}
 
 // Observe gives every Check-in metric of a Post its Observation: the first
-// number read at or after the Check-in's age, kept with the age at which it
-// was actually read. Each metric is chosen on its own, because a daily
-// bucket can arrive days after the poll that gave the views.
+// number read at or after the Check-in's age and no later than its Limit,
+// kept with the age at which it was actually read. Ages are taken at AsOf, so
+// a daily bucket counts by the end of its last day, however late it was
+// fetched. Each metric is chosen on its own, because a daily bucket can
+// arrive days after the poll that gave the views.
 func Observe(post Post, numbers []Number) []Observation {
 	origin, _ := post.AgeOrigin()
 	var out []Observation
@@ -269,7 +273,7 @@ func Observe(post Post, numbers []Number) []Observation {
 		}
 		for _, m := range c.Metrics() {
 			o := Observation{Post: post.ID, CheckIn: c, Metric: m, Due: due}
-			if best := firstAfter(numbers, post.ID, m, due); best != nil {
+			if best := firstWithin(numbers, post.ID, m, origin, c); best != nil {
 				o.Status, o.Number = Read, best
 			} else if post.Platform.Has(m) {
 				o.Status = NotYetRead
@@ -282,14 +286,15 @@ func Observe(post Post, numbers []Number) []Observation {
 	return out
 }
 
-func firstAfter(numbers []Number, post PostID, m Metric, due *time.Time) *Number {
-	if due == nil {
+func firstWithin(numbers []Number, post PostID, m Metric, origin *time.Time, c CheckIn) *Number {
+	if origin == nil {
 		return nil
 	}
+	due, last := origin.Add(c.Age), origin.Add(c.Limit)
 	var best *Number
 	for i := range numbers {
 		n := &numbers[i]
-		if n.Post != post || n.Metric != m || n.AsOf.Before(*due) {
+		if n.Post != post || n.Metric != m || n.AsOf.Before(due) || n.AsOf.After(last) {
 			continue
 		}
 		if best == nil || earlier(n, best) {

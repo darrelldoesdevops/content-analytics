@@ -62,13 +62,38 @@ func TestImportReadAndShow(t *testing.T) {
 	lineWith(t, out, "t01-A2-tiktok", "https://example.com/tiktok/a2", "published", "Tue", "Jan", "6", "17:04", "PST")
 
 	out = mustCa(t, day, "show", "t01", "--data", data)
-	lineWith(t, out, "t01-A1-youtube", "24h", "read", "2200", "73.0h")
+	lineWith(t, out, "t01-A1-youtube", "24h", "past", "limit", "—", "—", "0/1")
 	lineWith(t, out, "t01-A2-youtube", "24h", "due", "—")
 	lineWith(t, out, "t01-A1-tiktok", "7d", "partial", "9000", "168.5h", "8/11")
 	lineWith(t, out, "t01-A2-instagram", "28d", "upcoming")
 	if strings.Contains(out, "READ AT") {
 		t.Fatal("a whole batch should print only the summary")
 	}
+}
+
+func TestShowSaysPastLimitOnlyOnceTheLimitPasses(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	limit := time.Date(2026, 1, 8, 17, 0, 0, 0, content.Pacific)
+	lineWith(t, mustCa(t, limit, "show", "t01-A2-youtube", "--data", data), "t01-A2-youtube", "24h", "due", "—", "—", "0/1")
+	lineWith(t, mustCa(t, limit.Add(time.Minute), "show", "t01-A2-youtube", "--data", data), "t01-A2-youtube", "24h", "past", "limit", "—", "—", "0/1")
+}
+
+func TestAReadPastTheLimitDoesNotPointToReplaces(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 10, 9, 0, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	mustCa(t, day, "read", "A2", "tiktok", "--views", "1250", "--at", "2026-01-07 17:30", "--data", data)
+	out := mustCa(t, day, "read", "A2", "tiktok", "--views", "3100", "--at", "2026-01-08 17:04", "--data", data)
+	if !strings.Contains(out, "24h views stays 1250") {
+		t.Fatalf("a second read exactly at the 48h limit should point to --replaces:\n%s", out)
+	}
+	out = mustCa(t, day.Add(time.Minute), "read", "A2", "tiktok", "--views", "3101", "--at", "2026-01-08T17:04:01-08:00", "--data", data)
+	if strings.Contains(out, "24h views stays") {
+		t.Fatalf("a read one second past the 48h limit could never serve 24h, so it is no typo of it:\n%s", out)
+	}
+	lineWith(t, out, "t01-A2-tiktok", "24h", "read", "1250", "24.4h", "1/1")
 }
 
 func TestReadEntersADailyBucket(t *testing.T) {
