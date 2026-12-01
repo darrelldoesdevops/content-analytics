@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"time"
 
@@ -43,7 +44,13 @@ func Handler(dataDir string, now func() time.Time) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusNotFound, problem{fmt.Sprintf("no screen at %s; try /api/home", r.URL.Path)})
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if host, _, err := net.SplitHostPort(r.Host); err != nil || (host != "127.0.0.1" && host != "localhost") {
+			reply(w, http.StatusMisdirectedRequest, problem{fmt.Sprintf("ca serve answers only 127.0.0.1 or localhost, not %q", r.Host)})
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 type problem struct {
@@ -63,8 +70,8 @@ func screen(dataDir string, answer func(*sql.Tx, *http.Request) (any, error)) ht
 			reply(w, http.StatusServiceUnavailable, problem{err.Error()})
 			return
 		}
-		defer func() { _ = tx.Rollback() }()
 		body, err := answer(tx, r)
+		_ = tx.Rollback()
 		switch {
 		case errors.Is(err, errNotFound):
 			reply(w, http.StatusNotFound, problem{err.Error()})

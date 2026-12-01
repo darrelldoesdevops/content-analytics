@@ -184,7 +184,11 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 					n.Value = &v
 					judge(&n, m)
 				} else {
-					n.ValueMissing, n.MultipleMissing = missing, missing
+					why := missing
+					if readIn(obs, c.Name, "views") && readIn(obs, c.Name, string(pv.Of)) {
+						why = "views is 0"
+					}
+					n.ValueMissing, n.MultipleMissing = why, why
 				}
 				cell.Numbers = append(cell.Numbers, n)
 			}
@@ -192,6 +196,15 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 		g.CheckIns = append(g.CheckIns, cell)
 	}
 	return g, nil
+}
+
+func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
+	for _, o := range obs {
+		if o.CheckIn == checkIn && o.Metric == metric && o.Status == string(content.Read) {
+			return true
+		}
+	}
+	return false
 }
 
 func judge(n *number, m store.MultipleRow) {

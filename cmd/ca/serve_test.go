@@ -39,7 +39,9 @@ type served struct {
 func (s served) get(at time.Time, path string) (int, map[string]any) {
 	s.t.Helper()
 	rec := httptest.NewRecorder()
-	page.Handler(s.data, func() time.Time { return at }).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1:8047"
+	page.Handler(s.data, func() time.Time { return at }).ServeHTTP(rec, req)
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		s.t.Fatalf("%s: Content-Type %q", path, ct)
 	}
@@ -122,7 +124,7 @@ func TestServeHome(t *testing.T) {
 		want(t, pace,
 			"from_day", "2026-11-23", "through_day", "2026-11-27", "as_of", "2026-11-27T09:00:00-08:00",
 			"visitors", 83, "pageviews", 103, "goal_visitors", 1000, "basis", "vercel_count", "days_missing", []any{},
-			"days", 4.38, "visitors_per_day", 18.97, "pageviews_per_day", 23.54, "includes_own_traffic", true,
+			"days_counted", 4.38, "visitors_per_day", 18.97, "pageviews_per_day", 23.54, "includes_own_traffic", true,
 			"benchmark.name", "checkout views", "benchmark.low", 50, "benchmark.high", 100, "benchmark.source", "Maria Wendt")
 		days := list(t, pace, "by_day")
 		want(t, find(t, days, "day", "2026-11-25"), "visitors", 0, "pageviews", 0)
@@ -136,7 +138,7 @@ func TestServeHome(t *testing.T) {
 		data := t.TempDir()
 		mustCa(t, mar28, "import-sheet", "../../testdata/t03-sheet.csv", "--batch", "t03", "--data", data)
 		pace := field(t, served{t, data}.ok(mar28, "/api/home"), "checkout_pace").(map[string]any)
-		if pace["visitors"] != nil || pace["visitors_missing"] != "not yet read" || pace["visitors_per_day"] != nil || pace["goal_visitors"] != float64(1000) {
+		if pace["visitors"] != nil || pace["visitors_missing"] != "not yet read" || pace["visitors_per_day"] != nil || pace["visitors_per_day_missing"] != "not yet read" || pace["days_counted_missing"] != "not yet read" || pace["goal_visitors"] != float64(1000) {
 			t.Fatalf("pace with nothing read: %v", pace)
 		}
 	})
@@ -334,6 +336,16 @@ func TestServeOpensReadOnly(t *testing.T) {
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("serve blocked the write: %v", err)
+	}
+}
+
+func TestServeRefusesOtherHosts(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/home", nil)
+	req.Host = "rebound.example.com:8047"
+	page.Handler(t.TempDir(), time.Now).ServeHTTP(rec, req)
+	if rec.Code != http.StatusMisdirectedRequest {
+		t.Fatalf("a request for another host got %d: %s", rec.Code, rec.Body)
 	}
 }
 

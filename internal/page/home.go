@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"sort"
 	"time"
 
@@ -22,22 +23,25 @@ type homeScreen struct {
 }
 
 type pace struct {
-	FromDay            string     `json:"from_day"`
-	ThroughDay         *string    `json:"through_day"`
-	AsOf               *string    `json:"as_of"`
-	Visitors           *float64   `json:"visitors"`
-	VisitorsMissing    string     `json:"visitors_missing,omitempty"`
-	Pageviews          *float64   `json:"pageviews"`
-	PageviewsMissing   string     `json:"pageviews_missing,omitempty"`
-	GoalVisitors       int        `json:"goal_visitors"`
-	Days               *float64   `json:"days"`
-	VisitorsPerDay     *float64   `json:"visitors_per_day"`
-	PageviewsPerDay    *float64   `json:"pageviews_per_day"`
-	Basis              *string    `json:"basis"`
-	DaysMissing        []string   `json:"days_missing"`
-	IncludesOwnTraffic bool       `json:"includes_own_traffic"`
-	Benchmark          *benchmark `json:"benchmark"`
-	ByDay              []visitDay `json:"by_day"`
+	FromDay                string     `json:"from_day"`
+	ThroughDay             *string    `json:"through_day"`
+	AsOf                   *string    `json:"as_of"`
+	Visitors               *float64   `json:"visitors"`
+	VisitorsMissing        string     `json:"visitors_missing,omitempty"`
+	Pageviews              *float64   `json:"pageviews"`
+	PageviewsMissing       string     `json:"pageviews_missing,omitempty"`
+	GoalVisitors           int        `json:"goal_visitors"`
+	DaysCounted            *float64   `json:"days_counted"`
+	DaysCountedMissing     string     `json:"days_counted_missing,omitempty"`
+	VisitorsPerDay         *float64   `json:"visitors_per_day"`
+	VisitorsPerDayMissing  string     `json:"visitors_per_day_missing,omitempty"`
+	PageviewsPerDay        *float64   `json:"pageviews_per_day"`
+	PageviewsPerDayMissing string     `json:"pageviews_per_day_missing,omitempty"`
+	Basis                  *string    `json:"basis"`
+	DaysMissing            []string   `json:"days_missing"`
+	IncludesOwnTraffic     bool       `json:"includes_own_traffic"`
+	Benchmark              *benchmark `json:"benchmark"`
+	ByDay                  []visitDay `json:"by_day"`
 }
 
 type benchmark struct {
@@ -168,6 +172,7 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 	}
 	p.Visitors, p.VisitorsMissing = nullable(visitors, notYetRead)
 	p.Pageviews, p.PageviewsMissing = nullable(pageviews, notYetRead)
+	p.DaysCountedMissing = notYetRead
 	if asOf.Valid {
 		end, err := time.Parse(time.RFC3339, asOf.String)
 		if err != nil {
@@ -176,9 +181,15 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 		p.AsOf = when(&end)
 		if days := end.Sub(content.CheckoutFrom).Hours()/24 - float64(len(p.DaysMissing)); days > 0 {
 			d := round(days)
-			p.Days = &d
+			p.DaysCounted, p.DaysCountedMissing = &d, ""
 			p.VisitorsPerDay, p.PageviewsPerDay = perDay(p.Visitors, days), perDay(p.Pageviews, days)
 		}
+	}
+	if p.VisitorsPerDay == nil {
+		p.VisitorsPerDayMissing = notYetRead
+	}
+	if p.PageviewsPerDay == nil {
+		p.PageviewsPerDayMissing = notYetRead
 	}
 
 	rows, err := tx.Query(`SELECT from_day, visitors, pageviews, reason FROM checkout_visits WHERE span = 'day' ORDER BY from_day`)
@@ -244,7 +255,7 @@ func batchReads(tx *sql.Tx, posts []store.PostRow, now time.Time, out *homeScree
 			if due == nil || called[[2]string{batch, c.Name}] {
 				continue
 			}
-			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: "/api/batches/" + batch + "/check-ins/" + c.Name, due: *due}
+			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: "/api/batches/" + url.PathEscape(batch) + "/check-ins/" + c.Name, due: *due}
 			if now.Before(*due) {
 				out.Upcoming = append(out.Upcoming, r)
 			} else {
@@ -300,7 +311,7 @@ func packagingReads(tx *sql.Tx, now time.Time, out *homeScreen) error {
 		}
 		for _, c := range content.CheckIns {
 			if c.Name == checkIn && !c.ViewsOnly && !now.Before(due) && !now.After(due.Add(c.Limit-c.Age)) {
-				out.DueNow = append(out.DueNow, dueRead{Read: "packaging", Post: post, Piece: pieceID, CheckIn: checkIn, DueAt: when(&due), Route: "/api/posts/" + post + "/packaging/" + checkIn, due: due})
+				out.DueNow = append(out.DueNow, dueRead{Read: "packaging", Post: post, Piece: pieceID, CheckIn: checkIn, DueAt: when(&due), Route: "/api/posts/" + url.PathEscape(post) + "/packaging/" + checkIn, due: due})
 			}
 		}
 	}
@@ -360,7 +371,7 @@ func recentPieces(tx *sql.Tx, posts []store.PostRow) ([]pieceLine, error) {
 		if batch.Valid {
 			l.Batch = &batch.String
 		}
-		l.Platforms, l.Route = []string{}, "/api/pieces/"+l.ID
+		l.Platforms, l.Route = []string{}, "/api/pieces/"+url.PathEscape(l.ID)
 		for _, p := range posts {
 			if p.Piece != l.ID {
 				continue
