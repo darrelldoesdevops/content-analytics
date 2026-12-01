@@ -1,31 +1,32 @@
-# Rebuild
+# Rebuild from the archive
 
-`ca rebuild` remakes `store.sqlite` from `raw/` and `runs/` alone. The store is a working copy: deleting it and rebuilding gives the same tables, and every contract table is described in `contract_tables` and `contract_columns`.
+`ca rebuild` imports the response archive under `data/raw/` into a new store: the one-time import of a `data/` written before the store was the record, and the second recovery path when `store.sql` is lost too. It refuses a store that already holds the record unless given `--force`, because it drops what only the store holds (run records, Calls, reads added by SQL).
 
 ## Sub-features
 
-- `rebuild-from-nothing` makes the store from Raw reads and run records with no store present.
-- `rebuild-same` gives the same rows as the store the pass built.
+- `rebuild-import` imports sheets, typed reads (with their replacements), registrations and collector responses with nothing lost: `ca show` is the same before and after.
+- `rebuild-old-store` makes every writing command refuse a store built from files before the change, naming `ca rebuild`.
+- `rebuild-guard` refuses to replace a store that holds the record without `--force`.
 - `rebuild-contract` lists every table and column in `contract_tables` and `contract_columns`.
-- `rebuild-no-zero` keeps a number not read as NULL, never 0.
 
 ## How to get to it (user POV)
 
-- Run `ca rebuild` in a terminal.
-- `ca pass`, `ca read` and `ca import-sheet` rebuild at their end.
+- Once, after this change merges: `ca rebuild --data data` on the real `data/` (Darrell or the parent session runs it).
+- After losing both `store.sqlite` and `store.sql`: `ca rebuild --force`.
 
 ## Driving it with the ca CLI
 
 Preconditions:
 
-- The Daily pass feature's first pass and skipped pass have run on `$DATA`.
+- A `data/` written the old way: build the old `ca` from `main` before this change (`git archive <old-main> | tar -x -C "$RUN/old" && (cd "$RUN/old" && go build -o ../ca-old ./cmd/ca)`), then in a non-clone `$OLD=$(mktemp -d)` run `ca-old import-sheet testdata/t01-sheet.csv --batch t01`, `ca-old register testdata/t01 --labels testdata/labels.yaml`, `ca-old read t01-A2 youtube --views 6400 --at "2026-01-07 17:30"` and the same with `--views 640 --replaces <that read's raw path>`, each with `--data "$OLD"`. The old `ca` ignores `CA_NOW`, so run every command in this recipe without it.
 
-- **From nothing.** Run `mv "$DATA/store.sqlite" "$RUN/evidence/before.sqlite"` then `CA_NOW="2026-01-16 09:00" "$RUN/ca" rebuild --data "$DATA"`. Exit 0 and stdout `rebuilt store: 8 posts, 25 numbers, 17 observations read`.
-- **Same rows.** For each of `posts`, `numbers`, `observations`, `account_totals`, `daily_pass_sources`, compare `sqlite3 -readonly "$RUN/evidence/before.sqlite" "SELECT * FROM <table> ORDER BY 1,2,3"` with the same query on `$DATA/store.sqlite`. Identical output.
-- **Contract.** Run `sqlite3 -readonly "$DATA/store.sqlite" "SELECT table_name FROM contract_tables ORDER BY 1"`. The list includes `account_totals` and `daily_pass_sources` and every name in `SELECT name FROM sqlite_master WHERE type = 'table'`.
-- **No zero for missing.** Run `sqlite3 -readonly "$DATA/store.sqlite" "SELECT count(*) FROM observations WHERE status <> 'read' AND value IS NOT NULL"`. `0`.
+- **Old store refused.** Run `"$RUN/ca" read t01-A1 tiktok --views 1 --no-push --data "$OLD"`. Exit 1: `store.sqlite was built from data/raw/ before the store became the record; run ca rebuild once`.
+- **Import.** Save `ca-old show t01 --data "$OLD"`, then run `"$RUN/ca" rebuild --no-push --data "$OLD"`. Stdout `imported .../raw/ into the store: 7 posts, 18 numbers, 10 observations read`. `"$RUN/ca" show t01 --data "$OLD"` is identical to the saved output, and so is `show t01-A2-youtube` (24h views `640`, the replaced `6400` left out).
+- **Record rows.** Run `sqlite3 -readonly "$OLD/store.sqlite" "SELECT count(*), count(replaces_id) FROM raw_reads"`. `6|1`.
+- **Contract.** Run `sqlite3 -readonly "$OLD/store.sqlite" "SELECT table_name FROM contract_tables ORDER BY 1"`. It lists every name in `SELECT name FROM sqlite_master WHERE type = 'table'`, including `raw_reads`, `raw_read_numbers`, `sheet_posts`, `registered_pieces`, `registered_links`, `listed_posts`, `run_records` and `calls`.
+- **Guard.** Run `"$RUN/ca" rebuild --no-push --data "$OLD"` again. Exit 1 naming `ca restore`.
 
 ## Gotchas
 
-- `store.sqlite` is ignored by the data repo, so a rebuild changes no git state; prove it with the database, not `git status`.
+- `store.sqlite` is ignored by the data repo; `store.sql` is not. Prove a rebuild with the database and `store.sql`, not `git status` alone.
 - A Raw read under `raw/<source>/` needs that source's parser compiled into `ca`. `raw/fake/` reads only parse in a `ca` built from this repo.

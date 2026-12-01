@@ -143,6 +143,109 @@ CREATE TABLE daily_pass_sources (
 	CHECK ((status = 'skipped') = (reason IS NOT NULL)),
 	CHECK ((last_read_on IS NULL) = (days_unread IS NULL))
 );
+CREATE TABLE raw_reads (
+	id           INTEGER PRIMARY KEY,
+	post_id      TEXT,
+	link         TEXT,
+	kind         TEXT NOT NULL CHECK (kind IN ('poll', 'daily')),
+	source       TEXT NOT NULL CHECK (source IN ('api', 'studio_export', 'manual')),
+	read_at      TEXT NOT NULL,
+	as_of        TEXT NOT NULL,
+	entered_at   TEXT,
+	published_at TEXT,
+	url          TEXT,
+	replaces_id  INTEGER REFERENCES raw_reads(id),
+	raw_path     TEXT NOT NULL,
+	recorded_at  TEXT NOT NULL,
+	CHECK ((post_id IS NULL) <> (link IS NULL)),
+	CHECK (replaces_id IS NULL OR replaces_id < id)
+);
+CREATE TABLE raw_read_numbers (
+	read_id INTEGER NOT NULL REFERENCES raw_reads(id),
+	metric  TEXT NOT NULL,
+	value   NUMERIC NOT NULL,
+	PRIMARY KEY (read_id, metric)
+);
+CREATE TABLE sheet_posts (
+	raw_path           TEXT NOT NULL,
+	sheet_row          INTEGER NOT NULL,
+	post_id            TEXT NOT NULL,
+	piece_id           TEXT NOT NULL,
+	batch              TEXT NOT NULL,
+	piece_name         TEXT NOT NULL,
+	platform           TEXT NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram')),
+	url                TEXT,
+	planned_publish_at TEXT,
+	published_at       TEXT,
+	recorded_at        TEXT NOT NULL,
+	PRIMARY KEY (raw_path, sheet_row)
+);
+CREATE TABLE registered_pieces (
+	raw_path       TEXT NOT NULL,
+	registered_at  TEXT NOT NULL,
+	piece_id       TEXT NOT NULL,
+	batch          TEXT NOT NULL,
+	piece_name     TEXT NOT NULL,
+	job            TEXT CHECK (job <> ''),
+	topic          TEXT CHECK (topic <> ''),
+	format         TEXT CHECK (format <> ''),
+	look           TEXT CHECK (look <> ''),
+	opening        TEXT CHECK (opening <> ''),
+	call_to_action TEXT CHECK (call_to_action <> ''),
+	tactic         TEXT CHECK (tactic <> ''),
+	recorded_at    TEXT NOT NULL,
+	PRIMARY KEY (raw_path, piece_id)
+);
+CREATE TABLE registered_links (
+	raw_path TEXT NOT NULL,
+	piece_id TEXT NOT NULL,
+	platform TEXT NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram')),
+	url      TEXT NOT NULL,
+	PRIMARY KEY (raw_path, piece_id, platform),
+	FOREIGN KEY (raw_path, piece_id) REFERENCES registered_pieces(raw_path, piece_id)
+);
+CREATE TABLE listed_posts (
+	id           INTEGER PRIMARY KEY,
+	platform     TEXT NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram')),
+	listed_key   TEXT NOT NULL,
+	url          TEXT NOT NULL,
+	published_at TEXT,
+	raw_path     TEXT NOT NULL,
+	recorded_at  TEXT NOT NULL
+);
+CREATE TABLE run_records (
+	pass_date   TEXT PRIMARY KEY,
+	record      TEXT NOT NULL,
+	recorded_at TEXT NOT NULL
+);
+CREATE TABLE calls (
+	id           INTEGER PRIMARY KEY,
+	made_on      TEXT NOT NULL,
+	batch        TEXT NOT NULL,
+	check_in     TEXT NOT NULL,
+	worked       TEXT,
+	did_not_work TEXT,
+	to_repeat    TEXT,
+	replaces_id  INTEGER REFERENCES calls(id),
+	recorded_at  TEXT NOT NULL,
+	CHECK (replaces_id IS NULL OR replaces_id < id)
+);
+CREATE TRIGGER raw_reads_no_update BEFORE UPDATE ON raw_reads BEGIN SELECT RAISE(ABORT, 'raw_reads is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER raw_reads_no_delete BEFORE DELETE ON raw_reads BEGIN SELECT RAISE(ABORT, 'raw_reads is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER raw_read_numbers_no_update BEFORE UPDATE ON raw_read_numbers BEGIN SELECT RAISE(ABORT, 'raw_read_numbers is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER raw_read_numbers_no_delete BEFORE DELETE ON raw_read_numbers BEGIN SELECT RAISE(ABORT, 'raw_read_numbers is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER sheet_posts_no_update BEFORE UPDATE ON sheet_posts BEGIN SELECT RAISE(ABORT, 'sheet_posts is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER sheet_posts_no_delete BEFORE DELETE ON sheet_posts BEGIN SELECT RAISE(ABORT, 'sheet_posts is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER registered_pieces_no_update BEFORE UPDATE ON registered_pieces BEGIN SELECT RAISE(ABORT, 'registered_pieces is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER registered_pieces_no_delete BEFORE DELETE ON registered_pieces BEGIN SELECT RAISE(ABORT, 'registered_pieces is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER registered_links_no_update BEFORE UPDATE ON registered_links BEGIN SELECT RAISE(ABORT, 'registered_links is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER registered_links_no_delete BEFORE DELETE ON registered_links BEGIN SELECT RAISE(ABORT, 'registered_links is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER listed_posts_no_update BEFORE UPDATE ON listed_posts BEGIN SELECT RAISE(ABORT, 'listed_posts is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER listed_posts_no_delete BEFORE DELETE ON listed_posts BEGIN SELECT RAISE(ABORT, 'listed_posts is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER account_totals_no_update BEFORE UPDATE ON account_totals BEGIN SELECT RAISE(ABORT, 'account_totals is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER account_totals_no_delete BEFORE DELETE ON account_totals BEGIN SELECT RAISE(ABORT, 'account_totals is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER calls_no_update BEFORE UPDATE ON calls BEGIN SELECT RAISE(ABORT, 'calls is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER calls_no_delete BEFORE DELETE ON calls BEGIN SELECT RAISE(ABORT, 'calls is insert-only: insert a row that replaces the wrong one instead'); END;
 `
 
 type tableDoc struct {
@@ -158,7 +261,7 @@ type columnDoc struct {
 const timeUnit = "UTC, RFC 3339"
 
 var contract = []tableDoc{
-	{"contract_tables", "Every contract table and what it holds. Query this and contract_columns first. PRAGMA user_version is the contract version; it goes up only when a column is renamed or removed.", []columnDoc{
+	{"contract_tables", "Every contract table and what it holds. Query this and contract_columns first. PRAGMA user_version is the store's migration number; migrations add tables and columns, and a rename or removal needs Darrell. Tables whose meaning starts with The record are the record of truth; every other table is worked out from them by ca recompute and must not be edited by hand.", []columnDoc{
 		{"table_name", "Table name.", ""},
 		{"meaning", "What one row is.", ""},
 	}},
@@ -271,7 +374,7 @@ var contract = []tableDoc{
 		{"source", "api, studio_export or manual.", ""},
 		{"raw_path", "The Raw read it came from, relative to data/.", ""},
 	}},
-	{"daily_pass_sources", "One row per Daily pass and source, from data/runs/<pass_date>.json: whether the source was read or skipped and why. A skipped source with days_unread is what the page shows as, for example, log in to TikTok again.", []columnDoc{
+	{"daily_pass_sources", "One row per Daily pass and source, worked out from run_records: whether the source was read or skipped and why. A skipped source with days_unread is what the page shows as, for example, log in to TikTok again.", []columnDoc{
 		{"pass_date", "Pacific day of the Daily pass.", "YYYY-MM-DD, Pacific"},
 		{"source", "The collector, named as its raw/<source>/ folder, for example tiktok.", ""},
 		{"status", "read, or skipped (for example an expired login).", ""},
@@ -281,6 +384,85 @@ var contract = []tableDoc{
 		{"listed", "Posts the source listed this pass.", "count"},
 		{"due_reads", "Post Check-ins that were due when the source was asked to read.", "count"},
 		{"raw_reads", "Raw reads the source wrote this pass.", "count"},
-		{"run_path", "The run record, relative to data/.", ""},
+		{"run_path", "Where the run record is: run_records/<pass_date>.", ""},
+	}},
+	{"raw_reads", "The record: one row per Raw read, insert-only (UPDATE and DELETE are refused). A wrong read is corrected by inserting one whose replaces_id names it; numbers and observations then leave the replaced one out. Platform responses behind a read are archived under data/raw/.", []columnDoc{
+		{"id", "Read id, in the order reads were recorded.", ""},
+		{"post_id", "posts.id the read is of; NULL when a collector names the Post by link.", ""},
+		{"link", "The Post's link as a collector gave it; NULL when post_id is set. Resolved to a Post on recompute.", ""},
+		{"kind", "poll or daily, as in numbers.kind.", ""},
+		{"source", "api, studio_export or manual.", ""},
+		{"read_at", "When the numbers were read.", "UTC, RFC 3339 with fractions"},
+		{"as_of", "The moment the numbers stand at, as in numbers.as_of.", "UTC, RFC 3339 with fractions"},
+		{"entered_at", "When a hand-typed read was entered; NULL otherwise. Orders the links and publish times typed with reads.", "UTC, RFC 3339 with fractions"},
+		{"published_at", "The Post's actual publish time typed with this read; NULL when not given.", "UTC, RFC 3339 with fractions"},
+		{"url", "The Post's link typed with this read (ca read --url); NULL when not given.", ""},
+		{"replaces_id", "raw_reads.id of an earlier read this one corrects; NULL otherwise.", ""},
+		{"raw_path", "Where the read came from, relative to data/: an archived file under raw/, or a short note for a read inserted by SQL.", ""},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"raw_read_numbers", "The record: each number a Raw read holds, insert-only. A number not read has no row, never 0.", []columnDoc{
+		{"read_id", "raw_reads.id.", ""},
+		{"metric", "metrics.name.", ""},
+		{"value", "The number as read.", "metrics.unit"},
+	}},
+	{"sheet_posts", "The record: one row per row of an imported batch sheet, as the Post it names. Insert-only.", []columnDoc{
+		{"raw_path", "The sheet, archived under raw/sheet/, relative to data/.", ""},
+		{"sheet_row", "The row's place in the sheet, from 1.", ""},
+		{"post_id", "posts.id.", ""},
+		{"piece_id", "pieces.id.", ""},
+		{"batch", "The Batch the sheet was imported for.", ""},
+		{"piece_name", "The Piece's name within its Batch.", ""},
+		{"platform", "youtube, tiktok or instagram.", ""},
+		{"url", "The link in the sheet; NULL when blank.", ""},
+		{"planned_publish_at", "Scheduled publish time; NULL when blank.", "UTC, RFC 3339 with fractions"},
+		{"published_at", "Actual publish time; NULL when blank.", "UTC, RFC 3339 with fractions"},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"registered_pieces", "The record: one row per Piece in each registered pieces.json, aliases turned into values. Insert-only; piece_labels shows each Batch's latest registration.", []columnDoc{
+		{"raw_path", "The registered pieces.json, archived under raw/labels/, relative to data/.", ""},
+		{"registered_at", "When the Batch was registered.", "UTC, RFC 3339 with fractions"},
+		{"piece_id", "pieces.id.", ""},
+		{"batch", "The Batch.", ""},
+		{"piece_name", "The Piece's name within its Batch.", ""},
+		{"job", "Job Label; NULL when unlabelled.", ""},
+		{"topic", "Topic Label; NULL when unlabelled.", ""},
+		{"format", "Format Label; NULL when unlabelled.", ""},
+		{"look", "Look Label; NULL when unlabelled.", ""},
+		{"opening", "Opening Label; NULL when unlabelled.", ""},
+		{"call_to_action", "Call to action Label; NULL when unlabelled.", ""},
+		{"tactic", "Tactic; NULL when none was given.", ""},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"registered_links", "The record: each Post link a registered pieces.json gives. Insert-only.", []columnDoc{
+		{"raw_path", "registered_pieces.raw_path.", ""},
+		{"piece_id", "registered_pieces.piece_id.", ""},
+		{"platform", "youtube, tiktok or instagram.", ""},
+		{"url", "The Post's link.", ""},
+	}},
+	{"listed_posts", "The record: one row per Post a collector listed, insert-only. A link matching a known Post is that Post; any other is the only Post of its own Piece outside any Batch.", []columnDoc{
+		{"id", "Listing id, in the order recorded.", ""},
+		{"platform", "youtube, tiktok or instagram.", ""},
+		{"listed_key", "The Platform's own id for the Post.", ""},
+		{"url", "The Post's link.", ""},
+		{"published_at", "Publish time the Platform gave; NULL when not given.", "UTC, RFC 3339 with fractions"},
+		{"raw_path", "The archived response it came from, relative to data/.", ""},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"run_records", "The record: one row per Daily pass day, holding that day's run record as JSON (each source's state and every attempt). Rewritten by the short passes of its own day only. daily_pass_sources is worked out from it.", []columnDoc{
+		{"pass_date", "Pacific day of the Daily pass.", "YYYY-MM-DD, Pacific"},
+		{"record", "The run record: date, started_at, finished_at, short_passes, sources and attempts.", "JSON"},
+		{"recorded_at", "When the row was last written.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"calls", "The record: Darrell's dated Calls, insert-only. A later Call whose replaces_id names an earlier one supersedes it.", []columnDoc{
+		{"id", "Call id, in the order recorded.", ""},
+		{"made_on", "Pacific day the Call was made.", "YYYY-MM-DD, Pacific"},
+		{"batch", "The Batch judged.", ""},
+		{"check_in", "check_ins.name it was judged at, or packaging.", ""},
+		{"worked", "What worked, in Darrell's words; NULL when not said.", ""},
+		{"did_not_work", "What didn't work; NULL when not said.", ""},
+		{"to_repeat", "What to repeat; NULL when not said.", ""},
+		{"replaces_id", "calls.id of an earlier Call this one supersedes; NULL otherwise.", ""},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
 	}},
 }

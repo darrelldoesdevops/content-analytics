@@ -170,7 +170,7 @@ func TestRegister(t *testing.T) {
 			t.Fatalf("register said:\n%s", out)
 		}
 		got := gitOut(t, bare, "show", "--name-only", "--format=", "main")
-		if got != "raw/labels/2026-01-20/t01-20260120T170000Z-labels.yaml\nraw/labels/2026-01-20/t01-20260120T170000Z-pieces.json" {
+		if got != "raw/labels/2026-01-20/t01-20260120T170000Z-labels.yaml\nraw/labels/2026-01-20/t01-20260120T170000Z-pieces.json\nstore.sql" {
 			t.Fatalf("the register commit holds:\n%s", got)
 		}
 	})

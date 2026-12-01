@@ -1,6 +1,7 @@
 package pass_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/runs"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
 var passTime = time.Date(2026, 1, 13, 18, 0, 0, 0, content.Pacific)
@@ -27,7 +29,44 @@ func sheetData(t *testing.T) string {
 	if _, _, err := raw.ImportSheet(data, "../../testdata/t01-sheet.csv", "t01", passTime.AddDate(0, 0, -8)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.Rebuild(data); err != nil {
+		t.Fatal(err)
+	}
 	return data
+}
+
+func withStore(t *testing.T, data string) *sql.DB {
+	t.Helper()
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func runPass(t *testing.T, data string, collectors []pass.Collector, now func() time.Time) (pass.Result, error) {
+	t.Helper()
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	return pass.Run(db, data, collectors, now)
+}
+
+func loadSet(t *testing.T, data string) (raw.Set, error) {
+	t.Helper()
+	return store.LoadSet(withStore(t, data))
+}
+
+func runRecord(t *testing.T, data string, day time.Time) runs.Record {
+	t.Helper()
+	r, ok, err := store.RunRecord(withStore(t, data), day)
+	if err != nil || !ok {
+		t.Fatalf("no run record for %s: %v", runs.Day(day), err)
+	}
+	return r
 }
 
 func fakeCollector(t *testing.T, dir string) pass.Collector {
@@ -63,7 +102,7 @@ func source(r runs.Record, name string) runs.Source {
 func TestRun(t *testing.T) {
 	t.Run("reads only the due Posts and records the pass", func(t *testing.T) {
 		data := sheetData(t)
-		res, err := pass.Run(data, []pass.Collector{fakeCollector(t, "../../testdata/pass/fake")}, clock(passTime))
+		res, err := runPass(t, data, []pass.Collector{fakeCollector(t, "../../testdata/pass/fake")}, clock(passTime))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,11 +128,14 @@ func TestRun(t *testing.T) {
 		if len(s.RawReads) != 2 || !strings.HasPrefix(s.RawReads[0], "raw/fake/2026-01-13/") {
 			t.Fatalf("raw reads %v", s.RawReads)
 		}
-		if res.RunPath != "runs/2026-01-13.json" || !slices.Contains(res.Paths, res.RunPath) || len(res.Paths) != 3 {
-			t.Fatalf("paths %v, run %s", res.Paths, res.RunPath)
+		if fmt.Sprint(res.Paths) != fmt.Sprint(s.RawReads) || len(res.Paths) != 2 || res.Summary.Posts != 8 {
+			t.Fatalf("paths %v, summary %+v", res.Paths, res.Summary)
+		}
+		if got := runRecord(t, data, passTime); len(got.Sources) != 1 || got.Sources[0].Listed != 6 {
+			t.Fatalf("the store's run record %+v", got)
 		}
 
-		set, err := raw.Load(data)
+		set, err := loadSet(t, data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,11 +158,11 @@ func TestRun(t *testing.T) {
 	t.Run("a second pass the same day does nothing", func(t *testing.T) {
 		data := sheetData(t)
 		c := fakeCollector(t, "../../testdata/pass/fake")
-		if _, err := pass.Run(data, []pass.Collector{c}, clock(passTime)); err != nil {
+		if _, err := runPass(t, data, []pass.Collector{c}, clock(passTime)); err != nil {
 			t.Fatal(err)
 		}
 		before, _ := filepath.Glob(filepath.Join(data, "raw", "fake", "*", "*"))
-		res, err := pass.Run(data, []pass.Collector{c}, clock(passTime.Add(3*time.Hour)))
+		res, err := runPass(t, data, []pass.Collector{c}, clock(passTime.Add(3*time.Hour)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,11 +175,11 @@ func TestRun(t *testing.T) {
 	t.Run("a skipped source keeps its reason and the others still read", func(t *testing.T) {
 		data := sheetData(t)
 		earlier := runs.Record{Date: "2026-01-10", StartedAt: passTime, FinishedAt: passTime, Sources: []runs.Source{{Source: "tiktok", Status: runs.Read, LastReadOn: "2026-01-10"}}}
-		if _, err := runs.Write(data, earlier); err != nil {
+		if _, err := store.Write(withStore(t, data), store.Change{Run: &earlier}, passTime); err != nil {
 			t.Fatal(err)
 		}
 		skipper := &expired{}
-		res, err := pass.Run(data, []pass.Collector{skipper, fakeCollector(t, "../../testdata/pass/fake")}, clock(passTime))
+		res, err := runPass(t, data, []pass.Collector{skipper, fakeCollector(t, "../../testdata/pass/fake")}, clock(passTime))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +197,7 @@ func TestRun(t *testing.T) {
 
 	t.Run("a fixture that says skip is skipped", func(t *testing.T) {
 		data := sheetData(t)
-		res, err := pass.Run(data, []pass.Collector{fakeCollector(t, "../../testdata/pass/fake-expired")}, clock(passTime))
+		res, err := runPass(t, data, []pass.Collector{fakeCollector(t, "../../testdata/pass/fake-expired")}, clock(passTime))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +217,7 @@ func TestRun(t *testing.T) {
 		tue9 := time.Date(2026, 1, 13, 9, 0, 0, 0, content.Pacific)
 		views24h := func(t *testing.T, data string) bool {
 			t.Helper()
-			set, err := raw.Load(data)
+			set, err := loadSet(t, data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +226,7 @@ func TestRun(t *testing.T) {
 
 		missed := t.TempDir()
 		for _, at := range []time.Time{mon7, tue9} {
-			if _, err := pass.Run(missed, []pass.Collector{fakeCollector(t, fixture)}, clock(at)); err != nil {
+			if _, err := runPass(t, missed, []pass.Collector{fakeCollector(t, fixture)}, clock(at)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -193,64 +235,97 @@ func TestRun(t *testing.T) {
 		}
 
 		data := t.TempDir()
-		res, err := pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon7))
+		res, err := runPass(t, data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon7))
 		if err != nil || res.Short || len(res.Record.Sources[0].Due) != 0 {
 			t.Fatalf("Mon 07:00 full pass: %+v %v", res, err)
 		}
-		res, err = pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon7.Add(2*time.Hour)))
-		if err != nil || !res.Short || len(res.Paths) != 2 || len(res.Record.ShortPasses) != 1 {
+		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon7.Add(2*time.Hour)))
+		if err != nil || !res.Short || len(res.Paths) != 1 || len(res.Record.ShortPasses) != 1 {
 			t.Fatalf("Mon 09:00 short pass: paths %v, record %+v, %v", res.Paths, res.Record, err)
 		}
 		if !views24h(t, data) {
 			t.Fatal("the Mon 09:00 short pass did not read the 24h views")
 		}
-		res, err = pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon7.Add(5*time.Hour)))
+		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon7.Add(5*time.Hour)))
 		if err != nil || !res.Short || len(res.Paths) != 0 {
 			t.Fatalf("Mon 12:00 short pass with nothing to do wrote %v (%v)", res.Paths, err)
 		}
 	})
 
-	t.Run("a short pass leaves a Check-in that can wait for tomorrow's full pass", func(t *testing.T) {
+	t.Run("a short pass reads a 24h Check-in that became due after the full pass", func(t *testing.T) {
 		fixture := t.TempDir()
-		writeFixture(t, fixture, `{"posts":[{"platform":"youtube","id":"w1","url":"https://example.com/youtube/w1","published_at":"2026-01-05T10:00:00-08:00"}],
-			"numbers":{"https://example.com/youtube/w1":{"views":2100}},"account_totals":[]}`)
+		writeFixture(t, fixture, `{"posts":[{"platform":"youtube","id":"s2","url":"https://example.com/youtube/s2","published_at":"2026-01-11T10:00:00-08:00"}],
+			"numbers":{"https://example.com/youtube/s2":{"views":510}},"account_totals":[]}`)
+		mon9 := time.Date(2026, 1, 12, 9, 0, 0, 0, content.Pacific)
+		tue1030 := time.Date(2026, 1, 13, 10, 30, 0, 0, content.Pacific)
+		read24h := func(t *testing.T, data string) bool {
+			t.Helper()
+			set, err := loadSet(t, data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(pass.DueReads(set, content.Platforms, mon9.Add(3*time.Hour))) == 0
+		}
+
+		missed := t.TempDir()
+		for _, at := range []time.Time{mon9, tue1030} {
+			if _, err := runPass(t, missed, []pass.Collector{fakeCollector(t, fixture)}, clock(at)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if read24h(t, missed) {
+			t.Fatal("with only Mon 09:00 and Tue 10:30 passes, the 24h Check-in should be missed")
+		}
+
+		data := t.TempDir()
+		res, err := runPass(t, data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9))
+		if err != nil || res.Short || len(res.Record.Sources[0].Due) != 0 {
+			t.Fatalf("Mon 09:00 full pass, Post 23h old: %+v %v", res.Record, err)
+		}
+		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9.Add(3*time.Hour)))
+		if err != nil || !res.Short || len(res.Attempts) != 1 || res.Attempts[0].Pass != runs.LateReads || len(res.Attempts[0].RawReads) != 1 {
+			t.Fatalf("Mon 12:00 short pass: %+v %v", res.Attempts, err)
+		}
+		if !read24h(t, data) {
+			t.Fatal("the Mon 12:00 short pass did not read the 24h views")
+		}
+	})
+
+	t.Run("a short pass leaves a Check-in that can wait for tomorrow's full pass", func(t *testing.T) {
+		post := `{"platform":"youtube","id":"w1","url":"https://example.com/youtube/w1","published_at":"2026-01-05T08:00:00-08:00"}`
+		unread, readable := t.TempDir(), t.TempDir()
+		writeFixture(t, unread, `{"posts":[`+post+`],"numbers":{},"account_totals":[]}`)
+		writeFixture(t, readable, `{"posts":[`+post+`],"numbers":{"https://example.com/youtube/w1":{"views":2100}},"account_totals":[]}`)
 		data := t.TempDir()
 		mon9 := time.Date(2026, 1, 12, 9, 0, 0, 0, content.Pacific)
-		res, err := pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9))
-		if err != nil || len(res.Record.Sources[0].Due) != 0 {
-			t.Fatalf("Mon 09:00, 7d not yet due: %+v %v", res.Record, err)
+		res, err := runPass(t, data, []pass.Collector{fakeCollector(t, unread)}, clock(mon9))
+		if err != nil || len(res.Record.Sources[0].Due) != 1 || len(res.Record.Sources[0].RawReads) != 1 {
+			t.Fatalf("Mon 09:00: 7d due but the source had no numbers yet: %+v %v", res.Record, err)
 		}
-		set, err := raw.Load(data)
-		if err != nil {
-			t.Fatal(err)
+		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, readable)}, clock(mon9.Add(3*time.Hour)))
+		if err != nil || !res.Short || len(res.Attempts) != 0 || len(res.Paths) != 0 {
+			t.Fatalf("Mon 12:00 short pass read a 7d Check-in that was due at the full pass and is open until Wed: %+v (%v)", res.Attempts, err)
 		}
-		if due := dueNames(pass.DueReads(set, content.Platforms, mon9.Add(3*time.Hour))); fmt.Sprint(due) != "[youtubew1-youtube 7d]" {
-			t.Fatalf("by 12:00 the 7d Check-in should be due, got %v", due)
-		}
-		res, err = pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9.Add(3*time.Hour)))
-		if err != nil || !res.Short || len(res.Paths) != 0 {
-			t.Fatalf("Mon 12:00 short pass read a 7d Check-in open until Wed: paths %v (%v)", res.Paths, err)
-		}
-		res, err = pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9.Add(24*time.Hour)))
+		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, readable)}, clock(mon9.Add(24*time.Hour)))
 		if err != nil || res.Short || len(source(res.Record, "fake").RawReads) != 2 {
 			t.Fatalf("Tue 09:00 full pass should read it: %+v %v", res.Record, err)
 		}
 	})
 
-	t.Run("a source that fails at 9:00 is read at 12:00", func(t *testing.T) {
+	t.Run("a source that fails at 9:00 is read at 12:00, and every attempt is kept", func(t *testing.T) {
 		data := sheetData(t)
 		c := &flaky{Collector: fakeCollector(t, "../../testdata/pass/fake"), down: true}
 		nine := time.Date(2026, 1, 13, 9, 0, 0, 0, content.Pacific)
-		res, err := pass.Run(data, []pass.Collector{c}, clock(nine))
+		res, err := runPass(t, data, []pass.Collector{c}, clock(nine))
 		if err != nil || source(res.Record, "fake").Status != runs.Skipped {
 			t.Fatalf("9:00: %+v %v", res.Record, err)
 		}
-		res, err = pass.Run(data, []pass.Collector{c}, clock(nine.Add(90*time.Minute)))
-		if err != nil || len(res.Paths) != 0 {
-			t.Fatalf("10:30, still down, wrote %v (%v)", res.Paths, err)
+		res, err = runPass(t, data, []pass.Collector{c}, clock(nine.Add(90*time.Minute)))
+		if err != nil || len(res.Attempts) != 1 || res.Attempts[0].Reason != "expired login" || len(res.Paths) != 0 || len(runRecord(t, data, nine).Attempts) != 2 {
+			t.Fatalf("10:30, still down: attempts %+v, paths %v (%v)", res.Attempts, res.Paths, err)
 		}
 		c.down = false
-		res, err = pass.Run(data, []pass.Collector{c}, clock(nine.Add(3*time.Hour)))
+		res, err = runPass(t, data, []pass.Collector{c}, clock(nine.Add(3*time.Hour)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,26 +333,33 @@ func TestRun(t *testing.T) {
 		if !res.Short || s.Status != runs.Read || s.Reason != "" || s.LastReadOn != "2026-01-13" || len(s.RawReads) != 2 || len(res.Record.Sources) != 1 {
 			t.Fatalf("12:00: %+v", res.Record)
 		}
-		recs, err := runs.Load(data)
-		if err != nil || len(recs) != 1 || source(recs[0], "fake").Status != runs.Read {
-			t.Fatalf("the run record was not rewritten: %+v %v", recs, err)
+		if len(res.Attempts) != 1 || res.Attempts[0].Status != runs.Read {
+			t.Fatalf("12:00 attempts %+v", res.Attempts)
+		}
+		var got []string
+		for _, a := range runRecord(t, data, nine).Attempts {
+			got = append(got, fmt.Sprintf("%s %s %s %s %q", a.At.In(content.Pacific).Format("15:04"), a.Pass, a.Source.Source, a.Status, a.Reason))
+		}
+		want := `[09:00 full fake skipped "expired login" 10:30 retry fake skipped "expired login" 12:00 retry fake read ""]`
+		if fmt.Sprint(got) != want {
+			t.Fatalf("attempts %v\nwant %s", got, want)
 		}
 	})
 
 	t.Run("two collectors for one source are refused", func(t *testing.T) {
 		data := sheetData(t)
 		c := fakeCollector(t, "../../testdata/pass/fake")
-		if _, err := pass.Run(data, []pass.Collector{c, c}, clock(passTime)); err == nil || !strings.Contains(err.Error(), `"fake"`) {
+		if _, err := runPass(t, data, []pass.Collector{c, c}, clock(passTime)); err == nil || !strings.Contains(err.Error(), `"fake"`) {
 			t.Fatalf("want a duplicate source error, got %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(data, "runs")); !errors.Is(err, os.ErrNotExist) {
+		if _, ok, err := store.RunRecord(withStore(t, data), passTime); ok || err != nil {
 			t.Fatalf("a refused pass wrote a run record: %v", err)
 		}
 	})
 
 	t.Run("a response that does not parse is not kept", func(t *testing.T) {
 		data := sheetData(t)
-		res, err := pass.Run(data, []pass.Collector{broken{}}, clock(passTime))
+		res, err := runPass(t, data, []pass.Collector{broken{}}, clock(passTime))
 		if err != nil {
 			t.Fatal(err)
 		}

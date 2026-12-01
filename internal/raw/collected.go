@@ -20,6 +20,7 @@ type Listed struct {
 	Key         string
 	URL         string
 	PublishedAt *time.Time
+	Path        string
 }
 
 // AccountTotal is one account-wide number for a Platform over whole Pacific

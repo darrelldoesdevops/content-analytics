@@ -25,8 +25,8 @@ func TestPass(t *testing.T) {
 		out := mustCa(t, day, "pass", "--fake", fakeDir, "--no-push", "--data", data)
 		for _, want := range []string{
 			"fake: listed 6 Posts, 2 new (instagramigc1-instagram, youtubeytb1-youtube); 5 Check-ins due; 2 Raw reads",
-			"wrote runs/2026-01-13.json",
-			"rebuilt store: 8 posts",
+			"recorded the run in run_records for 2026-01-13",
+			"recomputed the store: 8 posts",
 			`committed "pass 2026-01-13" in ` + data + ", not pushed",
 		} {
 			if !strings.Contains(out, want) {
@@ -43,7 +43,7 @@ func TestPass(t *testing.T) {
 			t.Fatalf("status after pass:\n%s", got)
 		}
 		files := gitOut(t, data, "show", "--name-only", "--format=", "HEAD")
-		if !strings.Contains(files, "runs/2026-01-13.json") || strings.Count(files, "raw/fake/2026-01-13/") != 2 {
+		if !strings.Contains(files, "store.sql") || strings.Count(files, "raw/fake/2026-01-13/") != 2 {
 			t.Fatalf("pass commit holds:\n%s", files)
 		}
 
@@ -79,7 +79,7 @@ func TestPass(t *testing.T) {
 		}
 
 		out = mustCa(t, day.Add(4*time.Hour), "pass", "--fake", fakeDir, "--data", data)
-		if !strings.Contains(out, "the Daily pass already ran on 2026-01-13") || strings.Contains(out, "rebuilt") {
+		if !strings.Contains(out, "the Daily pass already ran on 2026-01-13") || strings.Contains(out, "recomputed") {
 			t.Fatalf("second pass said:\n%s", out)
 		}
 		if got := gitOut(t, data, "log", "--format=%s", "-1"); got != "pass 2026-01-13" {
@@ -99,7 +99,7 @@ func TestPass(t *testing.T) {
 		}
 	})
 
-	t.Run("a pass commits Raw reads a killed run left behind", func(t *testing.T) {
+	t.Run("a pass records and commits Raw reads a killed run left behind", func(t *testing.T) {
 		_, data := dataClone(t)
 		mustCa(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--no-push", "--data", data)
 		var nums content.Numbers
@@ -109,10 +109,10 @@ func TestPass(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := mustCa(t, day, "pass", "--fake", fakeDir, "--no-push", "--data", data)
-		if !strings.Contains(out, `committed "keep Raw reads and run records an earlier ca left uncommitted"`) {
+		if !strings.Contains(out, "recorded "+left+", which an earlier ca archived but did not record") || !strings.Contains(out, `committed "keep the store and archived responses an earlier ca left uncommitted"`) {
 			t.Fatalf("pass said:\n%s", out)
 		}
-		if got := gitOut(t, data, "log", "--format=%s", "-1", "--", left); got != "keep Raw reads and run records an earlier ca left uncommitted" {
+		if got := gitOut(t, data, "log", "--format=%s", "-1", "--", left); got != "keep the store and archived responses an earlier ca left uncommitted" {
 			t.Fatalf("the left-over read is in commit %q", got)
 		}
 		if got := gitOut(t, data, "status", "--porcelain", "--ignored"); got != "!! store.sqlite" {
@@ -133,7 +133,6 @@ func TestPass(t *testing.T) {
 		for name, body := range map[string]string{
 			"20260114T010000.000Z-t01-A1-tiktok.json": `{"piece": "t01-A1", "platf`,
 			".20260114T020000.000Z-x.json.tmp-12345":  `{"pie`,
-			"../../../runs/2026-01-12.json":           `{"date": "2026-01-12", "sour`,
 		} {
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 				t.Fatal(err)
@@ -146,15 +145,14 @@ func TestPass(t *testing.T) {
 		out := mustCa(t, day, "pass", "--fake", fakeDir, "--no-push", "--data", data)
 		for _, want := range []string{
 			"moved it to _damaged/raw/manual/2026-01-13/20260114T010000.000Z-t01-A1-tiktok.json, not committed",
-			"moved it to _damaged/runs/2026-01-12.json, not committed",
-			`committed "keep Raw reads and run records an earlier ca left uncommitted"`,
-			"rebuilt store: 8 posts",
+			`committed "keep the store and archived responses an earlier ca left uncommitted"`,
+			"recomputed the store: 8 posts",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("pass did not say %q:\n%s", want, out)
 			}
 		}
-		if got := gitOut(t, data, "log", "--format=%s", "-1", "--", good); got != "keep Raw reads and run records an earlier ca left uncommitted" {
+		if got := gitOut(t, data, "log", "--format=%s", "-1", "--", good); got != "keep the store and archived responses an earlier ca left uncommitted" {
 			t.Fatalf("the good left-over read is in commit %q", got)
 		}
 		if got := gitOut(t, data, "ls-files", "_damaged", "raw/manual"); got != good {
@@ -163,7 +161,7 @@ func TestPass(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, ".20260114T020000.000Z-x.json.tmp-12345")); !os.IsNotExist(err) {
 			t.Fatalf("the temp file was not removed: %v", err)
 		}
-		mustCa(t, day, "rebuild", "--data", data)
+		mustCa(t, day, "rebuild", "--force", "--no-push", "--data", data)
 	})
 
 	t.Run("a pass pushes commits an earlier pass could not", func(t *testing.T) {
@@ -179,16 +177,16 @@ func TestPass(t *testing.T) {
 		}
 	})
 
-	t.Run("a second ca waits its turn", func(t *testing.T) {
+	t.Run("a second ca is refused while another holds the lock", func(t *testing.T) {
 		_, data := dataClone(t)
-		unlock, err := datarepo.Lock(data)
+		unlock, err := datarepo.Lock(data, "ca pass")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ca(t, day, "pass", "--fake", fakeDir, "--data", data); err == nil || !strings.Contains(err.Error(), "another ca command") {
+		if _, err := ca(t, day, "pass", "--fake", fakeDir, "--data", data); err == nil || !strings.Contains(err.Error(), "ca pass (pid ") {
 			t.Fatalf("want a lock error, got %v", err)
 		}
-		if _, err := ca(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data); err == nil || !strings.Contains(err.Error(), "another ca command") {
+		if _, err := ca(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data); err == nil || !strings.Contains(err.Error(), "ca pass (pid ") {
 			t.Fatalf("want a lock error from import-sheet, got %v", err)
 		}
 		unlock()
@@ -212,6 +210,26 @@ func TestPass(t *testing.T) {
 		}
 	})
 
+	t.Run("a short pass prints only what it did", func(t *testing.T) {
+		fixture := t.TempDir()
+		if err := os.WriteFile(filepath.Join(fixture, "platform.json"), []byte(`{"posts":[
+			{"platform":"youtube","id":"w1","url":"https://example.com/youtube/w1","published_at":"2026-01-05T08:00:00-08:00"},
+			{"platform":"youtube","id":"s2","url":"https://example.com/youtube/s2","published_at":"2026-01-11T10:00:00-08:00"}],
+			"numbers":{"https://example.com/youtube/w1":{"views":2100},"https://example.com/youtube/s2":{"views":510}},"account_totals":[]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		data := t.TempDir()
+		mon9 := time.Date(2026, 1, 12, 9, 0, 0, 0, content.Pacific)
+		out := mustCa(t, mon9, "pass", "--fake", fixture, "--data", data)
+		if !strings.Contains(out, "fake: listed 2 Posts, 2 new (youtubes2-youtube, youtubew1-youtube); 1 Check-ins due; 2 Raw reads") {
+			t.Fatalf("full pass said:\n%s", out)
+		}
+		out = mustCa(t, mon9.Add(3*time.Hour), "pass", "--fake", fixture, "--data", data)
+		if !strings.Contains(out, "this short pass did:\nfake (late reads): listed 0 Posts; 1 Check-ins due; 1 Raw reads\n") {
+			t.Fatalf("short pass said:\n%s", out)
+		}
+	})
+
 	t.Run("a skipped source says why", func(t *testing.T) {
 		data := t.TempDir()
 		mustCa(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
@@ -224,7 +242,7 @@ func TestPass(t *testing.T) {
 	t.Run("with no collectors it still records the pass", func(t *testing.T) {
 		data := t.TempDir()
 		out := mustCa(t, day, "pass", "--data", data)
-		if !strings.Contains(out, "no collectors yet") || !strings.Contains(out, "wrote runs/2026-01-13.json") {
+		if !strings.Contains(out, "no collectors yet") || !strings.Contains(out, "recorded the run in run_records for 2026-01-13") {
 			t.Fatalf("pass said:\n%s", out)
 		}
 		if _, err := os.Stat(filepath.Join(data, "store.sqlite")); err != nil {

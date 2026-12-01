@@ -3,12 +3,14 @@
 // that is not itself a git clone, such as testdata/, is left alone; a clone
 // that is not on a branch, or does not ignore store.sqlite, is refused.
 //
-// Lock serializes the ca commands that write Raw reads or rebuild. Its lock
-// file sits in the clone's .git folder, so it never shows as a change, or in
-// the folder itself as .ca.lock when that is not a clone.
+// Lock refuses a second ca command that writes Raw reads or rebuilds while
+// one is running, naming the one that holds it. Its lock file sits in the
+// clone's .git folder, so it never shows as a change; for a folder that is not
+// a clone, such as a copy of testdata/, it sits in the system temp folder.
 package datarepo
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -134,13 +136,17 @@ func isClone(dir string) bool {
 	return err == nil
 }
 
-func Lock(dir string) (func(), error) {
+func Lock(dir, holder string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, ".ca.lock")
-	if fi, err := os.Stat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() {
-		path = filepath.Join(dir, ".git", "ca.lock")
+	path := filepath.Join(dir, ".git", "ca.lock")
+	if fi, err := os.Stat(filepath.Join(dir, ".git")); err != nil || !fi.IsDir() {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return nil, err
+		}
+		path = filepath.Join(os.TempDir(), fmt.Sprintf("ca-%x.lock", sha256.Sum256([]byte(abs))))
 	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
@@ -148,7 +154,14 @@ func Lock(dir string) (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("another ca command is writing %s (it holds %s); run this again when it finishes", dir, path)
+		who := "another ca command"
+		if b, rerr := os.ReadFile(path); rerr == nil && len(strings.TrimSpace(string(b))) > 0 {
+			who = strings.TrimSpace(string(b))
+		}
+		return nil, fmt.Errorf("%s is writing %s, so this command did not run; run it again when that finishes (lock: %s)", who, dir, path)
+	}
+	if err := f.Truncate(0); err == nil {
+		_, _ = f.WriteAt([]byte(fmt.Sprintf("%s (pid %d)\n", holder, os.Getpid())), 0)
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)

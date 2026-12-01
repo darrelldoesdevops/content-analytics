@@ -1,8 +1,6 @@
 package runs
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,46 +12,29 @@ func TestRecords(t *testing.T) {
 	start := time.Date(2026, 1, 13, 9, 0, 0, 0, content.Pacific)
 	day := Day(start)
 
-	t.Run("a written record loads back", func(t *testing.T) {
-		data := t.TempDir()
+	t.Run("an encoded record decodes back", func(t *testing.T) {
 		r := Record{Date: day, StartedAt: start, FinishedAt: start.Add(time.Minute), Sources: []Source{
 			{Source: "fake", Status: Read, LastReadOn: day, Listed: 3, NewPosts: []string{"youtubeb1-youtube"},
 				Due: []DueRead{{Post: "t01-A2-tiktok", CheckIn: "7d"}}, RawReads: []string{"raw/fake/2026-01-13/090000-read.json"}},
 			{Source: "tiktok", Status: Skipped, Reason: "expired login"},
 		}}
-		rel, err := Write(data, r)
+		r.Attempts = []Attempt{{At: start, Pass: FullPass, Source: r.Sources[1]}}
+		b, err := Encode(r)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rel != "runs/2026-01-13.json" {
-			t.Fatalf("wrote %s", rel)
+		if strings.Contains(string(b), "\n") {
+			t.Fatalf("encoded record is not one line: %s", b)
 		}
-		got, err := Load(data)
+		got, err := Decode(b, "run_records/"+day)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != 1 || len(got[0].Sources) != 2 || got[0].Sources[1].Reason != "expired login" || got[0].Sources[0].Due[0].CheckIn != "7d" {
-			t.Fatalf("loaded %+v", got)
+		if len(got.Sources) != 2 || got.Sources[1].Reason != "expired login" || got.Sources[0].Due[0].CheckIn != "7d" || got.Attempts[0].Pass != FullPass {
+			t.Fatalf("decoded %+v", got)
 		}
-		if !got[0].FinishedAt.Equal(r.FinishedAt) {
-			t.Fatalf("finished_at %v, want %v", got[0].FinishedAt, r.FinishedAt)
-		}
-	})
-
-	t.Run("a day with a record is finished", func(t *testing.T) {
-		data := t.TempDir()
-		if _, ok, err := Finished(data, start); err != nil || ok {
-			t.Fatalf("empty data: finished=%v %v", ok, err)
-		}
-		if _, err := Write(data, Record{Date: day, StartedAt: start, FinishedAt: start}); err != nil {
-			t.Fatal(err)
-		}
-		r, ok, err := Finished(data, start.Add(14*time.Hour))
-		if err != nil || !ok || r.Date != day {
-			t.Fatalf("same Pacific day: %+v finished=%v %v", r, ok, err)
-		}
-		if _, ok, _ := Finished(data, start.Add(15*time.Hour)); ok {
-			t.Fatal("the next Pacific day counts as finished")
+		if !got.FinishedAt.Equal(r.FinishedAt) {
+			t.Fatalf("finished_at %v, want %v", got.FinishedAt, r.FinishedAt)
 		}
 	})
 
@@ -81,16 +62,12 @@ func TestRecords(t *testing.T) {
 		}
 	})
 
-	t.Run("a record that does not parse is refused", func(t *testing.T) {
-		data := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(data, "runs"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(data, "runs", "2026-01-13.json"), []byte(`{"date":"2026-01-13","sources":[{"source":"x","status":"maybe"}]}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(data); err == nil || !strings.Contains(err.Error(), "maybe") {
+	t.Run("a record with a bad status is refused", func(t *testing.T) {
+		if _, err := Decode([]byte(`{"date":"2026-01-13","sources":[{"source":"x","status":"maybe"}]}`), "x"); err == nil || !strings.Contains(err.Error(), "maybe") {
 			t.Fatalf("want a status error, got %v", err)
+		}
+		if _, err := Encode(Record{Date: "2026-01-13", Sources: []Source{{Source: "x", Status: Skipped}}}); err == nil {
+			t.Fatal("a skip with no reason was encoded")
 		}
 	})
 }

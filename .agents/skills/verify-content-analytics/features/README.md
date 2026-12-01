@@ -29,5 +29,6 @@ Each feature file has an H1, one paragraph, then four H2s in order: `Sub-feature
 ## Features
 
 - [Daily pass](./pass.md): `ca pass` with the fake collector: due reads only, new Posts, skipped sources, run record, commit and push, full and short passes.
-- [Rebuild](./rebuild.md): `ca rebuild` remakes the store from Raw reads and run records alone.
+- [The store is the record](./store.md): a write, a refused UPDATE, a fix by SQL with `ca recompute`, and `ca restore` from `store.sql`.
+- [Rebuild from the archive](./rebuild.md): the one-time import of `data/raw/` with `ca rebuild`, compared with `ca show` before and after.
 - [Show](./show.md): `ca show` prints Check-ins and Observations for a Batch, Piece or Post.

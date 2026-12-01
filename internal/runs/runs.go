@@ -1,23 +1,16 @@
-// Package runs reads and writes the Daily pass's run records,
-// data/runs/<YYYY-MM-DD>.json: one per pass, saying what each source read,
-// or that it was skipped and why. A record is written when the day's full
+// Package runs holds the Daily pass's run records: one per day, saying what
+// each source read, or that it was skipped and why, and every attempt. The
+// store keeps them in run_records. A record is written when the day's full
 // pass has finished collecting, and rewritten by any short pass that day that
-// read something, so a day with a record has had its full pass.
+// did something, so a day with a record has had its full pass.
 package runs
 
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 
-	"github.com/darrelldoesdevops/content-analytics/internal/atomicfile"
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
@@ -44,18 +37,34 @@ type Source struct {
 	RawReads   []string  `json:"raw_reads,omitempty"`
 }
 
+// Attempt is one try at one source in one pass that day: the full pass, a
+// short pass retrying a skipped source, or a short pass reading Check-ins
+// that became due since the full pass or would close before tomorrow's.
+type Attempt struct {
+	At   time.Time `json:"at"`
+	Pass string    `json:"pass"`
+	Source
+}
+
+const (
+	FullPass  = "full"
+	RetryPass = "retry"
+	LateReads = "late_reads"
+)
+
+// Record is one day's Daily pass. Sources is where each source stands after
+// the day's last attempt; Attempts keeps every attempt, in order.
 type Record struct {
 	Date        string      `json:"date"`
 	StartedAt   time.Time   `json:"started_at"`
 	FinishedAt  time.Time   `json:"finished_at"`
 	ShortPasses []time.Time `json:"short_passes,omitempty"`
 	Sources     []Source    `json:"sources"`
+	Attempts    []Attempt   `json:"attempts,omitempty"`
 	Path        string      `json:"-"`
 }
 
 func Day(t time.Time) string { return t.In(content.Pacific).Format(time.DateOnly) }
-
-func Rel(day string) string { return "runs/" + day + ".json" }
 
 func (s Source) DaysUnread(passDate string) (int, bool) {
 	if s.LastReadOn == "" {
@@ -81,64 +90,23 @@ func LastRead(records []Record, source string) string {
 	return last
 }
 
-func Write(dataDir string, r Record) (string, error) {
-	rel := Rel(r.Date)
-	r.Path = rel
+// Encode checks a record and turns it into the one-line JSON the store keeps
+// in run_records.
+func Encode(r Record) ([]byte, error) {
 	if err := r.check(); err != nil {
-		return "", err
-	}
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return rel, atomicfile.Replace(filepath.Join(dataDir, filepath.FromSlash(rel)), append(b, '\n'))
-}
-
-func Finished(dataDir string, now time.Time) (Record, bool, error) {
-	rel := Rel(Day(now))
-	b, err := os.ReadFile(filepath.Join(dataDir, filepath.FromSlash(rel)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return Record{}, false, nil
-	}
-	if err != nil {
-		return Record{}, false, err
-	}
-	r, err := parse(b, rel)
-	return r, err == nil, err
-}
-
-func Load(dataDir string) ([]Record, error) {
-	paths, err := filepath.Glob(filepath.Join(dataDir, "runs", "*.json"))
-	if err != nil {
 		return nil, err
 	}
-	sort.Strings(paths)
-	var out []Record
-	for _, p := range paths {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
-		}
-		r, err := parse(b, "runs/"+filepath.Base(p))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, nil
+	return json.Marshal(r)
 }
 
-func parse(b []byte, rel string) (Record, error) {
+func Decode(b []byte, path string) (Record, error) {
 	var r Record
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
-		return Record{}, fmt.Errorf("%s: %w", rel, err)
+		return Record{}, fmt.Errorf("%s: %w", path, err)
 	}
-	r.Path = rel
-	if want := strings.TrimSuffix(strings.TrimPrefix(rel, "runs/"), ".json"); r.Date != want {
-		return Record{}, fmt.Errorf("%s: date %q does not match the file name", rel, r.Date)
-	}
+	r.Path = path
 	return r, r.check()
 }
 
@@ -146,7 +114,16 @@ func (r Record) check() error {
 	if _, err := time.Parse(time.DateOnly, r.Date); err != nil {
 		return fmt.Errorf("%s: date: %w", r.Path, err)
 	}
-	for _, s := range r.Sources {
+	sources := append([]Source{}, r.Sources...)
+	for _, a := range r.Attempts {
+		switch a.Pass {
+		case FullPass, RetryPass, LateReads:
+		default:
+			return fmt.Errorf("%s: attempt at %s has pass %q (want full, retry or late_reads)", r.Path, a.At.Format(time.RFC3339), a.Pass)
+		}
+		sources = append(sources, a.Source)
+	}
+	for _, s := range sources {
 		if s.Source == "" {
 			return fmt.Errorf("%s: a source with no name", r.Path)
 		}

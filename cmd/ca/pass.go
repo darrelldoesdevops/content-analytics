@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"flag"
 	"fmt"
 	"os"
@@ -12,7 +13,9 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/datarepo"
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
+	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/runs"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
 func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
@@ -29,55 +32,54 @@ func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now fu
 		}
 		collectors = append(collectors, c)
 	}
-	return locked(*data, func() error { return passLocked(*data, collectors, !*noPush, out, now) })
+	return locked(*data, "pass", func() error { return passLocked(*data, collectors, !*noPush, out, now) })
 }
 
 func passLocked(data string, collectors []pass.Collector, push bool, out *printer, now func() time.Time) error {
-	if err := catchUp(data, push, out); err != nil {
-		return err
-	}
-	if len(collectors) == 0 {
-		out.printf("no collectors yet; the pass records itself and rebuilds\n")
-	}
-
-	res, err := pass.Run(data, collectors, now)
+	db, err := store.OpenRecord(data)
 	if err != nil {
 		return err
 	}
-	if res.Short && len(res.Paths) == 0 {
-		out.printf("the Daily pass already ran on %s (finished %s PT, %s); nothing skipped to retry and nothing due that closes before %d:00 tomorrow\n",
-			res.Record.Date, clock(&res.Record.FinishedAt), res.Record.Path, pass.FirstSlotHour)
+	defer func() { _ = db.Close() }()
+	if err := catchUp(db, data, push, out); err != nil {
+		return err
+	}
+	if len(collectors) == 0 {
+		out.printf("no collectors yet; the pass records itself and recomputes\n")
+	}
+
+	res, err := pass.Run(db, data, collectors, now)
+	if err != nil {
+		return err
+	}
+	if res.Short && len(res.Attempts) == 0 {
+		out.printf("the Daily pass already ran on %s (finished %s PT); nothing skipped to retry and nothing newly due or closing before %d:00 tomorrow\n",
+			res.Record.Date, clock(&res.Record.FinishedAt), pass.FirstSlotHour)
 		return nil
 	}
 	message := "pass " + res.Record.Date
 	if res.Short {
 		message = "short pass " + now().In(content.Pacific).Format("2006-01-02 15:04")
-		out.printf("the Daily pass already ran on %s; this short pass retried skipped sources and read what closes before %d:00 tomorrow\n",
-			res.Record.Date, pass.FirstSlotHour)
+		out.printf("the Daily pass already ran on %s; this short pass did:\n", res.Record.Date)
 	}
-	for _, s := range res.Record.Sources {
-		out.printf("%s\n", sourceLine(res.Record.Date, s))
-	}
-	out.printf("wrote %s\n", res.RunPath)
-	if err := rebuild(out, data); err != nil {
-		if serr := save(out, data, push, message, res.Paths...); serr != nil {
-			out.printf("%v\n", serr)
+	for _, a := range res.Attempts {
+		line := sourceLine(res.Record.Date, a.Source)
+		if res.Short {
+			line = strings.Replace(line, ":", " ("+strings.ReplaceAll(a.Pass, "_", " ")+"):", 1)
 		}
-		return fmt.Errorf("the Raw reads this pass wrote are kept, but the store did not rebuild: %w", err)
+		out.printf("%s\n", line)
 	}
-	return save(out, data, push, message, res.Paths...)
+	out.printf("recorded the run in run_records for %s\n", res.Record.Date)
+	summary(out, "recomputed", res.Summary)
+	return dumpAndSave(out, db, data, push, message, res.Paths...)
 }
 
-func catchUp(data string, push bool, out *printer) error {
-	var left []string
-	for _, dir := range []string{"raw", "runs"} {
-		if _, err := os.Stat(filepath.Join(data, dir)); err == nil {
-			left = append(left, dir)
+func catchUp(db *sql.DB, data string, push bool, out *printer) error {
+	var leftovers []string
+	if _, err := os.Stat(filepath.Join(data, "raw")); err == nil {
+		if leftovers, err = datarepo.Uncommitted(data, "raw"); err != nil {
+			return err
 		}
-	}
-	leftovers, err := datarepo.Uncommitted(data, left...)
-	if err != nil || len(leftovers) == 0 {
-		return pushIfAhead(data, push, out, err)
 	}
 	kept, damaged, err := pass.Salvage(data, leftovers)
 	if err != nil {
@@ -86,10 +88,41 @@ func catchUp(data string, push bool, out *printer) error {
 	for _, d := range damaged {
 		out.printf("warning: an earlier ca left a file that does not parse; moved it to %s, not committed\n", d)
 	}
-	if len(kept) > 0 {
-		if err := save(out, data, false, "keep Raw reads and run records an earlier ca left uncommitted", kept...); err != nil {
+	var archived []string
+	for _, rel := range kept {
+		known, err := store.Knows(db, rel)
+		if err != nil {
 			return err
 		}
+		if known || strings.HasSuffix(rel, ".yaml") {
+			archived = append(archived, rel)
+			continue
+		}
+		parts, err := raw.ArchivedParts(data, rel)
+		if err == nil {
+			_, err = store.Write(db, store.Change{Parts: parts}, time.Now())
+		}
+		if err != nil {
+			dst := filepath.Join(pass.DamagedDir, filepath.FromSlash(rel))
+			if merr := os.MkdirAll(filepath.Dir(filepath.Join(data, dst)), 0o755); merr != nil {
+				return merr
+			}
+			if merr := os.Rename(filepath.Join(data, filepath.FromSlash(rel)), filepath.Join(data, dst)); merr != nil {
+				return merr
+			}
+			out.printf("warning: an earlier ca archived %s but the store would not take it (%v); moved it to %s, not committed\n", rel, err, filepath.ToSlash(dst))
+			continue
+		}
+		out.printf("recorded %s, which an earlier ca archived but did not record\n", rel)
+		archived = append(archived, rel)
+	}
+	kept = archived
+	dump, err := store.WriteDump(db, data)
+	if err != nil {
+		return err
+	}
+	if err := save(out, data, false, "keep the store and archived responses an earlier ca left uncommitted", append(kept, dump)...); err != nil {
+		return err
 	}
 	return pushIfAhead(data, push, out, nil)
 }

@@ -30,7 +30,7 @@ func register(fs *flag.FlagSet, data *string, args []string, out *printer, now t
 			return err
 		}
 	}
-	return locked(*data, func() error { return registerLocked(*data, pieces, *labels, !*noPush, out, now) })
+	return locked(*data, "register", func() error { return registerLocked(*data, pieces, *labels, !*noPush, out, now) })
 }
 
 func registerLocked(data, pieces, labels string, push bool, out *printer, now time.Time) error {
@@ -43,14 +43,11 @@ func registerLocked(data, pieces, labels string, push bool, out *printer, now ti
 	} else {
 		out.printf("%s is already registered as %s and %s, with these %d Pieces\n", r.Batch, r.PiecesPath, r.LabelsPath, r.Pieces)
 	}
-	if err := rebuild(out, data); err != nil {
-		if r.Copied {
-			_ = os.Remove(filepath.Join(data, r.PiecesPath))
-			_ = os.Remove(filepath.Join(data, r.LabelsPath))
-		}
-		return err
+	var archived []string
+	if r.Copied {
+		archived = []string{r.LabelsPath, r.PiecesPath}
 	}
-	return save(out, data, push, "register "+r.Batch, r.LabelsPath, r.PiecesPath)
+	return record(out, data, push, "register "+r.Batch, now, archived...)
 }
 
 func findLabels(dir string) (string, error) {

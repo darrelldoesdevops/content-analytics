@@ -1,4 +1,14 @@
-// Package store builds data/store.sqlite from Raw reads.
+// Package store keeps data/store.sqlite, the record. Raw reads, Posts,
+// registrations, listings, account totals, run records and Calls are record
+// tables; reads and the other insert-only tables refuse UPDATE and DELETE.
+// Every other table (pieces, posts, numbers, observations, multiples,
+// piece_labels, daily_pass_sources and the catalog) is worked out from the
+// record by Recompute and never edited by hand.
+//
+// After each write the record tables are dumped to data/store.sql, which the
+// data repo keeps in git; Restore makes store.sqlite from it. Rebuild imports
+// the response archive under data/raw/ into a new store instead: the one-time
+// import, and the second recovery path.
 //
 // The content creation repo reads the file directly. The contract_tables and
 // contract_columns tables describe every table and column it may rely on.
@@ -6,6 +16,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -20,9 +31,12 @@ import (
 
 const File = "store.sqlite"
 
-// ContractVersion is the store's PRAGMA user_version. It goes up when a
-// contract table or column is renamed or removed, never when one is added.
-const ContractVersion = 1
+// ContractVersion is the store's PRAGMA user_version: the number of
+// migrations applied. A migration adds tables or columns; renaming or
+// removing a contract column needs Darrell.
+const ContractVersion = len(migrations)
+
+var migrations = [...]string{schema}
 
 type Summary struct {
 	Posts    int
@@ -30,19 +44,60 @@ type Summary struct {
 	Observed int
 }
 
+// ErrFileBuilt is a store.sqlite made before the store was the record.
+var ErrFileBuilt = errors.New("store.sqlite was built from data/raw/ before the store became the record; run ca rebuild once to import data/raw/ into it")
+
 func Rebuild(dataDir string) (Summary, error) {
-	set, err := raw.Load(dataDir)
+	parts, err := raw.LoadParts(dataDir)
 	if err != nil {
 		return Summary{}, err
 	}
+	return replace(dataDir, func(db *sql.DB) (Summary, error) {
+		return Write(db, Change{Parts: parts}, time.Now())
+	})
+}
+
+// HoldsRecord reports whether data/store.sqlite already holds record rows,
+// which a Rebuild from the archive would replace.
+func HoldsRecord(dataDir string) (bool, error) {
+	path := filepath.Join(dataDir, File)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = db.Close() }()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'raw_reads'`).Scan(&n); err != nil || n == 0 {
+		return false, err
+	}
+	for _, t := range recordTables {
+		if err := db.QueryRow(`SELECT count(*) FROM ` + t).Scan(&n); err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func replace(dataDir string, fill func(*sql.DB) (Summary, error)) (Summary, error) {
 	tmp := filepath.Join(dataDir, File+".tmp")
 	_ = os.Remove(tmp)
 	_ = os.Remove(tmp + "-journal")
-	db, err := sql.Open("sqlite", "file:"+tmp+"?_pragma=foreign_keys(1)")
+	db, err := openRW(tmp)
 	if err != nil {
 		return Summary{}, err
 	}
-	sum, err := Build(db, set)
+	sum, err := func() (Summary, error) {
+		if err := migrate(db); err != nil {
+			return Summary{}, err
+		}
+		return fill(db)
+	}()
 	if cerr := db.Close(); err == nil {
 		err = cerr
 	}
@@ -53,25 +108,132 @@ func Rebuild(dataDir string) (Summary, error) {
 	return sum, os.Rename(tmp, filepath.Join(dataDir, File))
 }
 
+func openRW(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
 func Open(dataDir string) (*sql.DB, error) {
 	path := filepath.Join(dataDir, File)
 	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("%s: %w (run ca rebuild)", path, err)
+		return nil, fmt.Errorf("%s: %w (run ca restore to make it from store.sql, or ca rebuild to import data/raw/ once)", path, err)
 	}
 	return sql.Open("sqlite", "file:"+path+"?mode=ro")
 }
 
+// OpenRecord opens data/store.sqlite for writing, making it and applying any
+// migrations it lacks.
+func OpenRecord(dataDir string) (*sql.DB, error) {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, err
+	}
+	db, err := openRW(filepath.Join(dataDir, File))
+	if err != nil {
+		return nil, err
+	}
+	if err := migrate(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func migrate(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v > 0 {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'raw_reads'`).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrFileBuilt
+		}
+	}
+	if v > len(migrations) {
+		return fmt.Errorf("store.sqlite is at migration %d but this ca knows only %d; update ca", v, len(migrations))
+	}
+	for i := v; i < len(migrations); i++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Build makes a store in db from a Set already put together, keeping its
+// account totals and run records as record rows. Tests use it.
 func Build(db *sql.DB, set raw.Set) (Summary, error) {
+	if err := migrate(db); err != nil {
+		return Summary{}, err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return Summary{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(schema); err != nil {
+	at := time.Now()
+	if err := insertTotals(tx, set.Totals); err != nil {
 		return Summary{}, err
 	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", ContractVersion)); err != nil {
+	for _, r := range set.Runs {
+		if err := putRun(tx, r, at); err != nil {
+			return Summary{}, err
+		}
+	}
+	sum, err := derive(tx, set)
+	if err != nil {
 		return Summary{}, err
+	}
+	return sum, tx.Commit()
+}
+
+// Recompute works out every table that is not the record from the record.
+func Recompute(db *sql.DB) (Summary, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return Summary{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	set, err := loadSet(tx)
+	if err != nil {
+		return Summary{}, err
+	}
+	sum, err := derive(tx, set)
+	if err != nil {
+		return Summary{}, err
+	}
+	return sum, tx.Commit()
+}
+
+var derived = []string{
+	"multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources",
+	"platform_metrics", "per_view_metrics", "metrics", "check_ins", "benchmarks", "contract_columns", "contract_tables",
+}
+
+func derive(tx *sql.Tx, set raw.Set) (Summary, error) {
+	for _, t := range derived {
+		if _, err := tx.Exec(`DELETE FROM ` + t); err != nil {
+			return Summary{}, err
+		}
 	}
 	if err := loadCatalog(tx); err != nil {
 		return Summary{}, err
@@ -131,7 +293,7 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 	if err := insertMultiples(tx, content.Judge(set.Posts, observed)); err != nil {
 		return Summary{}, err
 	}
-	return sum, tx.Commit()
+	return sum, nil
 }
 
 func insertMultiples(tx *sql.Tx, judged []content.Judged) error {
@@ -230,12 +392,6 @@ func loadCatalog(tx *sql.Tx) error {
 }
 
 func loadPass(tx *sql.Tx, set raw.Set) error {
-	for _, a := range set.Totals {
-		if _, err := tx.Exec(`INSERT INTO account_totals (platform, metric, value, from_day, through_day, read_at, source, raw_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			string(a.Platform), a.Metric, a.Value, day(a.From), day(a.Through), stamp(a.ReadAt), string(a.Source), a.Path); err != nil {
-			return fmt.Errorf("%s: %w", a.Path, err)
-		}
-	}
 	for _, r := range set.Runs {
 		for _, s := range r.Sources {
 			var days any
@@ -243,7 +399,7 @@ func loadPass(tx *sql.Tx, set raw.Set) error {
 				days = n
 			}
 			if _, err := tx.Exec(`INSERT INTO daily_pass_sources (pass_date, source, status, reason, last_read_on, days_unread, listed, due_reads, raw_reads, run_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				r.Date, s.Source, string(s.Status), nullable(s.Reason), nullable(s.LastReadOn), days, s.Listed, len(s.Due), len(s.RawReads), r.Path); err != nil {
+				r.Date, s.Source, string(s.Status), nullable(s.Reason), nullable(s.LastReadOn), days, s.Listed, len(s.Due), len(s.RawReads), "run_records/"+r.Date); err != nil {
 				return fmt.Errorf("%s: %w", r.Path, err)
 			}
 		}

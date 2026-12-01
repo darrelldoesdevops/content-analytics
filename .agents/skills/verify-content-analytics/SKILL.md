@@ -1,6 +1,6 @@
 ---
 name: verify-content-analytics
-description: Drive the content-analytics `ca` CLI the way Darrell does (ca pass, ca rebuild, ca show, ca read, ca import-sheet) against made-up data in testdata/, and capture terminal and git evidence. Use to prove a change to the Daily pass, the store or the CLI works end to end, not just in unit tests.
+description: Drive the content-analytics `ca` CLI the way Darrell does (ca pass, ca read, ca import-sheet, ca register, ca recompute, ca restore, ca rebuild, ca show) against made-up data in testdata/, and capture terminal and git evidence. Use to prove a change to the Daily pass, the store or the CLI works end to end, not just in unit tests.
 ---
 
 # Verify content-analytics
@@ -36,6 +36,8 @@ If `origin` is anything but the scratch `remote.git`, stop: you are pointed at a
 ## Drive
 
 Every command takes `--data "$DATA"`. Times in `ca read --at` are Pacific. The fixtures are dated January 2026, so fix the clock with `CA_NOW` (RFC 3339 or `"YYYY-MM-DD HH:MM"` Pacific) on every command; without it, `ca` uses the machine's clock and nothing in the fixtures is due. Seed data is `testdata/t01-sheet.csv` (Batch t01, Posts published Jan 5 and 6, 2026) and the fake collector `testdata/pass/fake/`. The feature map is in [`features/`](features/README.md); each file is a recipe.
+
+`$DATA/store.sqlite` is the record and `$DATA/store.sql` its committed dump. Inspect with `sqlite3 -readonly`; write to it with plain `sqlite3` only in the store journeys, and close it before running `ca`.
 
 ## Evidence
 
