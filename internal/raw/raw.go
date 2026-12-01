@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,11 +59,8 @@ func Load(dataDir string) (Set, error) {
 		return Set{}, err
 	}
 	var set Set
-	type piecesRead struct {
-		f rawFile
-		b []byte
-	}
-	latestPieces := map[string]piecesRead{}
+	var registered [][]PieceLabels
+	latest := map[string]int{}
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
 		if err != nil {
@@ -88,24 +83,24 @@ func Load(dataDir string) (Set, error) {
 			set.Reads = append(set.Reads, r)
 		case f.source == "labels" && strings.HasSuffix(f.rel, labelsSuffix):
 		case f.source == "labels" && strings.HasSuffix(f.rel, piecesSuffix):
-			batch, _, _ := strings.Cut(filepath.Base(f.rel), "-")
-			latestPieces[batch] = piecesRead{f, b}
+			pieces, err := loadPieces(dataDir, f, b)
+			if err != nil {
+				return Set{}, err
+			}
+			latest[pieces[0].Batch] = len(registered)
+			registered = append(registered, pieces)
 		default:
 			return Set{}, fmt.Errorf("%s: no reader for this Raw read", f.rel)
 		}
 	}
-	for _, batch := range slices.Sorted(maps.Keys(latestPieces)) {
-		pieces, err := loadPieces(dataDir, latestPieces[batch].f, latestPieces[batch].b)
-		if err != nil {
-			return Set{}, err
-		}
-		set.Labels = append(set.Labels, pieces...)
+	for _, i := range latest {
+		set.Labels = append(set.Labels, registered[i]...)
 	}
 	sortPieces(set.Labels)
 	if set.Reads, err = dropReplaced(set.Reads); err != nil {
 		return Set{}, err
 	}
-	posts, links := piecePosts(set.Labels)
+	posts, links := piecePosts(registered)
 	set.Posts = mergePosts(append(set.Posts, posts...), set.Reads, links...)
 	return set, nil
 }

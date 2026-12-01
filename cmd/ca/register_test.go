@@ -82,6 +82,16 @@ func TestRegister(t *testing.T) {
 		lineWith(t, out, "t01-A2", "no", "Labels", "registered")
 	})
 
+	t.Run("a name in two Batches shows both Pieces' Labels", func(t *testing.T) {
+		data := t.TempDir()
+		mustCa(t, day, "register", "../../testdata/t01", "--data", data)
+		dir := batchCopy(t, func(s string) string { return strings.Replace(s, `"batch": "t01"`, `"batch": "t02"`, 1) })
+		mustCa(t, day.Add(time.Minute), "register", dir, "--labels", "../../testdata/labels.yaml", "--data", data)
+		out := mustCa(t, day.Add(time.Minute), "show", "a1", "--data", data)
+		lineWith(t, out, "t01-A1", "Labels")
+		lineWith(t, out, "t02-A1", "Labels")
+	})
+
 	t.Run("takes pieces.json and --labels directly", func(t *testing.T) {
 		data := t.TempDir()
 		out := mustCa(t, day, "register", "../../testdata/t01/pieces.json", "--labels", "../../testdata/labels.yaml", "--data", data)

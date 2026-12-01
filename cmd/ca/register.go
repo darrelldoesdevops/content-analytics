@@ -40,6 +40,10 @@ func register(fs *flag.FlagSet, data *string, args []string, out *printer, now t
 		out.printf("%s is already registered as %s and %s, with these %d Pieces\n", r.Batch, r.PiecesPath, r.LabelsPath, r.Pieces)
 	}
 	if err := rebuild(out, *data); err != nil {
+		if r.Copied {
+			_ = os.Remove(filepath.Join(*data, r.PiecesPath))
+			_ = os.Remove(filepath.Join(*data, r.LabelsPath))
+		}
 		return err
 	}
 	return save(out, *data, !*noPush, "register "+r.Batch, r.LabelsPath, r.PiecesPath)

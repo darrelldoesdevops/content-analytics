@@ -443,8 +443,8 @@ func show(out *printer, data, filter string, now time.Time) error {
 	if len(posts) == 0 && len(labels) == 0 {
 		return fmt.Errorf("no posts match %q", filter)
 	}
-	if len(labels) == 1 {
-		if err := showLabels(out, labels[0]); err != nil {
+	for _, l := range labels {
+		if err := showLabels(out, l); err != nil {
 			return err
 		}
 	}

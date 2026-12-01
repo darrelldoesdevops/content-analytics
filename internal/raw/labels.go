@@ -255,18 +255,24 @@ func loadPieces(dataDir string, f rawFile, b []byte) ([]PieceLabels, error) {
 	return pieces, err
 }
 
-func piecePosts(pieces []PieceLabels) ([]content.Post, []entered) {
+func piecePosts(registrations [][]PieceLabels) ([]content.Post, []entered) {
 	var posts []content.Post
 	var links []entered
-	for _, p := range pieces {
-		for _, pl := range content.Platforms {
-			link, ok := p.Links[pl]
-			if !ok {
-				continue
+	last := map[content.PostID]string{}
+	for _, pieces := range registrations {
+		for _, p := range pieces {
+			for _, pl := range content.Platforms {
+				link, ok := p.Links[pl]
+				if !ok {
+					continue
+				}
+				id := p.Piece.Post(pl)
+				posts = append(posts, content.Post{ID: id, Piece: p.Piece, Batch: p.Batch, PieceName: p.Name, Platform: pl})
+				if last[id] != link {
+					last[id] = link
+					links = append(links, entered{at: p.RegisteredAt, post: id, url: link})
+				}
 			}
-			id := p.Piece.Post(pl)
-			posts = append(posts, content.Post{ID: id, Piece: p.Piece, Batch: p.Batch, PieceName: p.Name, Platform: pl})
-			links = append(links, entered{at: p.RegisteredAt, post: id, url: link})
 		}
 	}
 	return posts, links

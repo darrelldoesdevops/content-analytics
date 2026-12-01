@@ -276,6 +276,58 @@ func TestLoadLabels(t *testing.T) {
 		}
 	})
 
+	t.Run("an unchanged link in a later registration keeps a later ca read --url", func(t *testing.T) {
+		data := t.TempDir()
+		if _, _, err := ImportSheet(data, sheetPath, "t01", now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Register(data, piecesPath, labelsPath, now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		fix := entry(10, time.Date(2026, 1, 9, 17, 0, 0, 0, content.Pacific))
+		fix.URL = "https://example.com/tiktok/a1-reup"
+		if _, err := WriteManual(data, fix, now.Add(2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		relabelled := writeTemp(t, "pieces.json", strings.Replace(string(readFile(t, piecesPath)), `"opening": "question"`, `"opening": "teaser"`, 1))
+		if _, err := Register(data, relabelled, labelsPath, now.Add(3*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		set, err := Load(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range set.Posts {
+			if p.ID == "t01-A1-tiktok" && p.URL != fix.URL {
+				t.Fatalf("url %q, want the ca read --url fix; the relabel did not change the link", p.URL)
+			}
+		}
+	})
+
+	t.Run("a Post from an earlier registration stays", func(t *testing.T) {
+		data := t.TempDir()
+		if _, err := Register(data, piecesPath, labelsPath, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := WriteManual(data, Entry{Piece: "t01-A3", Platform: content.YouTube, ReadAt: now.Add(time.Hour), Source: content.Manual, Numbers: entry(5, now).Numbers}, now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		dropped := writeTemp(t, "pieces.json", strings.Replace(string(readFile(t, piecesPath)), `"youtube": "https://example.com/youtube/a3"`, ``, 1))
+		if _, err := Register(data, dropped, labelsPath, now.Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		set, err := Load(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range set.Posts {
+			if p.ID == "t01-A3-youtube" {
+				return
+			}
+		}
+		t.Fatal("a Post with a read vanished when a later pieces.json left its link out")
+	})
+
 	t.Run("refuses a pieces.json without its labels.yaml", func(t *testing.T) {
 		data := t.TempDir()
 		r, err := Register(data, piecesPath, labelsPath, now)
