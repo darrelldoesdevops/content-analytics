@@ -1,0 +1,10 @@
+{
+  "data": [
+    {"id": "17900000000000003", "media_type": "VIDEO", "media_product_type": "REELS", "permalink": "https://www.instagram.com/reel/MadeUpReelC/", "timestamp": "2026-01-12T22:10:00+0000"},
+    {"id": "17900000000000002", "media_type": "IMAGE", "media_product_type": "FEED", "permalink": "https://www.instagram.com/p/MadeUpPhotoB/", "timestamp": "2026-01-08T18:00:00+0000"}
+  ],
+  "paging": {
+    "cursors": {"before": "MadeUpCursor1", "after": "page2"},
+    "next": "https://graph.facebook.com/v27.0/17841400000000001/media?access_token={{access_token}}&fields=id%2Cmedia_type%2Cmedia_product_type%2Cpermalink%2Ctimestamp&limit=50&after=page2"
+  }
+}

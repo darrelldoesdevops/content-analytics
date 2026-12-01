@@ -13,7 +13,9 @@ import (
 
 	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
+	"github.com/darrelldoesdevops/content-analytics/internal/fake/instagramapi"
 	"github.com/darrelldoesdevops/content-analytics/internal/fakeyoutube"
+	"github.com/darrelldoesdevops/content-analytics/internal/instagram"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 )
@@ -24,6 +26,7 @@ verification build only (go build -tags verify ./cmd/ca):
   ca pass --fake DIR adds the made-up collector over DIR, for example testdata/pass/fake
   ca pass --checkout-fake DIR adds the checkout collector over a made-up Vercel, for example testdata/checkout/vercel
   ca pass --youtube DIR adds the YouTube collector against a made-up Google over DIR, for example testdata/pass/youtube
+  ca pass --instagram-fake DIR points the Instagram collector at a made-up Instagram API over DIR, for example testdata/instagram/api
   CA_NOW=TIME fixes the clock, RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
 
 // FakeFlag adds --fake DIR to ca pass's flags and returns the collectors it
@@ -99,6 +102,24 @@ func YouTubeFlag(parse func(string) (time.Time, error)) func(fs *flag.FlagSet) f
 			c.Typed = youtube.TypedIn(fs.Lookup("data").Value.String())
 			return []pass.Collector{c}, nil
 		}
+	}
+}
+
+// InstagramFlag adds --instagram-fake DIR to ca pass's flags and returns the
+// Instagram API the collector calls once the flags are parsed: a made-up one
+// over DIR, or graph.facebook.com when DIR is empty. The collector still
+// needs a token file beside the data folder.
+func InstagramFlag(fs *flag.FlagSet) func() (string, error) {
+	dir := fs.String("instagram-fake", "", "point the Instagram collector at a made-up Instagram API over this fixture folder, for example testdata/instagram/api")
+	return func() (string, error) {
+		if *dir == "" {
+			return instagram.GraphURL, nil
+		}
+		s, err := instagramapi.Start(*dir)
+		if err != nil {
+			return "", err
+		}
+		return s.URL, nil
 	}
 }
 

@@ -141,6 +141,7 @@ var metrics = []MetricInfo{
 	{"profile_visits_attributed", "count", "Profile visits the platform credits to this Post. Instagram Reels have none.", []Platform{TikTok}},
 	{"follows_attributed", "count", "Follows or subscribers the platform credits to this Post. Instagram shows it in the app only.", everywhere},
 	{"average_watch_seconds", "seconds", "Average time watched per view.", everywhere},
+	{"reposts", "count", "Reposts (Instagram).", []Platform{Instagram}},
 	{"completion_percent", "percent", "Share of views watched to the end (TikTok: watched full video).", []Platform{TikTok}},
 	{"explicit_project_question_authors", "count", "People who asked about the projects, counted by hand.", everywhere},
 	{"thumbnail_impressions", "count", "YouTube registered thumbnail impressions.", []Platform{YouTube}},

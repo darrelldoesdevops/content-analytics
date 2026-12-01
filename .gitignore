@@ -3,6 +3,7 @@
 !.env.example
 client_secret*.json
 .yt-token*.json
+.ig-token*.json
 .chrome-profile/
 /data/
 _work/
