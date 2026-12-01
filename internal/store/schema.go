@@ -88,7 +88,7 @@ type columnDoc struct {
 const timeUnit = "UTC, RFC 3339"
 
 var contract = []tableDoc{
-	{"contract_tables", "Every contract table and what it holds. Query this and contract_columns first.", []columnDoc{
+	{"contract_tables", "Every contract table and what it holds. Query this and contract_columns first. PRAGMA user_version is the contract version; it goes up only when a column is renamed or removed.", []columnDoc{
 		{"table_name", "Table name.", ""},
 		{"meaning", "What one row is.", ""},
 	}},

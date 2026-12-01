@@ -22,6 +22,10 @@ import (
 
 const File = "store.sqlite"
 
+// ContractVersion is the store's PRAGMA user_version. It goes up when a
+// contract table or column is renamed or removed, never when one is added.
+const ContractVersion = 1
+
 type Summary struct {
 	Posts    int
 	Numbers  int
@@ -37,6 +41,7 @@ func Rebuild(dataDir string) (Summary, error) {
 	}
 	tmp := filepath.Join(dataDir, File+".tmp")
 	_ = os.Remove(tmp)
+	_ = os.Remove(tmp + "-journal")
 	db, err := sql.Open("sqlite", "file:"+tmp+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		return Summary{}, err
@@ -69,6 +74,9 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(schema); err != nil {
+		return Summary{}, err
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", ContractVersion)); err != nil {
 		return Summary{}, err
 	}
 	if err := loadCatalog(tx); err != nil {

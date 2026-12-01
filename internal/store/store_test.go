@@ -249,3 +249,29 @@ func TestTheStoreRejectsAMissingNumberStoredAsZero(t *testing.T) {
 		}
 	}
 }
+
+func TestTheStoreCarriesItsContractVersion(t *testing.T) {
+	db := rebuilt(t, dataWithSheet(t))
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != ContractVersion {
+		t.Fatalf("user_version %d %v", v, err)
+	}
+}
+
+func TestACorrectionReplacesTheTypo(t *testing.T) {
+	data := dataWithSheet(t)
+	var typo, fix content.Numbers
+	typo.Set("views", 12340)
+	fix.Set("views", 1234)
+	e := raw.Entry{Piece: "t01-A2", Platform: content.YouTube, ReadAt: time.Date(2026, 1, 7, 17, 10, 0, 0, content.Pacific), Source: content.Manual, Numbers: typo}
+	path, err := raw.WriteManual(data, e, e.ReadAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ReadAt, e.Numbers, e.Replaces = e.ReadAt.Add(2*time.Minute), fix, path
+	enter(t, data, e, e.ReadAt)
+	db := rebuilt(t, data)
+	if r := observation(t, db, "t01-A2-youtube", "24h", "views"); r.value.Float64 != 1234 {
+		t.Fatalf("got %+v, want the corrected 1234", r)
+	}
+}
