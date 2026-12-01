@@ -11,7 +11,7 @@ justfile
 .github/protected-paths.txt
 existing:**/*_test.go
 internal/prbody/**
-cmd/ca/prbody.go
+tools/prbody/**
 .github/pull_request_template.md
 
 # The rules

@@ -1,13 +1,28 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
+
+func runPRBody(args ...string) (string, error) {
+	var out bytes.Buffer
+	err := run(args, &out)
+	return out.String(), err
+}
+
+func mustPRBody(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := runPRBody(args...)
+	if err != nil {
+		t.Fatalf("prbody %s: %v", strings.Join(args, " "), err)
+	}
+	return out
+}
 
 func eventFile(t *testing.T, pr any) string {
 	t.Helper()
@@ -23,20 +38,18 @@ func eventFile(t *testing.T, pr any) string {
 }
 
 func TestPRBody(t *testing.T) {
-	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	good := "## Why\nx\n\n## What changed\nx\n\n## Verification\n```\n$ ca show t01\nok\n```\n"
-
 	fixture := func(name string) string { return filepath.Join("..", "..", "testdata", "prbody", name) }
 
 	t.Run("passes a body that follows the template", func(t *testing.T) {
-		out := mustCa(t, now, "prbody", "--event", fixture("follows-template.json"))
+		out := mustPRBody(t, "--event", fixture("follows-template.json"))
 		if !strings.Contains(out, "follows") {
 			t.Errorf("output:\n%s", out)
 		}
 	})
 
 	t.Run("fails a body that says only just check passed and names each problem", func(t *testing.T) {
-		_, err := ca(t, now, "prbody", "--event", fixture("just-check-passed.json"))
+		_, err := runPRBody("--event", fixture("just-check-passed.json"))
 		if err == nil {
 			t.Fatal("passed")
 		}
@@ -48,7 +61,7 @@ func TestPRBody(t *testing.T) {
 	})
 
 	t.Run("treats a null body as empty and fails it", func(t *testing.T) {
-		_, err := ca(t, now, "prbody", "--event", eventFile(t, map[string]any{"body": nil}))
+		_, err := runPRBody("--event", eventFile(t, map[string]any{"body": nil}))
 		if err == nil || !strings.Contains(err.Error(), "missing ## Why") {
 			t.Errorf("err = %v", err)
 		}
@@ -56,7 +69,7 @@ func TestPRBody(t *testing.T) {
 
 	t.Run("takes a shell-looking body as plain text", func(t *testing.T) {
 		body := good + "\n$(touch pwned) `rm -rf /` \"; exit 0\n"
-		mustCa(t, now, "prbody", "--event", eventFile(t, map[string]any{"body": body}))
+		mustPRBody(t, "--event", eventFile(t, map[string]any{"body": body}))
 	})
 
 	t.Run("rejects a payload with no pull request", func(t *testing.T) {
@@ -64,7 +77,7 @@ func TestPRBody(t *testing.T) {
 		if err := os.WriteFile(path, []byte(`{"ref":"refs/heads/main"}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ca(t, now, "prbody", "--event", path); err == nil || !strings.Contains(err.Error(), "not a pull_request") {
+		if _, err := runPRBody("--event", path); err == nil || !strings.Contains(err.Error(), "not a pull_request") {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -74,12 +87,15 @@ func TestPRBody(t *testing.T) {
 		if err := os.WriteFile(path, []byte(good), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		mustCa(t, now, "prbody", "--body", path)
+		mustPRBody(t, "--body", path)
 	})
 
 	t.Run("needs exactly one source", func(t *testing.T) {
-		if _, err := ca(t, now, "prbody"); err == nil {
+		if _, err := runPRBody(); err == nil {
 			t.Error("passed with no source")
+		}
+		if _, err := runPRBody("--event", "a", "--body", "b"); err == nil {
+			t.Error("passed with two sources")
 		}
 	})
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const good = "## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `ca prbody` checks the body.\n\n## Verification\n`just check`: just check passed\n\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+const good = "## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `prbody` checks the body.\n\n## Verification\n`just check`: just check passed\n\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
 
 func TestCheck(t *testing.T) {
 	for _, c := range []struct {
@@ -22,7 +22,7 @@ func TestCheck(t *testing.T) {
 		{"a fenced block inside <details> under Verification passes",
 			"## Why\nx\n## What changed\nx\n## Verification\n<details><summary>output</summary>\n\n```\nok\n```\n</details>\n", nil},
 		{"<details> named in a sentence does not collapse the rest",
-			strings.Replace(good, "- `ca prbody` checks the body.", "- Long output goes in `<details>`.", 1), nil},
+			strings.Replace(good, "- `prbody` checks the body.", "- Long output goes in `<details>`.", 1), nil},
 		{"an empty body names all three required headings", "",
 			[]string{"missing ## Why", "missing ## What changed", "missing ## Verification"}},
 		{"a body saying only just check passed",
