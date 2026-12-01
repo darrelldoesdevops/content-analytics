@@ -33,6 +33,10 @@ func main() {
 	if err == nil {
 		err = run(os.Args[1:], os.Stdout, now)
 	}
+	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprintln(os.Stdout, strings.TrimPrefix(err.Error(), flag.ErrHelp.Error()+"\n"))
+		return
+	}
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "ca:", err)
 		os.Exit(1)
@@ -84,6 +88,10 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 	}
 	out := &printer{w: w}
 	cmd, args := args[0], args[1:]
+	if cmd == "-h" || cmd == "--help" || cmd == "help" {
+		out.printf("%s\n", usage)
+		return out.err
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	data := fs.String("data", "data", "data directory")

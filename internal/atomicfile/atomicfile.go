@@ -21,7 +21,7 @@ func IsTemp(name string) bool {
 }
 
 func WriteNew(path string, b []byte) error {
-	exists := fmt.Errorf("%s already exists and archived responses are never edited", path)
+	exists := fmt.Errorf("%s already exists and archived responses are never edited: %w", path, os.ErrExist)
 	if _, err := os.Lstat(path); err == nil {
 		return exists
 	}

@@ -184,6 +184,21 @@ func TestCollected(t *testing.T) {
 		}
 	})
 
+	t.Run("two responses archived in the same second get their own names", func(t *testing.T) {
+		data := t.TempDir()
+		first, _, err := WriteCollected(data, "rawtest", "list.json", []byte(`{"at":"2026-01-13T09:00:00-08:00","followers":1}`), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, _, err := WriteCollected(data, "rawtest", "list.json", []byte(`{"at":"2026-01-13T09:00:00-08:00","followers":2}`), now)
+		if err != nil || second == first || second != strings.TrimSuffix(first, ".json")+"-2.json" {
+			t.Fatalf("first %s, second %s (%v)", first, second, err)
+		}
+		if _, _, err := WriteCollected(data, "rawtest", "list.json", []byte(`{"at":"2026-01-13T09:00:00-08:00","followers":1}`), now); err == nil {
+			t.Fatal("the same response archived twice was kept twice")
+		}
+	})
+
 	t.Run("a source with no parser is refused", func(t *testing.T) {
 		if _, err := Parse("nosuchsource", []byte(`{}`), "raw/nosuchsource/2026-01-13/x.json"); err == nil {
 			t.Fatal("want an error for a source with no parser")

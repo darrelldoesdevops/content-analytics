@@ -121,12 +121,17 @@ func WriteCollected(dataDir, source, name string, body []byte, at time.Time) (st
 		return "", Collected{}, fmt.Errorf("%s: response name %q is not a plain file name", source, name)
 	}
 	local := at.In(content.Pacific)
-	rel := filepath.ToSlash(filepath.Join("raw", source, local.Format(time.DateOnly), local.Format("150405")+"-"+name))
-	c, err := Parse(source, body, rel)
+	var c Collected
+	rel, err := writeUnique(dataDir, filepath.ToSlash(filepath.Join("raw", source, local.Format(time.DateOnly), local.Format("150405")+"-"+name)), body,
+		func(rel string) error {
+			var err error
+			c, err = Parse(source, body, rel)
+			return err
+		})
 	if err != nil {
 		return "", Collected{}, err
 	}
-	return rel, c, writeNew(filepath.Join(dataDir, filepath.FromSlash(rel)), body)
+	return rel, c, nil
 }
 
 func LinkKey(s string) string {

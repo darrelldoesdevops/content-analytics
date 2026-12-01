@@ -53,6 +53,11 @@ func TestBuilds(t *testing.T) {
 		if out, err := caBinary(t, bin, "2026-01-13 18:00", "pass", "--fake", fakeDir, "--data", data); err == nil || !strings.Contains(out, "flag provided but not defined: -fake") {
 			t.Fatalf("--fake was accepted: %v\n%s", err, out)
 		}
+		for _, args := range [][]string{{"-h"}, {"pass", "-h"}, {"read", "-h"}} {
+			if out, err := caBinary(t, bin, "", args...); err != nil || !strings.Contains(out, "usage:") {
+				t.Errorf("ca %s: want usage and exit 0, got %v\n%s", strings.Join(args, " "), err, out)
+			}
+		}
 		out, err := caBinary(t, bin, "2026-01-13 18:00", "pass", "--data", data)
 		today := time.Now().In(content.Pacific).Format(time.DateOnly)
 		if err != nil || !strings.Contains(out, "for "+today) || strings.Contains(out, "2026-01-13") {
