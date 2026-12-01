@@ -1,13 +1,6 @@
-// Package raw reads and writes Raw reads under data/raw/<source>/<YYYY-MM-DD>/.
-//
-// A Raw read is kept exactly as it arrived and never edited. Load parses every
-// Raw read into Posts and Reads; it fails on any file it cannot parse, so a
-// rebuild never silently drops one.
-//
-// Sources: "sheet" holds batch sheets copied byte for byte
-// (<batch>-<HHMMSS>.csv), and "manual" holds numbers Darrell typed in (one
-// JSON file per entry). A manual Raw read may name an earlier one it replaces,
-// which is how a typo is fixed without editing a file.
+// Package raw reads and writes Raw reads under data/raw/<source>/<YYYY-MM-DD>/:
+// batch sheets in sheet/ as <batch>-<HHMMSS>.csv, and numbers typed by hand in
+// manual/ as one JSON file per entry.
 package raw
 
 import (
@@ -24,7 +17,6 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
-// Read is one Post's numbers from one Raw read.
 type Read struct {
 	Path        string
 	Post        content.PostID
@@ -58,12 +50,6 @@ type rawFile struct {
 	date   string
 }
 
-// Load parses every Raw read under dataDir/raw, oldest date folder first.
-//
-// Posts come from batch sheets; a later sheet import overrides an earlier one
-// field by field. A published time given with a manual Raw read overrides the
-// sheet's, the most recently entered one winning. A Raw read named in another's
-// replaces field is left out.
 func Load(dataDir string) (Set, error) {
 	files, err := list(dataDir)
 	if err != nil {

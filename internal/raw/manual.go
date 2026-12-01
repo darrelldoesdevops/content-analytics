@@ -10,22 +10,17 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
-// Entry is a Raw read Darrell typed in. Through is set only for a daily
-// bucket: the last Pacific day the platform's total covers. Replaces names an
-// earlier manual Raw read (path relative to data/) that this one corrects.
 type Entry struct {
-	Piece       content.PieceID
-	Platform    content.Platform
-	ReadAt      time.Time
-	Through     *time.Time
-	Source      content.Source
-	PublishedAt *time.Time
-	Replaces    string
-	Numbers     content.Numbers
+	Piece        content.PieceID
+	Platform     content.Platform
+	ReadAt       time.Time
+	DailyThrough *time.Time
+	Source       content.Source
+	PublishedAt  *time.Time
+	Replaces     string
+	Numbers      content.Numbers
 }
 
-// manualFile is the JSON layout of a manual Raw read. Numbers holds pointers
-// so that a JSON null is caught instead of decoding as zero.
 type manualFile struct {
 	Piece       string              `json:"piece"`
 	Platform    string              `json:"platform"`
@@ -39,9 +34,6 @@ type manualFile struct {
 	Numbers     map[string]*float64 `json:"numbers"`
 }
 
-// WriteManual saves an Entry as a new Raw read in
-// dataDir/raw/manual/<read date>/<entered>-<post>.json and returns its path
-// relative to dataDir.
 func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 	if e.Numbers.Len() == 0 {
 		return "", fmt.Errorf("no numbers given")
@@ -56,9 +48,9 @@ func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 		Replaces:  e.Replaces,
 		Numbers:   map[string]*float64{},
 	}
-	if e.Through != nil {
+	if e.DailyThrough != nil {
 		f.Kind = string(content.Daily)
-		f.Through = e.Through.In(content.Pacific).Format(time.DateOnly)
+		f.Through = e.DailyThrough.In(content.Pacific).Format(time.DateOnly)
 	}
 	if e.PublishedAt != nil {
 		f.PublishedAt = e.PublishedAt.In(content.Pacific).Format(time.RFC3339)

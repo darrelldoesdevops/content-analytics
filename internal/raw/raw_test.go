@@ -178,7 +178,7 @@ func TestManualDailyBucketStandsAtTheEndOfItsDay(t *testing.T) {
 	var nums content.Numbers
 	nums.Set("shares", 4)
 	through := time.Date(2026, 1, 12, 0, 0, 0, 0, content.Pacific)
-	e := Entry{Piece: "t01-A1", Platform: content.YouTube, ReadAt: now, Through: &through, Source: content.StudioExport, Numbers: nums}
+	e := Entry{Piece: "t01-A1", Platform: content.YouTube, ReadAt: now, DailyThrough: &through, Source: content.StudioExport, Numbers: nums}
 	rel, err := WriteManual(t.TempDir(), e, now)
 	if err != nil {
 		t.Fatal(err)
