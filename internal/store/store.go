@@ -107,8 +107,10 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 	}
 
 	sum := Summary{Posts: len(set.Posts), Numbers: len(numbers)}
+	var observed []content.Observation
 	for _, p := range set.Posts {
 		for _, o := range content.Observe(p, numbers) {
+			observed = append(observed, o)
 			args := []any{string(o.Post), o.CheckIn.Name, string(o.Metric), timeOrNull(o.Due), string(o.Status), nil, nil, nil, nil, nil, nil, nil}
 			if n := o.Number; n != nil {
 				sum.Observed++
@@ -119,7 +121,28 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 			}
 		}
 	}
+	if err := insertMultiples(tx, content.Judge(set.Posts, observed)); err != nil {
+		return Summary{}, err
+	}
 	return sum, tx.Commit()
+}
+
+func insertMultiples(tx *sql.Tx, judged []content.Judged) error {
+	for _, j := range judged {
+		status := "no_baseline_yet"
+		var baseline, multiple any
+		if j.Baseline != nil {
+			baseline = *j.Baseline
+		}
+		if j.Multiple != nil {
+			status, multiple = "multiple", *j.Multiple
+		}
+		if _, err := tx.Exec(`INSERT INTO multiples (post_id, check_in, metric, value, baseline, baseline_posts, multiple, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(j.Post), j.CheckIn, string(j.Metric), j.Value, baseline, j.BaselinePosts, multiple, status); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type numberKey struct {
@@ -178,6 +201,21 @@ func loadCatalog(tx *sql.Tx) error {
 			scope = "views"
 		}
 		if _, err := tx.Exec(`INSERT INTO check_ins (name, age_hours, limit_hours, metrics) VALUES (?, ?, ?, ?)`, c.Name, c.Age.Hours(), c.Limit.Hours(), scope); err != nil {
+			return err
+		}
+	}
+	for _, pv := range content.PerViews() {
+		if _, err := tx.Exec(`INSERT INTO per_view_metrics (name, numerator, unit, meaning) VALUES (?, ?, 'percent', ?)`, string(pv.Name), string(pv.Of), pv.Meaning); err != nil {
+			return err
+		}
+	}
+	for _, b := range content.Benchmarks() {
+		var high any
+		if b.High != nil {
+			high = *b.High
+		}
+		if _, err := tx.Exec(`INSERT INTO benchmarks (name, metric, applies_to, relation, low, high, unit, as_written, source, reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			b.Name, nullable(string(b.Metric)), nullable(b.AppliesTo), b.Relation, b.Low, high, b.Unit, b.AsWritten, b.Source, nullable(b.Reference)); err != nil {
 			return err
 		}
 	}

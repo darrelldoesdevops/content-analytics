@@ -72,6 +72,39 @@ CREATE TABLE observations (
 	CHECK ((status = 'read') = (value IS NOT NULL)),
 	CHECK (status <> 'read' OR (read_at IS NOT NULL AND as_of IS NOT NULL AND kind IS NOT NULL AND source IS NOT NULL AND raw_path IS NOT NULL))
 );
+CREATE TABLE per_view_metrics (
+	name      TEXT PRIMARY KEY,
+	numerator TEXT NOT NULL REFERENCES metrics(name),
+	unit      TEXT NOT NULL,
+	meaning   TEXT NOT NULL
+);
+CREATE TABLE multiples (
+	post_id        TEXT NOT NULL REFERENCES posts(id),
+	check_in       TEXT NOT NULL REFERENCES check_ins(name),
+	metric         TEXT NOT NULL,
+	value          NUMERIC NOT NULL,
+	baseline       NUMERIC,
+	baseline_posts INTEGER NOT NULL CHECK (baseline_posts BETWEEN 0 AND 30),
+	multiple       REAL,
+	status         TEXT NOT NULL CHECK (status IN ('multiple', 'no_baseline_yet')),
+	PRIMARY KEY (post_id, check_in, metric),
+	CHECK ((baseline IS NULL) = (baseline_posts = 0)),
+	CHECK ((status = 'multiple') = (multiple IS NOT NULL)),
+	CHECK (status <> 'multiple' OR (baseline > 0 AND baseline_posts >= 5))
+);
+CREATE TABLE benchmarks (
+	name       TEXT NOT NULL,
+	metric     TEXT,
+	applies_to TEXT,
+	relation   TEXT NOT NULL CHECK (relation IN ('about', 'at_least', 'above', 'between')),
+	low        REAL NOT NULL,
+	high       REAL,
+	unit       TEXT NOT NULL,
+	as_written TEXT NOT NULL,
+	source     TEXT NOT NULL,
+	reference  TEXT,
+	CHECK ((relation = 'between') = (high IS NOT NULL))
+);
 `
 
 type tableDoc struct {
@@ -150,5 +183,33 @@ var contract = []tableDoc{
 		{"kind", "poll or daily; NULL unless read.", ""},
 		{"source", "api, studio_export or manual; NULL unless read.", ""},
 		{"raw_path", "The Raw read it came from, relative to data/; NULL unless read.", ""},
+	}},
+	{"per_view_metrics", "One row per rate derived from two read numbers at the same Check-in: a metric per 100 views. It exists only where both numbers are read and views is above 0.", []columnDoc{
+		{"name", "Per-view metric name, as used in multiples.metric.", ""},
+		{"numerator", "metrics.name divided by views.", ""},
+		{"unit", "percent (0-100): the numerator per 100 views.", ""},
+		{"meaning", "What the rate is.", ""},
+	}},
+	{"multiples", "One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recently published other Posts with that metric known at the same Check-in, leaving out the Post's Batch (only the Post itself when it is in no Batch). Not-read Observations never enter a Baseline.", []columnDoc{
+		{"post_id", "posts.id.", ""},
+		{"check_in", "check_ins.name.", ""},
+		{"metric", "metrics.name or per_view_metrics.name.", ""},
+		{"value", "The Post's number: observations.value, or the per-view rate.", "metrics.unit, or percent for a per-view rate"},
+		{"baseline", "Median of the other Posts' numbers; with an even count, the mean of the two middle values. NULL when no other Post has the number.", "same as value"},
+		{"baseline_posts", "How many Posts the Baseline rests on, 0 to 30.", "count"},
+		{"multiple", "value divided by baseline. NULL unless status is multiple; never 0 or infinity for a missing Baseline.", "times"},
+		{"status", "multiple: the Baseline is above 0 and rests on at least 5 Posts. no_baseline_yet: show the raw value with \"no baseline yet\".", ""},
+	}},
+	{"benchmarks", "Outside reference values from a teacher's material (Maria Wendt, Lana Kearney). Shown beside a Multiple, never used to compute one or to judge.", []columnDoc{
+		{"name", "What is measured, for example comments per view.", ""},
+		{"metric", "metrics.name or per_view_metrics.name it sits beside; NULL when the store does not hold that number yet.", ""},
+		{"applies_to", "Which Posts it is meant for, for example videos 30 seconds or shorter; NULL for any.", ""},
+		{"relation", "about (low is the value), at_least, above (low is the bound) or between (low to high).", ""},
+		{"low", "The value, or the lower bound.", "unit"},
+		{"high", "The upper bound; NULL unless relation is between.", "unit"},
+		{"unit", "percent (0-100) or views per day.", ""},
+		{"as_written", "The value as the teacher gave it.", ""},
+		{"source", "Maria Wendt or Lana Kearney.", ""},
+		{"reference", "Where in the source material, when known.", ""},
 	}},
 }

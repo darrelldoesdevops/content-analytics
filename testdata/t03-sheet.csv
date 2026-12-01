@@ -1,0 +1,5 @@
+post,platform,planned_publish_at,actual_publish_at,url,observed_at,views,likes,comments,follows_attributed
+Q1,tiktok,2026-03-20T17:00:00-07:00,,https://example.com/tiktok/q1,2026-03-27T18:00:00-07:00,5100,40,30,51
+Q1,youtube,2026-03-20T17:00:00-07:00,,https://example.com/youtube/q1,2026-03-27T18:00:00-07:00,800,,,
+Q2,tiktok,2026-03-21T17:00:00-07:00,,https://example.com/tiktok/q2,2026-03-28T18:00:00-07:00,2550,20,,
+Q3,tiktok,2026-03-22T17:00:00-07:00,,https://example.com/tiktok/q3,,,,,

@@ -91,6 +91,47 @@ func Observations(db *sql.DB, post string) ([]ObservationRow, error) {
 	return out, rows.Err()
 }
 
+type MultipleRow struct {
+	CheckIn       string
+	Metric        string
+	PerView       bool
+	Value         float64
+	Baseline      *float64
+	BaselinePosts int
+	Multiple      *float64
+}
+
+func Multiples(db *sql.DB, post string) ([]MultipleRow, error) {
+	rows, err := db.Query(`
+		SELECT x.check_in, x.metric, pv.name IS NOT NULL, x.value, x.baseline, x.baseline_posts, x.multiple
+		FROM multiples x
+		JOIN check_ins c ON c.name = x.check_in
+		LEFT JOIN metrics m ON m.name = x.metric
+		LEFT JOIN per_view_metrics pv ON pv.name = x.metric
+		WHERE x.post_id = ?
+		ORDER BY c.age_hours, pv.rowid IS NOT NULL, m.rowid, pv.rowid`, post)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []MultipleRow
+	for rows.Next() {
+		var r MultipleRow
+		var baseline, multiple sql.NullFloat64
+		if err := rows.Scan(&r.CheckIn, &r.Metric, &r.PerView, &r.Value, &baseline, &r.BaselinePosts, &multiple); err != nil {
+			return nil, err
+		}
+		if baseline.Valid {
+			r.Baseline = &baseline.Float64
+		}
+		if multiple.Valid {
+			r.Multiple = &multiple.Float64
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func parseStamp(s sql.NullString) (*time.Time, error) {
 	if !s.Valid {
 		return nil, nil
