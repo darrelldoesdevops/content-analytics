@@ -10,8 +10,7 @@ justfile
 .github/workflows/**
 .github/protected-paths.txt
 existing:**/*_test.go
-internal/prbody/**
-tools/prbody/**
+.github/scripts/**
 .github/pull_request_template.md
 
 # The rules

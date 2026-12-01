@@ -16,8 +16,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
       - name: Check the body against .github/pull_request_template.md
-        run: go run ./tools/prbody --event "$GITHUB_EVENT_PATH"
+        run: python3 .github/scripts/pr_body.py "$GITHUB_EVENT_PATH"
