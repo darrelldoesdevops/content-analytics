@@ -1,0 +1,38 @@
+# Paths only Darrell approves. A pull request that changes one gets the
+# needs-darrell label and a comment listing it. Read by .github/workflows/protected.yml.
+#
+# One git glob pathspec per line: * stays inside one folder, **/ crosses folders.
+# "existing:" matches only files already on the base branch, so adding one is fine.
+
+# The checks
+.golangci.*
+justfile
+.github/workflows/**
+.github/protected-paths.txt
+existing:**/*_test.go
+
+# The rules
+AGENTS.md
+CLAUDE.md
+docs/rules.md
+
+# Credentials and browser-session handling, matched by file name
+.gitignore
+.env.example
+**/*credential*
+**/*secret*
+**/*oauth*
+**/*token*
+**/*session*
+**/*chrome*
+
+# The decision page's look
+internal/page/**/*.css
+internal/page/**/*.html
+internal/page/**/*.tmpl
+
+# Contract tables
+internal/store/schema.go
+
+# The JEV question bank
+docs/jev/**

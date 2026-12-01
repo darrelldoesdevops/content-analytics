@@ -1,0 +1,82 @@
+name: protected
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: protected-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  flag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Flag protected paths for Darrell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          list=.github/protected-paths.txt
+          marker='<!-- protected-paths -->'
+          label=needs-darrell
+
+          # Base and head lists together, so a pull request can't drop a pattern to dodge it.
+          patterns=$({ git show "$BASE:$list" 2>/dev/null || true; cat "$list" 2>/dev/null || true; } \
+            | sed -e 's/#.*//' -e 's/[[:space:]]*$//' | awk 'NF' | sort -u)
+          any=() existing=()
+          while IFS= read -r p; do
+            case $p in
+              existing:*) existing+=(":(glob)${p#existing:}") ;;
+              ?*) any+=(":(glob)$p") ;;
+            esac
+          done <<< "$patterns"
+
+          matched=$({
+            if [ ${#any[@]} -gt 0 ]; then
+              git diff --name-only --no-renames "$BASE...$HEAD" -- "${any[@]}"
+            fi
+            if [ ${#existing[@]} -gt 0 ]; then
+              git diff --name-only --no-renames --diff-filter=a "$BASE...$HEAD" -- "${existing[@]}"
+            fi
+          } | sort -u)
+
+          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
+          has_label=$(gh api "repos/$REPO/issues/$PR/labels" --jq ".[] | select(.name == \"$label\") | .name")
+
+          if [ -n "$matched" ]; then
+            echo "Protected paths touched:"
+            echo "$matched"
+            body="$marker
+          This pull request touches paths only Darrell approves (\`$list\`):
+
+          $(while IFS= read -r f; do echo "- \`$f\`"; done <<< "$matched")"
+            if [ -z "$has_label" ]; then
+              gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" --silent
+            fi
+            if [ -n "$comment_id" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -f body="$body" --silent
+            else
+              gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" --silent
+            fi
+          else
+            echo "No protected paths touched"
+            if [ -n "$has_label" ]; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" --silent
+            fi
+            if [ -n "$comment_id" ]; then
+              gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent
+            fi
+          fi
