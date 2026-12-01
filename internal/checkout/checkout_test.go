@@ -2,7 +2,7 @@ package checkout_test
 
 import (
 	"errors"
-	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +13,11 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 )
+
+func TestMain(m *testing.M) {
+	fake.ServeVercelCLI()
+	os.Exit(m.Run())
+}
 
 func vercel(t *testing.T, fixture string) *fake.Vercel {
 	t.Helper()
@@ -30,10 +35,8 @@ func collector(v *fake.Vercel, known ...string) *checkout.Collector {
 		days[d] = true
 	}
 	return &checkout.Collector{
-		API:         v.URL,
-		Credentials: func() (checkout.Credentials, error) { return checkout.FromEnv(v.Env) },
-		Known:       func() (map[string]bool, error) { return days, nil },
-		Client:      http.DefaultClient,
+		Env:   func() (checkout.Env, error) { return checkout.FromEnv(v.Env) },
+		Known: func() (map[string]bool, error) { return days, nil },
 	}
 }
 
@@ -130,7 +133,7 @@ func TestCollector(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := parsed(t, r)["2026-11-28"]
-		if d.Visitors != nil || d.Pageviews != nil || !strings.Contains(d.Reason, "402 payment_required") {
+		if d.Visitors != nil || d.Pageviews != nil || d.Reason != "Vercel answered 402 Upgrade to query this range" {
 			t.Fatalf("November 28: %+v", d)
 		}
 	})
@@ -152,35 +155,56 @@ func TestCollector(t *testing.T) {
 		}
 	})
 
-	t.Run("a missing key skips checkout and says which", func(t *testing.T) {
-		v := vercel(t, "no-key")
+	t.Run("a missing project skips checkout and says which", func(t *testing.T) {
+		v := vercel(t, "no-project")
 		_, err := collector(v).List(nov27)
 		var skip *pass.SkipError
-		if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "VERCEL_TOKEN") || len(v.Asked()) != 0 {
-			t.Fatalf("want a skip naming VERCEL_TOKEN before asking Vercel, got %v (asked %v)", err, asked(v))
+		if !errors.As(err, &skip) || skip.Reason != "no VERCEL_PROJECT_ID in .env" || len(v.Asked()) != 0 {
+			t.Fatalf("want a skip naming VERCEL_PROJECT_ID before running the CLI, got %v (asked %v)", err, asked(v))
 		}
 	})
 
-	t.Run("a rejected key skips checkout without showing the key", func(t *testing.T) {
-		v := vercel(t, "rejected")
-		r, err := collector(v).List(nov27)
+	for _, c := range []struct{ name, fixture, reason string }{
+		{"a signed-out CLI skips checkout and says to sign in", "signed-out", "the Vercel CLI is not logged in or its login expired; run `vercel login`"},
+		{"a refused login skips checkout and says to sign in", "expired", "Vercel refused the Vercel CLI's login (403); run `vercel login` as an account that can read the checkout project"},
+		{"a missing CLI skips checkout and says where it looked", "no-cli", "no Vercel CLI at /nonexistent/made-up/vercel, the VERCEL_CLI in .env; fix it, then run `vercel login`"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := vercel(t, c.fixture)
+			r, err := collector(v).List(nov27)
+			var skip *pass.SkipError
+			if !errors.As(err, &skip) || skip.Reason != c.reason || len(r.Body) != 0 {
+				t.Fatalf("want a skip %q, got %v and %d bytes", c.reason, err, len(r.Body))
+			}
+		})
+	}
+
+	t.Run("a CLI that never answers is stopped and checkout skipped", func(t *testing.T) {
+		v := vercel(t, "hangs")
+		c := collector(v)
+		c.Timeout = 300 * time.Millisecond
+		start := time.Now()
+		_, err := c.List(nov27)
 		var skip *pass.SkipError
-		if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "403") || len(r.Body) != 0 {
-			t.Fatalf("want a skip for the 403, got %v and %d bytes", err, len(r.Body))
-		}
-		if strings.Contains(skip.Reason, v.Env["VERCEL_TOKEN"]) {
-			t.Fatal("the skip reason holds the key")
+		if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "run `vercel login`") || time.Since(start) > 10*time.Second {
+			t.Fatalf("want a skip after the timeout, got %v after %s", err, time.Since(start))
 		}
 	})
 
-	t.Run("the archived response never holds the key", func(t *testing.T) {
+	t.Run("nothing the CLI prints on stderr reaches the archive or a reason", func(t *testing.T) {
 		v := vercel(t, "vercel")
 		r, err := collector(v).List(nov27)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(r.Body), v.Env["VERCEL_TOKEN"]) {
-			t.Fatal("the archived response holds the key")
+		if strings.Contains(string(r.Body), fake.CLIToken) || strings.Contains(string(r.Body), "made-up notice") {
+			t.Fatalf("the archive holds more than the JSON answers:\n%s", r.Body)
+		}
+		for _, f := range []string{"signed-out", "expired", "busy"} {
+			_, err := collector(vercel(t, f)).List(nov27)
+			if err == nil || strings.Contains(err.Error(), fake.CLIToken) {
+				t.Fatalf("%s: %v", f, err)
+			}
 		}
 	})
 }

@@ -1,7 +1,8 @@
 // Package checkout is the Daily pass's collector for checkout page visits. It
 // asks Vercel Web Analytics for the visitors and page views of the checkout
 // page, requestPath /, over windows given in epoch milliseconds
-// (https://vercel.com/docs/analytics/web-analytics-api):
+// (https://vercel.com/docs/analytics/web-analytics-api). It asks through the
+// Vercel CLI's own login, vercel api, so ca holds no Vercel token:
 //
 //   - each whole Pacific day since 2026-11-23 that has no read yet, from
 //     visits/aggregate
@@ -22,9 +23,8 @@ package checkout
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -41,9 +41,6 @@ const Source = "checkout"
 // visits/aggregate: inside Hobby's one-month reporting window with a margin.
 const Reach = 29
 
-// API is Vercel's REST API.
-const API = "https://api.vercel.com"
-
 const (
 	queryPath  = "/v1/query/web-analytics/visits/"
 	pageFilter = "requestPath eq '/'"
@@ -52,21 +49,23 @@ const (
 
 func init() { raw.RegisterParser(Source, Parse) }
 
+// Collector reads checkout visits with vercel api. A missing, signed-out or
+// silent CLI skips checkout. The CLI's stderr may describe its login, so it is
+// read only for Vercel's error line and a sign-in prompt and is never
+// returned, printed or archived; only the JSON body is archived. Timeout
+// bounds each CLI request; zero means CLITimeout.
 type Collector struct {
-	API         string
-	Credentials func() (Credentials, error)
-	Known       func() (map[string]bool, error)
-	Client      *http.Client
+	Env     func() (Env, error)
+	Known   func() (map[string]bool, error)
+	Timeout time.Duration
 }
 
-// New is the collector ca pass runs: credentials from envFile, the days
-// already read from the store in dataDir.
+// New is the collector ca pass runs: team, project and CLI from envFile, the
+// days already read from the store in dataDir.
 func New(envFile, dataDir string) *Collector {
 	return &Collector{
-		API:         API,
-		Credentials: func() (Credentials, error) { return LoadEnv(envFile) },
-		Known:       func() (map[string]bool, error) { return KnownIn(dataDir) },
-		Client:      &http.Client{Timeout: 30 * time.Second},
+		Env:   func() (Env, error) { return LoadEnv(envFile) },
+		Known: func() (map[string]bool, error) { return KnownIn(dataDir) },
 	}
 }
 
@@ -125,7 +124,11 @@ func windows(now time.Time, known map[string]bool) []window {
 }
 
 func (c *Collector) List(now time.Time) (pass.Response, error) {
-	creds, err := c.Credentials()
+	env, err := c.Env()
+	if err != nil {
+		return pass.Response{}, pass.Skip(err.Error())
+	}
+	cli, err := FindCLI(env.CLI)
 	if err != nil {
 		return pass.Response{}, pass.Skip(err.Error())
 	}
@@ -140,7 +143,7 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\"at\":%q,\"queries\":[", now.In(content.Pacific).Format(time.RFC3339))
 	for i, w := range ws {
-		body, err := c.ask(creds, &w)
+		body, err := c.ask(env, cli, &w)
 		if err != nil {
 			return pass.Response{}, err
 		}
@@ -164,10 +167,10 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 	return pass.Response{Name: "visits.json", Body: b.Bytes()}, nil
 }
 
-func (c *Collector) ask(creds Credentials, w *window) ([]byte, error) {
+func (c *Collector) ask(env Env, cli string, w *window) ([]byte, error) {
 	q := url.Values{
-		"projectId": {creds.Project},
-		"teamId":    {creds.Team},
+		"projectId": {env.Project},
+		"teamId":    {env.Team},
 		"since":     {strconv.FormatInt(w.since.UnixMilli(), 10)},
 		"until":     {strconv.FormatInt(w.until.UnixMilli(), 10)},
 		"filter":    {pageFilter},
@@ -175,34 +178,26 @@ func (c *Collector) ask(creds Credentials, w *window) ([]byte, error) {
 	if w.Endpoint == raw.Aggregate {
 		q.Set("by", "requestPath")
 	}
-	req, err := http.NewRequest(http.MethodGet, c.API+queryPath+w.Endpoint+"?"+q.Encode(), nil)
-	if err != nil {
+	timeout := c.Timeout
+	if timeout == 0 {
+		timeout = CLITimeout
+	}
+	body, refused, err := get(cli, queryPath+w.Endpoint+"?"+q.Encode(), timeout)
+	var skip *pass.SkipError
+	switch {
+	case errors.As(err, &skip):
 		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+creds.Token)
-	res, err := c.Client.Do(req)
-	if err != nil {
+	case err != nil:
 		return nil, fmt.Errorf("asking Vercel for %s visits: %w", w.label(), err)
-	}
-	defer func() { _ = res.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading Vercel's answer for %s visits: %w", w.label(), err)
-	}
-	switch code := res.StatusCode; {
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return nil, pass.Skip(fmt.Sprintf("Vercel refused the %s in %s (%d %s)", TokenName, EnvFile, code, vercelError(body)))
-	case code == http.StatusTooManyRequests || code >= 500:
-		return nil, pass.Skip(fmt.Sprintf("Vercel answered %d %s for %s visits; the next slot retries", code, vercelError(body), w.label()))
-	case code != http.StatusOK && w.Span == raw.DaySpan && w.Endpoint == raw.Count:
-		w.Status, w.Error = code, vercelError(body)
+	case refused == nil:
+		return body, nil
+	case refused.status == 429 || refused.status >= 500:
+		return nil, pass.Skip(fmt.Sprintf("Vercel answered %d %s for %s visits; the next slot retries", refused.status, refused.message, w.label()))
+	case w.Span == raw.DaySpan && w.Endpoint == raw.Count:
+		w.Status, w.Error = refused.status, refused.message
 		return nil, nil
-	case code != http.StatusOK:
-		return nil, fmt.Errorf("asking Vercel for %s visits: %d %s", w.label(), code, vercelError(body))
-	case len(body) > maxBody || !json.Valid(body):
-		return nil, fmt.Errorf("asking Vercel for %s visits: the answer is not JSON of at most %d bytes", w.label(), maxBody)
 	}
-	return body, nil
+	return nil, fmt.Errorf("asking Vercel for %s visits: %d %s", w.label(), refused.status, refused.message)
 }
 
 func (w window) label() string {
@@ -210,19 +205,6 @@ func (w window) label() string {
 		return "since " + w.since.Format(time.DateOnly)
 	}
 	return w.since.Format(time.DateOnly)
-}
-
-func vercelError(body []byte) string {
-	var e struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(body, &e) != nil || e.Error.Code == "" {
-		return "with no error code"
-	}
-	return e.Error.Code + ": " + e.Error.Message
 }
 
 type archived struct {

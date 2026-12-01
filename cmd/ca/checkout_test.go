@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 	"github.com/darrelldoesdevops/content-analytics/internal/verify"
@@ -61,7 +62,7 @@ func TestCheckoutPass(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(b), "made-up-key") || strings.Count(string(b), `"span":"day"`) != 1 {
+		if strings.Contains(string(b), fake.CLIToken) || strings.Count(string(b), `"span":"day"`) != 1 {
 			t.Fatalf("the second pass archived:\n%s", b)
 		}
 
@@ -71,10 +72,10 @@ func TestCheckoutPass(t *testing.T) {
 		}
 	})
 
-	t.Run("a rejected key skips checkout with its reason and never shows the key", func(t *testing.T) {
+	t.Run("a refused login skips checkout with its reason and never shows the CLI's stderr", func(t *testing.T) {
 		data := t.TempDir()
-		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"rejected", "--data", data)
-		if !strings.Contains(out, "checkout: skipped: Vercel refused the VERCEL_TOKEN in .env (403 forbidden: Not authorized); never read") || strings.Contains(out, "made-up-key") {
+		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"expired", "--data", data)
+		if !strings.Contains(out, "checkout: skipped: Vercel refused the Vercel CLI's login (403); run `vercel login` as an account that can read the checkout project; never read") || strings.Contains(out, fake.CLIToken) {
 			t.Fatalf("pass said:\n%s", out)
 		}
 		db, err := store.Open(data)
@@ -83,7 +84,7 @@ func TestCheckoutPass(t *testing.T) {
 		}
 		defer func() { _ = db.Close() }()
 		var reason string
-		if err := db.QueryRow(`SELECT reason FROM run_records WHERE source = 'checkout'`).Scan(&reason); err != nil || !strings.HasPrefix(reason, "Vercel refused") {
+		if err := db.QueryRow(`SELECT reason FROM run_records WHERE source = 'checkout'`).Scan(&reason); err != nil || !strings.HasPrefix(reason, "Vercel refused the Vercel CLI's login") {
 			t.Fatalf("run record reason %q (%v)", reason, err)
 		}
 		if _, err := os.Stat(filepath.Join(data, "raw", "checkout")); !os.IsNotExist(err) {
@@ -91,10 +92,10 @@ func TestCheckoutPass(t *testing.T) {
 		}
 	})
 
-	t.Run("a missing key skips checkout", func(t *testing.T) {
+	t.Run("a missing project skips checkout", func(t *testing.T) {
 		data := t.TempDir()
-		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"no-key", "--data", data)
-		if !strings.Contains(out, "checkout: skipped: no VERCEL_TOKEN in .env; never read") {
+		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"no-project", "--data", data)
+		if !strings.Contains(out, "checkout: skipped: no VERCEL_PROJECT_ID in .env; never read") {
 			t.Fatalf("pass said:\n%s", out)
 		}
 	})
@@ -133,14 +134,14 @@ func TestCheckoutPass(t *testing.T) {
 		if err := db.QueryRow(`SELECT v.status || '|' || quote(v.visitors) || '|' || r.endpoint FROM checkout_visits v JOIN checkout_reads r ON r.raw_path = v.raw_path AND r.span = 'day' AND r.since_at = '2026-11-27T08:00:00Z' WHERE v.from_day = '2026-11-27'`).Scan(&old); err != nil || old != "read|12|count" {
 			t.Fatalf("November 27: %q (%v)", old, err)
 		}
-		if err := db.QueryRow(`SELECT status || '|' || reason FROM checkout_visits WHERE span = 'day' AND from_day = '2026-11-28'`).Scan(&refused); err != nil || refused != "not_read|Vercel answered 402 payment_required: Upgrade to query this range" {
+		if err := db.QueryRow(`SELECT status || '|' || reason FROM checkout_visits WHERE span = 'day' AND from_day = '2026-11-28'`).Scan(&refused); err != nil || refused != "not_read|Vercel answered 402 Upgrade to query this range" {
 			t.Fatalf("November 28: %q (%v)", refused, err)
 		}
 	})
 
 	t.Run("a busy Vercel skips checkout with its reason", func(t *testing.T) {
 		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"busy", "--data", t.TempDir())
-		if !strings.Contains(out, "checkout: skipped: Vercel answered 503 internal_server_error: Try again later for 2026-11-23 visits; the next slot retries; never read") {
+		if !strings.Contains(out, "checkout: skipped: Vercel answered 503 Response Error for 2026-11-23 visits; the next slot retries; never read") {
 			t.Fatalf("pass said:\n%s", out)
 		}
 	})
