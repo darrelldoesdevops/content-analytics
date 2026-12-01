@@ -11,3 +11,10 @@ Issues and specs for this repo live in `darrelldoesdevops/content-analytics`. Us
 - Put the answer in a resolution comment, close the ticket, and add a linked one-line gist to `## Decisions so far`. A map creation session does not resolve a ticket. Keep `## Not yet specified` for in-scope questions that cannot yet be stated precisely; remove a fog item when it becomes a ticket.
 - Name maps and tickets by their linked titles in human-facing text. Use native subissues and dependencies rather than bare issue numbers in the map body.
 - This repo uses the personal GitHub account `DarrellTang`. Research findings go on a pushed `research/<name>` branch that is never merged; the ticket's resolution comment links the file.
+
+## Build work
+
+- Build issues carry `ready-for-agent` and are not Wayfinder tickets.
+- Inside a session Darrell has open, the agent starts every unblocked `ready-for-agent` issue without asking: at most 4 at a time, each in its own worktree. It starts newly unblocked issues as Darrell merges.
+- Nothing picks up work on a schedule: no launchd job, `/loop` or headless `claude -p` or `codex exec` starts build work until Darrell decides to allow it.
+- Darrell approves every merge. Issues that need his judgment (the page's look, Label approval, JEV wording) come to him as questions, not as approvals to start.
