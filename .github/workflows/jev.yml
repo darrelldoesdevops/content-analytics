@@ -26,7 +26,7 @@ jobs:
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: go run ./cmd/ca jev --base "$BASE" --comment "$RUNNER_TEMP/jev.md"
+        run: go run ./tools/jev --base "$BASE" --comment "$RUNNER_TEMP/jev.md"
       - name: Post one collapsed comment
         env:
           GH_TOKEN: ${{ github.token }}

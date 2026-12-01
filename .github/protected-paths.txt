@@ -28,7 +28,7 @@ docs/rules.md
 **/*session*
 **/*chrome*
 internal/jev/**
-cmd/ca/jev.go
+tools/jev/**
 
 # The decision page's look
 internal/page/**/*.css

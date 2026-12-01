@@ -1,8 +1,13 @@
+// Command jev asks JEV the docs/jev questions whose paths a pull request's
+// diff touches and prints the answers, or writes them as one collapsed
+// comment with --comment.
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -11,11 +16,41 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
+const usage = "usage: jev [--diff FILE | --base REF] [--comment FILE]"
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "jev:", err)
+		os.Exit(1)
+	}
+}
+
+type printer struct {
+	w   io.Writer
+	err error
+}
+
+func (p *printer) printf(format string, args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintf(p.w, format, args...)
+	}
+}
+
 type jevFlags struct {
 	diff, base, bank, glossary, env, cache, api, comment *string
 }
 
-func jevCommand(fs *flag.FlagSet, args []string, out *printer) error {
+func run(args []string, w io.Writer) error {
+	out := &printer{w: w}
+	if err := jevCommand(args, out); err != nil {
+		return err
+	}
+	return out.err
+}
+
+func jevCommand(args []string, out *printer) error {
+	fs := flag.NewFlagSet("jev", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	f := jevFlags{
 		diff:     fs.String("diff", "", "read the diff from FILE instead of git diff BASE...HEAD"),
 		base:     fs.String("base", "origin/main", "git ref the diff is taken against"),
@@ -26,8 +61,11 @@ func jevCommand(fs *flag.FlagSet, args []string, out *printer) error {
 		api:      fs.String("api", jev.DefaultURL, "JEV API base URL"),
 		comment:  fs.String("comment", "", "write one collapsed pull request comment to FILE and never fail"),
 	}
-	if _, err := parse(fs, args, 0); err != nil {
-		return err
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("%w\n%s", err, usage)
+	}
+	if fs.NArg() > 0 {
+		return errors.New("jev takes no arguments\n" + usage)
 	}
 	req, err := jevRequest(f)
 	if err == nil && req == nil {
