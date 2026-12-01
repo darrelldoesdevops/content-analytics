@@ -67,7 +67,7 @@ func findLabels(dir string) (string, error) {
 
 func showLabels(out *printer, l store.LabelRow) error {
 	if !l.Registered {
-		out.printf("\n%s  no Labels registered (run ca register on its Batch)\n", l.Piece)
+		out.printf("\n%s  no Labels registered (its Batch was never registered, or its latest pieces.json leaves it out)\n", l.Piece)
 		return nil
 	}
 	out.printf("\n%s Labels\n", l.Piece)

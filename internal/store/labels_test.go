@@ -50,7 +50,7 @@ func labelRows(t *testing.T, db *sql.DB) []string {
 func TestPieceLabels(t *testing.T) {
 	t.Run("stores every Piece's Labels and Tactic", func(t *testing.T) {
 		got := labelRows(t, rebuilt(t, registered(t)))
-		path := "raw/labels/2026-01-20/t01-090000-pieces.json"
+		path := "raw/labels/2026-01-20/t01-20260120T170000Z-pieces.json"
 		want := []string{
 			`t01-A1 "growth" "containers-kubernetes-linux" "this-vs-that" "talking-head" "question" "curiosity" "Name the error message before showing the fix" ` + path,
 			`t01-A2 "trust" "help-desk-to-devops" "what-i-got-wrong" "whiteboard" "teaser" "none" "Draw the ticket queue on the whiteboard" ` + path,

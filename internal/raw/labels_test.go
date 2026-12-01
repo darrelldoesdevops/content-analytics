@@ -176,7 +176,7 @@ func TestRegister(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !r.Copied || r.Batch != "t01" || r.Pieces != 3 ||
-			r.PiecesPath != "raw/labels/2026-01-20/t01-090000-pieces.json" || r.LabelsPath != "raw/labels/2026-01-20/t01-090000-labels.yaml" {
+			r.PiecesPath != "raw/labels/2026-01-20/t01-20260120T170000Z-pieces.json" || r.LabelsPath != "raw/labels/2026-01-20/t01-20260120T170000Z-labels.yaml" {
 			t.Fatalf("first register %+v", r)
 		}
 		if string(readFile(t, filepath.Join(data, r.PiecesPath))) != string(readFile(t, piecesPath)) ||
@@ -300,6 +300,39 @@ func TestLoadLabels(t *testing.T) {
 		for _, p := range set.Posts {
 			if p.ID == "t01-A1-tiktok" && p.URL != fix.URL {
 				t.Fatalf("url %q, want the ca read --url fix; the relabel did not change the link", p.URL)
+			}
+		}
+	})
+
+	t.Run("a registration in the fall-back hour keeps its true time", func(t *testing.T) {
+		data := t.TempDir()
+		if _, _, err := ImportSheet(data, sheetPath, "t01", now); err != nil {
+			t.Fatal(err)
+		}
+		fix := entry(10, time.Date(2026, 1, 9, 17, 0, 0, 0, content.Pacific))
+		fix.URL = "https://example.com/tiktok/a1-reup"
+		fixedAt := time.Date(2026, 11, 1, 8, 50, 0, 0, time.UTC)
+		if _, err := WriteManual(data, fix, fixedAt); err != nil {
+			t.Fatal(err)
+		}
+		registeredAt := time.Date(2026, 11, 1, 9, 20, 0, 0, time.UTC)
+		if got := registeredAt.In(content.Pacific).Format("15:04 MST"); got != "01:20 PST" {
+			t.Fatalf("registration at %s, want the second 01:20 of the fall-back night", got)
+		}
+		r, err := Register(data, piecesPath, labelsPath, registeredAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, err := Load(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a1 := pieceByName(t, set.Labels, "A1"); !a1.RegisteredAt.Equal(registeredAt) {
+			t.Fatalf("registered at %v from %s, want %v", a1.RegisteredAt.UTC(), r.PiecesPath, registeredAt)
+		}
+		for _, p := range set.Posts {
+			if p.ID == "t01-A1-tiktok" && p.URL != "https://example.com/tiktok/a1-pieces" {
+				t.Fatalf("url %q, want the registration's link: it came after the --url fix", p.URL)
 			}
 		}
 	})

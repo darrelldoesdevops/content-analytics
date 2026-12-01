@@ -223,7 +223,7 @@ var contract = []tableDoc{
 		{"source", "Maria Wendt or Lana Kearney.", ""},
 		{"reference", "Where in the source material, when known.", ""},
 	}},
-	{"piece_labels", "One row per Piece in a registered Batch: its six Labels and its Tactic, from the Batch's latest registered pieces.json. An alias is stored as its value; a Label left out is NULL (unlabelled), never an empty string. A Piece with no row here was never registered.", []columnDoc{
+	{"piece_labels", "One row per Piece in a registered Batch: its six Labels and its Tactic, from the Batch's latest registered pieces.json. An alias is stored as its value; a Label left out is NULL (unlabelled), never an empty string. A Piece with no row here has no Labels: its Batch was never registered, or its Batch's latest pieces.json leaves it out.", []columnDoc{
 		{"piece_id", "pieces.id.", ""},
 		{"job", "Job: what the Piece is meant to do. A value from labels.yaml, for example growth, trust or sales; NULL when unlabelled.", ""},
 		{"topic", "Topic Label, a value from labels.yaml; NULL when unlabelled.", ""},

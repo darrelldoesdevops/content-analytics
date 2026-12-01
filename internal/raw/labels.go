@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	piecesSuffix = "-pieces.json"
-	labelsSuffix = "-labels.yaml"
+	piecesSuffix  = "-pieces.json"
+	labelsSuffix  = "-labels.yaml"
+	registeredUTC = "20060102T150405Z"
 )
 
 // Vocabulary is labels.yaml read in: for each Dimension, every value and
@@ -48,9 +49,6 @@ func ParseVocabulary(b []byte, path string) (Vocabulary, error) {
 		for _, value := range sorted {
 			if value == "" || value != normal(value) {
 				return nil, fmt.Errorf("%s: %s value %q must be lowercase with no spaces around it", path, d, value)
-			}
-			if _, dup := names[value]; dup {
-				return nil, fmt.Errorf("%s: %s value %q is listed twice", path, d, value)
 			}
 			names[value] = value
 		}
@@ -177,8 +175,8 @@ type Registration struct {
 }
 
 // Register checks a Batch's pieces.json against labels.yaml and copies both
-// into raw/labels/<YYYY-MM-DD>/ as <batch>-<HHMMSS>-pieces.json and
-// -labels.yaml. Nothing is written when a check fails, or when both files are
+// into raw/labels/<YYYY-MM-DD>/ as <batch>-<YYYYMMDDTHHMMSSZ>-pieces.json and
+// -labels.yaml, the folder dated in Pacific time and the name stamped in UTC. Nothing is written when a check fails, or when both files are
 // the same as the latest copies.
 func Register(dataDir, piecesSrc, labelsSrc string, now time.Time) (Registration, error) {
 	pb, err := os.ReadFile(piecesSrc)
@@ -211,7 +209,7 @@ func Register(dataDir, piecesSrc, labelsSrc string, now time.Time) (Registration
 		}
 	}
 	local := now.In(content.Pacific)
-	base := filepath.ToSlash(filepath.Join("raw", "labels", local.Format(time.DateOnly), batch+"-"+local.Format("150405")))
+	base := filepath.ToSlash(filepath.Join("raw", "labels", local.Format(time.DateOnly), batch+"-"+now.UTC().Format(registeredUTC)))
 	r.PiecesPath, r.LabelsPath, r.Copied = base+piecesSuffix, base+labelsSuffix, true
 	if err := writeNew(filepath.Join(dataDir, r.LabelsPath), lb); err != nil {
 		return Registration{}, err
@@ -247,9 +245,9 @@ func loadPieces(dataDir string, f rawFile, b []byte) ([]PieceLabels, error) {
 		return nil, err
 	}
 	_, clock, _ := strings.Cut(strings.TrimSuffix(filepath.Base(f.rel), piecesSuffix), "-")
-	registered, err := time.ParseInLocation(time.DateOnly+" 150405", f.date+" "+clock, content.Pacific)
+	registered, err := time.Parse(registeredUTC, clock)
 	if err != nil {
-		return nil, fmt.Errorf("%s: want <batch>-<HHMMSS>%s: %w", f.rel, piecesSuffix, err)
+		return nil, fmt.Errorf("%s: want <batch>-<YYYYMMDDTHHMMSSZ>%s: %w", f.rel, piecesSuffix, err)
 	}
 	_, pieces, err := ParsePieces(b, vocab, f.rel, registered)
 	return pieces, err

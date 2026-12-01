@@ -55,7 +55,7 @@ func TestRegister(t *testing.T) {
 		out := mustCa(t, day, "register", "../../testdata/t01", "--data", data)
 		for _, want := range []string{
 			"registered 3 Pieces of t01",
-			"copied raw/labels/2026-01-20/t01-090000-pieces.json and raw/labels/2026-01-20/t01-090000-labels.yaml",
+			"copied raw/labels/2026-01-20/t01-20260120T170000Z-pieces.json and raw/labels/2026-01-20/t01-20260120T170000Z-labels.yaml",
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("register said:\n%s", out)
@@ -92,6 +92,23 @@ func TestRegister(t *testing.T) {
 		lineWith(t, out, "t02-A1", "Labels")
 	})
 
+	t.Run("a Piece left out of a later pieces.json says so", func(t *testing.T) {
+		data := t.TempDir()
+		mustCa(t, day, "register", "../../testdata/t01", "--data", data)
+		dir := batchCopy(t, func(s string) string {
+			start := strings.Index(s, `,
+    {
+      "name": "A3"`)
+			return s[:start] + "\n  ]\n}\n"
+		})
+		mustCa(t, day.Add(time.Minute), "register", dir, "--labels", "../../testdata/labels.yaml", "--data", data)
+		out := mustCa(t, day.Add(time.Minute), "show", "a3", "--data", data)
+		lineWith(t, out, "t01-A3", "no", "Labels", "registered")
+		if !strings.Contains(out, "latest pieces.json leaves it out") {
+			t.Fatalf("show said:\n%s", out)
+		}
+	})
+
 	t.Run("takes pieces.json and --labels directly", func(t *testing.T) {
 		data := t.TempDir()
 		out := mustCa(t, day, "register", "../../testdata/t01/pieces.json", "--labels", "../../testdata/labels.yaml", "--data", data)
@@ -123,12 +140,12 @@ func TestRegister(t *testing.T) {
 		data := t.TempDir()
 		mustCa(t, day, "register", "../../testdata/t01", "--data", data)
 		out := mustCa(t, day.Add(time.Hour), "register", "../../testdata/t01", "--data", data)
-		if !strings.Contains(out, "already registered as raw/labels/2026-01-20/t01-090000-pieces.json") {
+		if !strings.Contains(out, "already registered as raw/labels/2026-01-20/t01-20260120T170000Z-pieces.json") {
 			t.Fatalf("an unchanged register said:\n%s", out)
 		}
 		dir := batchCopy(t, func(s string) string { return strings.Replace(s, `"talking_head"`, `"screen"`, 1) })
 		mustCa(t, day.Add(2*time.Hour), "register", dir, "--labels", "../../testdata/labels.yaml", "--data", data)
-		for _, rel := range []string{"t01-090000-pieces.json", "t01-110000-pieces.json"} {
+		for _, rel := range []string{"t01-20260120T170000Z-pieces.json", "t01-20260120T190000Z-pieces.json"} {
 			if _, err := os.Stat(filepath.Join(data, "raw", "labels", "2026-01-20", rel)); err != nil {
 				t.Errorf("Raw read %s: %v", rel, err)
 			}
@@ -153,7 +170,7 @@ func TestRegister(t *testing.T) {
 			t.Fatalf("register said:\n%s", out)
 		}
 		got := gitOut(t, bare, "show", "--name-only", "--format=", "main")
-		if got != "raw/labels/2026-01-20/t01-090000-labels.yaml\nraw/labels/2026-01-20/t01-090000-pieces.json" {
+		if got != "raw/labels/2026-01-20/t01-20260120T170000Z-labels.yaml\nraw/labels/2026-01-20/t01-20260120T170000Z-pieces.json" {
 			t.Fatalf("the register commit holds:\n%s", got)
 		}
 	})
