@@ -3,7 +3,6 @@ package raw
 import (
 	"bytes"
 	"encoding/csv"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/atomicfile"
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
@@ -167,20 +167,4 @@ func ImportSheet(dataDir, src, batch string, now time.Time) (rel string, copied 
 	return rel, true, nil
 }
 
-func writeNew(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%s already exists and Raw reads are never edited", path)
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
-}
+func writeNew(path string, b []byte) error { return atomicfile.WriteNew(path, b) }

@@ -75,10 +75,28 @@ func catchUp(data string, push bool, out *printer) error {
 			left = append(left, dir)
 		}
 	}
-	if len(left) > 0 {
-		if err := save(out, data, false, "keep Raw reads and run records an earlier ca left uncommitted", left...); err != nil {
+	leftovers, err := datarepo.Uncommitted(data, left...)
+	if err != nil || len(leftovers) == 0 {
+		return pushIfAhead(data, push, out, err)
+	}
+	kept, damaged, err := pass.Salvage(data, leftovers)
+	if err != nil {
+		return err
+	}
+	for _, d := range damaged {
+		out.printf("warning: an earlier ca left a file that does not parse; moved it to %s, not committed\n", d)
+	}
+	if len(kept) > 0 {
+		if err := save(out, data, false, "keep Raw reads and run records an earlier ca left uncommitted", kept...); err != nil {
 			return err
 		}
+	}
+	return pushIfAhead(data, push, out, nil)
+}
+
+func pushIfAhead(data string, push bool, out *printer, err error) error {
+	if err != nil {
+		return err
 	}
 	if !push {
 		return nil

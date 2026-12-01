@@ -210,6 +210,33 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	t.Run("a short pass leaves a Check-in that can wait for tomorrow's full pass", func(t *testing.T) {
+		fixture := t.TempDir()
+		writeFixture(t, fixture, `{"posts":[{"platform":"youtube","id":"w1","url":"https://example.com/youtube/w1","published_at":"2026-01-05T10:00:00-08:00"}],
+			"numbers":{"https://example.com/youtube/w1":{"views":2100}},"account_totals":[]}`)
+		data := t.TempDir()
+		mon9 := time.Date(2026, 1, 12, 9, 0, 0, 0, content.Pacific)
+		res, err := pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9))
+		if err != nil || len(res.Record.Sources[0].Due) != 0 {
+			t.Fatalf("Mon 09:00, 7d not yet due: %+v %v", res.Record, err)
+		}
+		set, err := raw.Load(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if due := dueNames(pass.DueReads(set, content.Platforms, mon9.Add(3*time.Hour))); fmt.Sprint(due) != "[youtubew1-youtube 7d]" {
+			t.Fatalf("by 12:00 the 7d Check-in should be due, got %v", due)
+		}
+		res, err = pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9.Add(3*time.Hour)))
+		if err != nil || !res.Short || len(res.Paths) != 0 {
+			t.Fatalf("Mon 12:00 short pass read a 7d Check-in open until Wed: paths %v (%v)", res.Paths, err)
+		}
+		res, err = pass.Run(data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9.Add(24*time.Hour)))
+		if err != nil || res.Short || len(source(res.Record, "fake").RawReads) != 2 {
+			t.Fatalf("Tue 09:00 full pass should read it: %+v %v", res.Record, err)
+		}
+	})
+
 	t.Run("a source that fails at 9:00 is read at 12:00", func(t *testing.T) {
 		data := sheetData(t)
 		c := &flaky{Collector: fakeCollector(t, "../../testdata/pass/fake"), down: true}

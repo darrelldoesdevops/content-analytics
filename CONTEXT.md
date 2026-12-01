@@ -16,7 +16,7 @@ A Call writes a file to `data/calls/` and loads it into the store. After each pa
 
 | Step | What happens |
 |---|---|
-| Catch up | Take the lock (`ca read`, `ca import-sheet` and `ca rebuild` take it too), commit any Raw reads or run records an earlier run left uncommitted, and push if `data/` is ahead of its remote. |
+| Catch up | Take the lock (`ca read`, `ca import-sheet` and `ca rebuild` take it too), commit any Raw reads or run records an earlier run left uncommitted (one that does not parse is moved to `data/_damaged/`, reported and never committed; every write is atomic, so a crash leaves only dot-named temp files, which are deleted), and push if `data/` is ahead of its remote. |
 | Full or short? | No `data/runs/<today>.json` (Pacific day): a full pass. Otherwise a short pass: retry only sources skipped or failed earlier today, and read only due Check-ins whose limit passes before 9:00 tomorrow. A short pass with nothing to do writes and commits nothing. |
 | List | Each collector (`pass.Collector` in `internal/pass`) lists its Posts. A known link (sheet, `ca read --url`, a Batch's `pieces.json`) is that Post; any other is the only Post of its own Piece outside any Batch, until it is linked. |
 | Read | Only due Check-ins: past the Check-in's age, inside its limit, the Post has a link, and no collector read serves it while a number it judges is still unread (a views-only `ca read` does not stop the collector). 24h views come from Platform history. |

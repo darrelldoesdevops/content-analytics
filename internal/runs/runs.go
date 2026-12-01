@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/atomicfile"
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
 
@@ -90,11 +91,7 @@ func Write(dataDir string, r Record) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dataDir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
-	}
-	return rel, os.WriteFile(path, append(b, '\n'), 0o644)
+	return rel, atomicfile.Replace(filepath.Join(dataDir, filepath.FromSlash(rel)), append(b, '\n'))
 }
 
 func Finished(dataDir string, now time.Time) (Record, bool, error) {

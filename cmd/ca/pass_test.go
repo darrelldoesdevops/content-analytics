@@ -120,6 +120,52 @@ func TestPass(t *testing.T) {
 		}
 	})
 
+	t.Run("a crash's half-written or broken files are moved aside, never committed", func(t *testing.T) {
+		_, data := dataClone(t)
+		mustCa(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--no-push", "--data", data)
+		var nums content.Numbers
+		nums.Set("views", 1250)
+		good, err := raw.WriteManual(data, raw.Entry{Piece: "t01-A2", Platform: content.TikTok, ReadAt: day.Add(-time.Hour), Source: content.Manual, Numbers: nums}, day.Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(data, "raw", "manual", "2026-01-13")
+		for name, body := range map[string]string{
+			"20260114T010000.000Z-t01-A1-tiktok.json": `{"piece": "t01-A1", "platf`,
+			".20260114T020000.000Z-x.json.tmp-12345":  `{"pie`,
+			"../../../runs/2026-01-12.json":           `{"date": "2026-01-12", "sour`,
+		} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		out := mustCa(t, day, "pass", "--fake", fakeDir, "--no-push", "--data", data)
+		for _, want := range []string{
+			"moved it to _damaged/raw/manual/2026-01-13/20260114T010000.000Z-t01-A1-tiktok.json, not committed",
+			"moved it to _damaged/runs/2026-01-12.json, not committed",
+			`committed "keep Raw reads and run records an earlier ca left uncommitted"`,
+			"rebuilt store: 8 posts",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("pass did not say %q:\n%s", want, out)
+			}
+		}
+		if got := gitOut(t, data, "log", "--format=%s", "-1", "--", good); got != "keep Raw reads and run records an earlier ca left uncommitted" {
+			t.Fatalf("the good left-over read is in commit %q", got)
+		}
+		if got := gitOut(t, data, "ls-files", "_damaged", "raw/manual"); got != good {
+			t.Fatalf("tracked in raw/manual and _damaged:\n%s", got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".20260114T020000.000Z-x.json.tmp-12345")); !os.IsNotExist(err) {
+			t.Fatalf("the temp file was not removed: %v", err)
+		}
+		mustCa(t, day, "rebuild", "--data", data)
+	})
+
 	t.Run("a pass pushes commits an earlier pass could not", func(t *testing.T) {
 		bare, data := dataClone(t)
 		mustCa(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--no-push", "--data", data)

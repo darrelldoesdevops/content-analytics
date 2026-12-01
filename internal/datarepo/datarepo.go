@@ -82,6 +82,32 @@ func PushIfAhead(dir string) (string, error) {
 	return fmt.Sprintf("pushed %s earlier commit(s) in %s", n, dir), nil
 }
 
+func Uncommitted(dir string, paths ...string) ([]string, error) {
+	if !isClone(dir) {
+		return nil, nil
+	}
+	out, err := git(dir, append([]string{"status", "--porcelain", "-z", "--untracked-files=all", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	entries := strings.Split(out, "\x00")
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) < 4 {
+			continue
+		}
+		if entry[0] == 'R' || entry[0] == 'C' {
+			i++
+		}
+		if entry[0] == 'D' || entry[1] == 'D' {
+			continue
+		}
+		files = append(files, entry[3:])
+	}
+	return files, nil
+}
+
 func PushesToNetwork(dir string) bool {
 	if !isClone(dir) {
 		return false
