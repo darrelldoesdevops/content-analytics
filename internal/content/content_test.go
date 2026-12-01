@@ -1,0 +1,129 @@
+package content
+
+import (
+	"testing"
+	"time"
+)
+
+var published = time.Date(2026, 1, 5, 17, 0, 0, 0, Pacific)
+
+func at(h float64) time.Time { return published.Add(time.Duration(h * float64(time.Hour))) }
+
+func poll(post PostID, m Metric, v, ageHours float64) Number {
+	return Number{Post: post, Metric: m, Value: v, Kind: Poll, Source: Manual, ReadAt: at(ageHours), AsOf: at(ageHours), RawPath: "raw/manual/x.json"}
+}
+
+func find(t *testing.T, obs []Observation, checkIn string, m Metric) Observation {
+	t.Helper()
+	for _, o := range obs {
+		if o.CheckIn.Name == checkIn && o.Metric == m {
+			return o
+		}
+	}
+	t.Fatalf("no observation %s %s", checkIn, m)
+	return Observation{}
+}
+
+func TestObserveTakesFirstNumberAtOrAfterTheCheckInAge(t *testing.T) {
+	post := Post{ID: "t01-A1-tiktok", Platform: TikTok, Published: &published}
+	obs := Observe(post, []Number{
+		poll(post.ID, "views", 900, 23.5),
+		poll(post.ID, "views", 1500, 30),
+		poll(post.ID, "views", 1200, 26),
+	})
+	o := find(t, obs, "24h", "views")
+	if o.Status != Read || o.Number.Value != 1200 {
+		t.Fatalf("24h views = %+v, want the 26h read of 1200", o)
+	}
+	if got := o.Number.AsOf.Sub(published).Hours(); got != 26 {
+		t.Fatalf("kept age %v, want the actual 26h", got)
+	}
+}
+
+func TestObserveUsesALateReadWhenNothingCameEarlier(t *testing.T) {
+	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
+	o := find(t, Observe(post, []Number{poll(post.ID, "views", 2200, 73)}), "24h", "views")
+	if o.Status != Read || o.Number.Value != 2200 || o.Number.AsOf != at(73) {
+		t.Fatalf("24h views = %+v, want the 73h read kept with its age", o)
+	}
+}
+
+func TestObserveSeparatesNotYetReadFromNotOnPlatform(t *testing.T) {
+	post := Post{ID: "t01-A1-instagram", Platform: Instagram, Published: &published}
+	obs := Observe(post, nil)
+	if o := find(t, obs, "7d", "likes"); o.Status != NotYetRead || o.Number != nil {
+		t.Fatalf("instagram likes = %+v, want not_yet_read", o)
+	}
+	if o := find(t, obs, "7d", "completion_percent"); o.Status != NotOnPlatform {
+		t.Fatalf("instagram completion = %+v, want not_on_platform", o)
+	}
+	if o := find(t, obs, "7d", "profile_visits_attributed"); o.Status != NotOnPlatform {
+		t.Fatalf("instagram profile visits = %+v, want not_on_platform", o)
+	}
+}
+
+func TestObserveKeepsANumberThePlatformListDoesNotExpect(t *testing.T) {
+	post := Post{ID: "t01-A1-instagram", Platform: Instagram, Published: &published}
+	o := find(t, Observe(post, []Number{poll(post.ID, "completion_percent", 40, 170)}), "7d", "completion_percent")
+	if o.Status != Read {
+		t.Fatalf("got %+v, want the number kept as read", o)
+	}
+}
+
+func TestObserveJudgesOnlyViewsAt24Hours(t *testing.T) {
+	post := Post{ID: "t01-A1-tiktok", Platform: TikTok, Published: &published}
+	for _, o := range Observe(post, nil) {
+		if o.CheckIn.Name == "24h" && o.Metric != "views" {
+			t.Fatalf("24h judges %s", o.Metric)
+		}
+	}
+}
+
+func TestObservePlacesADailyBucketAtTheEndOfItsDay(t *testing.T) {
+	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
+	day := time.Date(2026, 1, 12, 0, 0, 0, 0, Pacific)
+	n := Number{Post: post.ID, Metric: "shares", Value: 7, Kind: Daily, Source: API,
+		ReadAt: time.Date(2026, 1, 15, 9, 0, 0, 0, Pacific), AsOf: EndOfDay(day), RawPath: "raw/youtube/x.json"}
+	o := find(t, Observe(post, []Number{n}), "7d", "shares")
+	if o.Status != Read || o.Number.AsOf.Sub(published).Hours() != 175 {
+		t.Fatalf("got %+v, want read with age 175h (midnight after Jan 12)", o)
+	}
+}
+
+func TestObserveFallsBackToThePlannedTime(t *testing.T) {
+	post := Post{ID: "t01-A1-tiktok", Platform: TikTok, Planned: &published}
+	o := find(t, Observe(post, []Number{poll(post.ID, "views", 10, 25)}), "24h", "views")
+	if o.Status != Read || !o.Due.Equal(at(24)) {
+		t.Fatalf("got %+v, want due 24h after the planned time", o)
+	}
+	if _, basis := post.AgeOrigin(); basis != FromPlanned {
+		t.Fatalf("basis %s", basis)
+	}
+}
+
+func TestObserveWithoutAnyPublishTimeReadsNothing(t *testing.T) {
+	post := Post{ID: "t01-A1-tiktok", Platform: TikTok}
+	o := find(t, Observe(post, []Number{poll(post.ID, "views", 10, 25)}), "24h", "views")
+	if o.Status != NotYetRead || o.Due != nil {
+		t.Fatalf("got %+v, want not_yet_read with no due time", o)
+	}
+}
+
+func TestNumbersGetReportsAMissingNumber(t *testing.T) {
+	var n Numbers
+	n.Set("follows_attributed", 0)
+	if v, ok := n.Get("follows_attributed"); !ok || v != 0 {
+		t.Fatalf("a read zero must stay a read zero, got %v %v", v, ok)
+	}
+	if _, ok := n.Get("views"); ok {
+		t.Fatal("views was never read but Get reports it")
+	}
+}
+
+func TestEveryMetricIsOnAtLeastOnePlatform(t *testing.T) {
+	for _, m := range Metrics() {
+		if len(m.On) == 0 || m.Unit == "" || m.Meaning == "" {
+			t.Errorf("metric %s is incomplete: %+v", m.Name, m)
+		}
+	}
+}
