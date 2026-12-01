@@ -48,6 +48,9 @@ func LoadEnv(envFile string) (Credentials, error) {
 	if err != nil {
 		return Credentials{}, err
 	}
+	if _, err := os.Stat(abs); err != nil {
+		return Credentials{}, fmt.Errorf("no %s file; copy .env.example to %s and fill in %s, %s and %s", envFile, envFile, TokenName, TeamName, ProjectName)
+	}
 	dir, name := filepath.Split(abs)
 	if exec.Command("git", "-C", dir, "check-ignore", "-q", "--no-index", "--", name).Run() != nil {
 		return Credentials{}, fmt.Errorf("refusing to read %s: it is not ignored by git", envFile)
@@ -61,7 +64,7 @@ func LoadEnv(envFile string) (Credentials, error) {
 	}
 	f, err := os.Open(abs)
 	if err != nil {
-		return Credentials{}, fmt.Errorf("no %s: %w", envFile, err)
+		return Credentials{}, fmt.Errorf("reading %s: %w", envFile, err)
 	}
 	defer func() { _ = f.Close() }()
 	env := map[string]string{}

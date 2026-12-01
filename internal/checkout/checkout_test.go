@@ -87,8 +87,8 @@ func TestCollector(t *testing.T) {
 		if d := got["2026-11-23"]; d.Visitors == nil || *d.Visitors != 31 || *d.Pageviews != 40 || !d.ReadAt.Equal(nov27) {
 			t.Errorf("November 23: %+v", d)
 		}
-		if _, ok := got["2026-11-25"]; ok {
-			t.Error("a day Vercel has no rows for became a read; it must stay missing")
+		if d := got["2026-11-25"]; d.Visitors == nil || *d.Visitors != 0 || *d.Pageviews != 0 {
+			t.Errorf("a day Vercel has no rows for is a read of 0: %+v", d)
 		}
 		if s := got["since"]; s.Visitors == nil || *s.Visitors != 83 || *s.Pageviews != 103 || !s.Until.Equal(nov27) {
 			t.Errorf("since November 23: %+v", s)
@@ -177,6 +177,13 @@ func TestParse(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("an answer with no data list holds no read", func(t *testing.T) {
+		got, err := raw.Parse(checkout.Source, []byte(`{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"version":1}}]}`), "raw/checkout/x/visits.json")
+		if err != nil || len(got.Visits) != 0 {
+			t.Fatalf("%+v (%v)", got.Visits, err)
+		}
+	})
 
 	t.Run("a null count stays missing", func(t *testing.T) {
 		got, err := raw.Parse(checkout.Source, []byte(`{"at":"2026-11-27T09:00:00-08:00","queries":[{"span":"day","since":"2026-11-23T00:00:00-08:00","until":"2026-11-23T23:59:59.999-08:00","response":{"data":[{"requestPath":"/","visitors":null,"pageviews":4}]}}]}`), "raw/checkout/x/visits.json")

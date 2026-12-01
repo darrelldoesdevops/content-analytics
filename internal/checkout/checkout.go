@@ -7,8 +7,8 @@
 // and the range from 2026-11-23 to now. Aggregate queries reach back only as
 // far as the plan's reporting window, one month on Hobby
 // (https://vercel.com/docs/analytics/limits-and-pricing), so it asks only for
-// windows that start inside that month; once the range is out of reach, the
-// daily reads are the record.
+// windows that start within the last 29 days; once the range is out of reach,
+// the daily reads are the record.
 //
 // The checkout has no Posts, so List takes the reads and Read is never asked.
 // Every Vercel response of a pass is archived in one file, each kept exactly as
@@ -32,6 +32,10 @@ import (
 )
 
 const Source = "checkout"
+
+// Reach is how many days back a window may start: inside Hobby's one-month
+// reporting window with a margin.
+const Reach = 29
 
 // API is Vercel's REST API.
 const API = "https://api.vercel.com"
@@ -92,7 +96,7 @@ func newWindow(span raw.Span, since, until time.Time) window {
 
 func windows(now time.Time, known map[string]bool) []window {
 	now = now.In(content.Pacific)
-	reach := now.AddDate(0, -1, 0)
+	reach := now.AddDate(0, 0, -Reach)
 	y, m, d := now.Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, content.Pacific)
 	var out []window
@@ -209,16 +213,17 @@ type archived struct {
 }
 
 type aggregate struct {
-	Data []struct {
+	Data *[]struct {
 		RequestPath string   `json:"requestPath"`
 		Visitors    *float64 `json:"visitors"`
 		Pageviews   *float64 `json:"pageviews"`
 	} `json:"data"`
 }
 
-// Parse reads an archived pass of Vercel responses. A window Vercel answered
-// with no row for the checkout page, or with no number, holds no read: it
-// stays missing rather than becoming 0.
+// Parse reads an archived pass of Vercel responses. Every window is inside
+// the reach, so a data list with no row for the checkout page is a read of 0
+// visitors and 0 page views. A response with no data list, or a row whose
+// numbers are null, holds no read: those numbers stay missing.
 func Parse(b []byte, path string) (raw.Collected, error) {
 	var a archived
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -241,9 +246,13 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 		if err := json.Unmarshal(q.Response, &res); err != nil {
 			return raw.Collected{}, fmt.Errorf("response for %s: %w", q.Since, err)
 		}
-		v := raw.Visits{Span: q.Span, Since: since, Until: until, ReadAt: at, Path: path}
+		if res.Data == nil {
+			continue
+		}
+		zero := 0.0
+		v := raw.Visits{Span: q.Span, Since: since, Until: until, Visitors: &zero, Pageviews: &zero, ReadAt: at, Path: path}
 		found := false
-		for _, row := range res.Data {
+		for _, row := range *res.Data {
 			if row.RequestPath != "/" {
 				continue
 			}

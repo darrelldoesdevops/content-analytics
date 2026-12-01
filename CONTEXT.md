@@ -37,7 +37,7 @@ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the a
 | Skip | A collector returning `pass.Skip(reason)` (or failing) is recorded as skipped with its reason and last read day; the others still run. |
 | Record | Each response is archived, then inserted and recomputed in one transaction; a response the store will not take is moved to `data/_damaged/` and the source is recorded as failed. Then the pass's attempts go into `run_records`, `store.sql` is written, and both are committed and pushed in `data/`. |
 
-The one real collector so far is checkout (`internal/checkout`): it reads Vercel Web Analytics with the `VERCEL_*` lines of the repo's ignored `.env` (see `.env.example`), and with no `.env` the pass has no checkout collector. `ca` holds product code only: the made-up collector (`internal/fake`, `ca pass --fake DIR`) and the `CA_NOW` clock exist only in the verification build, `go build -tags verify ./cmd/ca`, which the verify skill and tests use. `testdata/pass/fake` reads; `testdata/pass/fake-expired` is always skipped. A test builds the default `ca` and checks it has neither.
+The one real collector so far is checkout (`internal/checkout`): it reads Vercel Web Analytics with the `VERCEL_*` lines of the repo's ignored `.env` (see `.env.example`); without them the pass skips checkout and says why. `ca` holds product code only: the made-up collector (`internal/fake`, `ca pass --fake DIR`) and the `CA_NOW` clock exist only in the verification build, `go build -tags verify ./cmd/ca`, which the verify skill and tests use. `testdata/pass/fake` reads; `testdata/pass/fake-expired` is always skipped. A test builds the default `ca` and checks it has neither.
 
 ### The LaunchAgent
 

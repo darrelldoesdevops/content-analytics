@@ -226,6 +226,9 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 	if err := insertTotals(tx, set.Totals); err != nil {
 		return Summary{}, err
 	}
+	if err := insertVisits(tx, set.Visits, recTime(at)); err != nil {
+		return Summary{}, err
+	}
 	for _, r := range set.Runs {
 		if err := putPass(tx, r, runs.FromSources(r), at); err != nil {
 			return Summary{}, err

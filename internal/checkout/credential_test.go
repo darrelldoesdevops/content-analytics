@@ -57,6 +57,13 @@ func TestLoadEnv(t *testing.T) {
 		}
 	})
 
+	t.Run("a missing .env says to copy .env.example", func(t *testing.T) {
+		_, err := checkout.LoadEnv(filepath.Join(t.TempDir(), ".env"))
+		if err == nil || !strings.Contains(err.Error(), ".env.example") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+
 	t.Run("refuses a .env that git does not ignore", func(t *testing.T) {
 		env := envRepo(t, "", "VERCEL_TOKEN="+madeUpKey+"\nVERCEL_TEAM_ID=t\nVERCEL_PROJECT_ID=p\n")
 		_, err := checkout.LoadEnv(env)

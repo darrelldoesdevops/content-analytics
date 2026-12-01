@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 	"github.com/darrelldoesdevops/content-analytics/internal/verify"
 )
@@ -41,7 +43,7 @@ func TestCheckoutPass(t *testing.T) {
 	t.Run("reads each day once and the range every pass, and rebuilds the same", func(t *testing.T) {
 		data := t.TempDir()
 		out := mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
-		if !strings.Contains(out, "checkout: listed 0 Posts; 0 Check-ins due; 4 Raw reads; 1 archived responses") {
+		if !strings.Contains(out, "checkout: listed 0 Posts; 0 Check-ins due; 5 Raw reads; 1 archived responses") {
 			t.Fatalf("first pass said:\n%s", out)
 		}
 		out = mustCa(t, nov27.AddDate(0, 0, 1), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
@@ -59,7 +61,7 @@ func TestCheckoutPass(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(b), "made-up-key") || strings.Count(string(b), `"span":"day"`) != 2 {
+		if strings.Contains(string(b), "made-up-key") || strings.Count(string(b), `"span":"day"`) != 1 {
 			t.Fatalf("the second pass archived:\n%s", b)
 		}
 
@@ -97,18 +99,31 @@ func TestCheckoutPass(t *testing.T) {
 		}
 	})
 
-	t.Run("the ca Darrell runs reads .env only when there is one", func(t *testing.T) {
+	t.Run("the ca Darrell runs skips checkout with no .env and says why", func(t *testing.T) {
 		fs := flag.NewFlagSet("pass", flag.ContinueOnError)
 		fs.String("data", t.TempDir(), "")
 		t.Chdir(t.TempDir())
-		if cs, err := vercelCheckout(fs)(); err != nil || len(cs) != 0 {
-			t.Fatalf("with no .env: %v, %v", cs, err)
+		cs, err := vercelCheckout(fs)()
+		if err != nil || len(cs) != 1 || cs[0].Source() != "checkout" {
+			t.Fatalf("collectors %v, %v", cs, err)
 		}
-		if err := os.WriteFile(".env", nil, 0o600); err != nil {
-			t.Fatal(err)
+		_, err = cs[0].List(nov27)
+		var skip *pass.SkipError
+		if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "no .env file") {
+			t.Fatalf("want a skip naming the missing .env, got %v", err)
 		}
-		if cs, err := vercelCheckout(fs)(); err != nil || len(cs) != 1 || cs[0].Source() != "checkout" {
-			t.Fatalf("with a .env: %v, %v", cs, err)
+	})
+
+	t.Run("a day out of reach that was never read stays missing", func(t *testing.T) {
+		data := t.TempDir()
+		mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
+		mustCa(t, nov27.AddDate(0, 0, 1), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
+		out := mustCa(t, nov27.AddDate(0, 1, 0), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
+		if !strings.Contains(out, "checkout: listed 0 Posts; 0 Check-ins due; 28 Raw reads") {
+			t.Fatalf("pass said:\n%s", out)
+		}
+		if got := sinceRow(t, data); got != `sum_of_days|["2026-11-28"]|2026-12-26|95|117` {
+			t.Fatalf("since November 23: %s", got)
 		}
 	})
 }
