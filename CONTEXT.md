@@ -10,7 +10,7 @@ Stage order lives here, not in folder names: Go package names can't start with a
 | 2 | Rebuild | `ca rebuild`, and the end of `ca pass` | `data/raw/`, `data/calls/` | `data/store.sqlite` | A rebuild from nothing passes, the contract tables match the description table, and no missing number is stored as 0. |
 | 3 | Serve | `ca serve` | `data/store.sqlite` | The page | The verify skill drives it end to end. |
 
-A Call writes a file to `data/calls/` and loads it into the store. After each pass and each Call, the pass commits and pushes inside `data/`.
+A Call writes a file to `data/calls/` and loads it into the store. After each pass and each Call, the pass commits and pushes inside `data/`. `ca read` and `ca import-sheet` already do this for the Raw read they write, through `internal/datarepo`: `--no-push` only commits, and a failed push keeps the commit and prints the command to push by hand.
 
 ## Outside readers
 
