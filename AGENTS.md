@@ -21,7 +21,9 @@ Routing only. Words follow `GLOSSARY.md`. Rules and what enforces each are in `d
 ## Checks
 
 - `just check` is the one check command. CI runs the same command on every pull request and push to `main`.
-- Run `just check` before every commit. Put its one-line result under `## Verification` in the pull request.
+- Run `just check` before every commit.
+- A pull request's `## Verification` holds the `just check` line plus, for each changed feature, the commands run against `testdata/` and their trimmed output (the verify skill's journeys).
+- Over about 400 changed lines, a pull request also has `## Where to look` (files grouped by area, most important first) and `## Decisions made here` (choices Darrell might disagree with).
 - Agent worktrees have no `data/`. Work and show evidence against `testdata/`, never real numbers.
 
 ## Never change without Darrell
