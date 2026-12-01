@@ -60,10 +60,10 @@ func TestMultiples(t *testing.T) {
 		}
 	})
 
-	t.Run("fewer than 5 posts gives no baseline yet", func(t *testing.T) {
+	t.Run("no earlier post outside the batch gives no baseline yet", func(t *testing.T) {
 		r := multipleOf(t, db, "t02-P40-tiktok", "7d", "views")
-		if r.posts != 2 || r.baseline.Float64 != 3825 || r.multiple.Valid || r.status != "no_baseline_yet" {
-			t.Fatalf("got %+v, want a baseline from Q1 and Q2 only and no multiple", r)
+		if r.posts != 0 || r.baseline.Valid || r.multiple.Valid || r.status != "no_baseline_yet" {
+			t.Fatalf("got %+v, want no baseline: Q1 and Q2 were published after it", r)
 		}
 		r = multipleOf(t, db, "t03-Q1-youtube", "7d", "views")
 		if r.posts != 0 || r.baseline.Valid || r.multiple.Valid || r.status != "no_baseline_yet" {

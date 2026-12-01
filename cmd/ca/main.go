@@ -497,7 +497,7 @@ func show(out *printer, data, filter string, now time.Time) error {
 	return nil
 }
 
-const baselineNote = "\n  Multiples: each number against its Baseline, the median of up to 30 other Posts on the same Platform at the same Check-in, leaving out its Batch\n"
+const baselineNote = "\n  Multiples: each number against its Baseline, the median of up to 30 Posts published before it on the same Platform at the same Check-in, leaving out its Batch\n"
 
 func multiplesTable(out *printer, db *sql.DB, post string) error {
 	rows, err := store.Multiples(db, post)

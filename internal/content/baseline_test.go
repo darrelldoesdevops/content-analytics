@@ -100,11 +100,36 @@ func TestJudge(t *testing.T) {
 		posts = append(posts, lone)
 		obs = append(obs, readAt(lone, "7d", map[Metric]*float64{"views": num(70)})...)
 		all := Judge(posts, obs)
-		if j := judged(t, all, lone.ID, "7d", "views"); j.BaselinePosts != 6 || *j.Baseline != 35 {
-			t.Fatalf("lone %+v, want all six batch Posts", j)
+		if j := judged(t, all, lone.ID, "7d", "views"); j.BaselinePosts != 2 || *j.Baseline != 15 {
+			t.Fatalf("lone %+v, want P01 and P02, the batch Posts published before it", j)
 		}
-		if j := judged(t, all, "h01-P01-tiktok", "7d", "views"); j.BaselinePosts != 1 || *j.Baseline != 70 {
-			t.Fatalf("P01 %+v, want only the lone Post: its own Batch is left out", j)
+		if j := judged(t, all, "h01-P06-tiktok", "7d", "views"); j.BaselinePosts != 1 || *j.Baseline != 70 {
+			t.Fatalf("P06 %+v, want only the lone Post: its own Batch is left out", j)
+		}
+	})
+
+	t.Run("a post published later never enters the baseline", func(t *testing.T) {
+		posts, obs := history(10, func(i int) *float64 { return num(float64(i)) })
+		q := post("j01", "Q1", TikTok, 6)
+		later := post("", "L1", TikTok, 7)
+		same := post("", "L2", TikTok, 6)
+		posts = append(posts, q, later, same)
+		obs = append(obs, readAt(q, "7d", map[Metric]*float64{"views": num(6)})...)
+		obs = append(obs, readAt(later, "7d", map[Metric]*float64{"views": num(999999)})...)
+		obs = append(obs, readAt(same, "7d", map[Metric]*float64{"views": num(999999)})...)
+		if j := judged(t, Judge(posts, obs), q.ID, "7d", "views"); j.BaselinePosts != 5 || *j.Baseline != 3 || *j.Multiple != 2 {
+			t.Fatalf("got %+v, want only P01..P05, published before Q1", j)
+		}
+	})
+
+	t.Run("a planned date ranks like a publish date", func(t *testing.T) {
+		posts, obs := history(6, func(i int) *float64 { return num(float64(i)) })
+		planned := start.AddDate(0, 0, 4)
+		q := Post{ID: "j01-Q1-tiktok", Piece: "j01-Q1", Batch: "j01", PieceName: "Q1", Platform: TikTok, Planned: &planned}
+		posts = append(posts, q)
+		obs = append(obs, readAt(q, "7d", map[Metric]*float64{"views": num(4)})...)
+		if j := judged(t, Judge(posts, obs), q.ID, "7d", "views"); j.BaselinePosts != 3 || *j.Baseline != 2 {
+			t.Fatalf("got %+v, want P01..P03, published before Q1's planned date", j)
 		}
 	})
 

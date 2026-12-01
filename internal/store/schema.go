@@ -190,7 +190,7 @@ var contract = []tableDoc{
 		{"unit", "percent (0-100): the numerator per 100 views.", ""},
 		{"meaning", "What the rate is.", ""},
 	}},
-	{"multiples", "One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recently published other Posts with that metric known at the same Check-in, leaving out the Post's Batch (only the Post itself when it is in no Batch). Not-read Observations never enter a Baseline.", []columnDoc{
+	{"multiples", "One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recent Posts published before this one (by planned date when no publish time is known) with that metric known at the same Check-in, leaving out the Post's Batch. Newer Posts never enter it, so a Multiple does not shift as they arrive. Not-read Observations never enter a Baseline.", []columnDoc{
 		{"post_id", "posts.id.", ""},
 		{"check_in", "check_ins.name.", ""},
 		{"metric", "metrics.name or per_view_metrics.name.", ""},

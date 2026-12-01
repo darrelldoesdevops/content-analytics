@@ -61,8 +61,9 @@ type known struct {
 }
 
 // Judge gives every read Observation, and every per-view number whose two
-// parts are read, a Baseline from the same Platform's most recently published
-// other Posts at the same Check-in, leaving out the Post's own Batch.
+// parts are read, a Baseline from the same Platform's most recent Posts
+// published before it at the same Check-in, leaving out the Post's own Batch.
+// A Post with only a planned date ranks by that date.
 func Judge(posts []Post, obs []Observation) []Judged {
 	byID := map[PostID]Post{}
 	for _, p := range posts {
@@ -134,7 +135,7 @@ func judge(g group, e known, entries []known) Judged {
 		if len(others) == BaselineSize {
 			break
 		}
-		if o.post.ID == e.post.ID || (e.post.Batch != "" && o.post.Batch == e.post.Batch) {
+		if !o.origin.Before(e.origin) || (e.post.Batch != "" && o.post.Batch == e.post.Batch) {
 			continue
 		}
 		others = append(others, o.value)

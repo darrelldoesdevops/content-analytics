@@ -30,7 +30,7 @@ func TestShowMultiples(t *testing.T) {
 
 	t.Run("a post prints its multiples after its reads", func(t *testing.T) {
 		out := mustCa(t, day, "show", "t02-P40-tiktok", "--data", data)
-		lineWith(t, out, "7d", "views", "4000", "3825", "(2", "posts)", "no", "baseline", "yet")
+		lineWith(t, out, "7d", "views", "4000", "—", "no", "baseline", "yet")
 		if !strings.Contains(out, "READ AT") {
 			t.Fatalf("a single post keeps its read detail:\n%s", out)
 		}
