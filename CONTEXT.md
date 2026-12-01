@@ -37,7 +37,7 @@ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the a
 | Skip | A collector returning `pass.Skip(reason)` (or failing) is recorded as skipped with its reason and last read day; the others still run. |
 | Record | Each response is archived, then inserted and recomputed in one transaction; a response the store will not take is moved to `data/_damaged/` and the source is recorded as failed. Then the day's run record goes into `run_records`, `store.sql` is written, and both are committed and pushed in `data/`. |
 
-No real collector exists yet. `ca pass --fake testdata/pass/fake` runs the made-up one (`internal/fake`); `testdata/pass/fake-expired` is one that is always skipped. `CA_NOW` fixes the clock for verification and is refused when `data/` pushes to a network remote.
+No real collector exists yet. `ca` holds product code only: the made-up collector (`internal/fake`, `ca pass --fake DIR`) and the `CA_NOW` clock exist only in the verification build, `go build -tags verify ./cmd/ca`, which the verify skill and tests use. `testdata/pass/fake` reads; `testdata/pass/fake-expired` is always skipped. A test builds the default `ca` and checks it has neither.
 
 ### The LaunchAgent
 

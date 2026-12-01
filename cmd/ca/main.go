@@ -19,29 +19,28 @@ import (
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/datarepo"
+	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+var startClock = func() (func() time.Time, error) { return time.Now, nil }
+
+var passFlags []func(fs *flag.FlagSet) func() ([]pass.Collector, error)
+
 func main() {
-	now := time.Now
-	if s := os.Getenv("CA_NOW"); s != "" {
-		t, err := parseTime(s)
-		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, "ca: CA_NOW:", err)
-			os.Exit(1)
-		}
-		now = func() time.Time { return t }
-		fixedClock = true
+	now, err := startClock()
+	if err == nil {
+		err = run(os.Args[1:], os.Stdout, now)
 	}
-	if err := run(os.Args[1:], os.Stdout, now); err != nil {
+	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "ca:", err)
 		os.Exit(1)
 	}
 }
 
-const usage = `usage:
-  ca pass [--fake DIR] [--no-push]
+var usage = `usage:
+  ca pass [--no-push]
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
   ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
   ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
@@ -54,16 +53,10 @@ every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-
 store.sqlite is the record: pass, import-sheet, read and register insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
 recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL
 restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
-pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins closing before 9:00 tomorrow; --fake DIR adds the made-up collector over DIR, for example testdata/pass/fake
-CA_NOW=TIME fixes the clock, only for verifying against testdata/
+pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
 launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
 
-var fixedClock bool
-
 func locked(data, command string, f func() error) error {
-	if fixedClock && datarepo.PushesToNetwork(data) {
-		return fmt.Errorf("CA_NOW is set and %s pushes to a network remote; unset CA_NOW so back-dated reads are never pushed", data)
-	}
 	unlock, err := datarepo.Lock(data, "ca "+command)
 	if err != nil {
 		return err

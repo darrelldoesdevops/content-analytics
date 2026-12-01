@@ -199,17 +199,6 @@ func TestPass(t *testing.T) {
 		}
 	})
 
-	t.Run("CA_NOW is refused for a data repo that pushes to the network", func(t *testing.T) {
-		_, data := dataClone(t)
-		fixedClock = true
-		t.Cleanup(func() { fixedClock = false })
-		mustCa(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--no-push", "--data", data)
-		gitOut(t, data, "remote", "set-url", "origin", "https://example.com/content-analytics-data.git")
-		if _, err := ca(t, day, "pass", "--fake", fakeDir, "--no-push", "--data", data); err == nil || !strings.Contains(err.Error(), "CA_NOW") {
-			t.Fatalf("want a CA_NOW error, got %v", err)
-		}
-	})
-
 	t.Run("a short pass prints only what it did", func(t *testing.T) {
 		fixture := t.TempDir()
 		if err := os.WriteFile(filepath.Join(fixture, "platform.json"), []byte(`{"posts":[

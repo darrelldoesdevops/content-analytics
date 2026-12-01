@@ -110,27 +110,6 @@ func Uncommitted(dir string, paths ...string) ([]string, error) {
 	return files, nil
 }
 
-func PushesToNetwork(dir string) bool {
-	if !isClone(dir) {
-		return false
-	}
-	out, err := git(dir, "remote", "-v")
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		u := fields[1]
-		if !strings.HasPrefix(u, "/") && !strings.HasPrefix(u, ".") && !strings.HasPrefix(u, "file://") {
-			return true
-		}
-	}
-	return false
-}
-
 func isClone(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, ".git"))
 	return err == nil

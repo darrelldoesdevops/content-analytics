@@ -11,7 +11,6 @@ import (
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/datarepo"
-	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/runs"
@@ -19,18 +18,21 @@ import (
 )
 
 func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
-	fakeDir := fs.String("fake", "", "add the made-up collector over this fixture folder, for example testdata/pass/fake")
 	noPush := fs.Bool("no-push", false, "commit what the pass wrote in --data but do not push it")
+	var named []func() ([]pass.Collector, error)
+	for _, add := range passFlags {
+		named = append(named, add(fs))
+	}
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
 	var collectors []pass.Collector
-	if *fakeDir != "" {
-		c, err := fake.New(*fakeDir)
+	for _, get := range named {
+		cs, err := get()
 		if err != nil {
 			return err
 		}
-		collectors = append(collectors, c)
+		collectors = append(collectors, cs...)
 	}
 	return locked(*data, "pass", func() error { return passLocked(*data, collectors, !*noPush, out, now) })
 }

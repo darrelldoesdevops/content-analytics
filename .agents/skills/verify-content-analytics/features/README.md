@@ -7,7 +7,7 @@ The maintained source for verifying what Darrell does with `ca`. Read this index
 - `$RUN`, `$RUN/ca` and `$DATA` exist as the skill's Launch section makes them; the Doctor checks pass.
 - `$DATA` starts empty apart from `.gitignore`. Seed it with the sheet when a recipe says so:
   `CA_NOW="2026-01-05 09:00" "$RUN/ca" import-sheet testdata/t01-sheet.csv --batch t01 --no-push --data "$DATA"`
-- Every command sets `CA_NOW`; the recipes give the value.
+- `$RUN/ca` is the verification build (`-tags verify`). Every command sets `CA_NOW`; the recipes give the value.
 - Never drive the real `data/`.
 
 ## Driving conventions

@@ -40,7 +40,7 @@ Preconditions:
 
 - Without `CA_NOW` the pass uses today's date, finds nothing due in the January 2026 fixtures, and still writes a run record for today. Delete `$DATA` and start again.
 - A day with a run record only gets short passes. To drive a second full pass, use a later `CA_NOW` date or a fresh `$DATA`.
-- `CA_NOW` is refused when `$DATA` has a network remote; the scratch `remote.git` is a local path, so it is allowed.
+- `--fake` and `CA_NOW` exist only in the verification build. With a `ca` built without `-tags verify`, `--fake` is an unknown flag and `CA_NOW` is ignored.
 - A second `ca` against the same `$DATA` while one runs is refused with `ca <command> (pid N) is writing`; run drives one at a time.
 - `testdata/pass/fake` and `testdata/pass/fake-expired` are both source `fake`, so one pass can only run one of them. A skipped and a read source in the same pass is covered by `go test ./internal/pass/`.
 - Run from the repo root: `--fake` and the sheet path are relative.
