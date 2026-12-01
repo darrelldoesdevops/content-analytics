@@ -7,7 +7,7 @@
     "instructions": "Look only at text the diff adds or changes that Darrell reads on the decision page: headings, labels, column names, help text, empty-state text and strings rendered into the page. Ignore code identifiers, comments and styling. Does that text name each idea from the glossary in state.glossary by its glossary term, rather than by a word the glossary lists under Avoid for that term?",
     "criteria": {
       "conforms": "Every word in the added or changed page text that names a glossary idea is the glossary term, for example Observation, Check-in, Multiple or Call.",
-      "violation": "The added or changed page text uses a word the glossary lists under Avoid in place of its term, for example snapshot for Observation, outlier score for Multiple, or verdict for Call.",
+      "violation": "The added or changed page text uses a word the glossary lists under Avoid in place of its term, for example reading for Observation, outlier score for Multiple, or verdict for Call.",
       "not_applicable": "The diff adds or changes no text that is shown on the page, for example only code, comments or styling.",
       "insufficient_context": "The diff shows text but not whether it reaches the page or which glossary idea it names."
     }

@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +22,8 @@ import (
 
 const DefaultURL = "https://api.typesafe.ai"
 
+const CacheFor = 24 * time.Hour
+
 type Client struct {
 	URL      string
 	Key      string
@@ -27,6 +31,29 @@ type Client struct {
 	Attempts int
 	HTTP     *http.Client
 	Sleep    func(time.Duration)
+	Now      func() time.Time
+}
+
+func CheckURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err == nil && u.User == nil && u.RawQuery == "" && u.Fragment == "" {
+		if u.Scheme == "https" && u.Host == "api.typesafe.ai" {
+			return nil
+		}
+		host := u.Hostname()
+		ip := net.ParseIP(host)
+		if (u.Scheme == "http" || u.Scheme == "https") && (host == "localhost" || ip != nil && ip.IsLoopback()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("refusing to send the key to %q: only %s or a loopback address is allowed", raw, DefaultURL)
+}
+
+func (c *Client) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 type Answer struct {
@@ -61,6 +88,9 @@ type apiResponse struct {
 }
 
 func (c *Client) Ask(req *Request) (*Result, error) {
+	if err := CheckURL(c.URL); err != nil {
+		return nil, err
+	}
 	if err := Scan(evidence(req), c.Key); err != nil {
 		return nil, err
 	}
@@ -80,6 +110,7 @@ func (c *Client) Ask(req *Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	res.AskedAt = c.now().UTC().Format(time.RFC3339)
 	if err := c.store(req, res); err != nil {
 		return nil, fmt.Errorf("answers received but not cached: %w", err)
 	}
@@ -154,7 +185,7 @@ func parse(raw []byte, req *Request) (*Result, error) {
 	if r.Model == "" {
 		return nil, errors.New("JEV response has no model")
 	}
-	res := &Result{Model: r.Model, InputTokens: r.Usage.InputTokens, AskedAt: time.Now().UTC().Format(time.RFC3339)}
+	res := &Result{Model: r.Model, InputTokens: r.Usage.InputTokens}
 	for _, q := range req.Asked {
 		a, ok := r.Answers[q.ID]
 		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
@@ -202,6 +233,10 @@ func (c *Client) cached(req *Request, model string) (*Result, bool) {
 	}
 	var res Result
 	if json.Unmarshal(b, &res) != nil || res.Model != model || len(res.Answers) != len(req.Asked) {
+		return nil, false
+	}
+	asked, err := time.Parse(time.RFC3339, res.AskedAt)
+	if err != nil || c.now().Sub(asked) >= CacheFor {
 		return nil, false
 	}
 	res.Cached = true

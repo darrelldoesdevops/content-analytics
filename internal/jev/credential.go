@@ -18,7 +18,7 @@ func LoadKey(envFile string) (string, error) {
 		return "", err
 	}
 	dir, name := filepath.Split(abs)
-	if exec.Command("git", "-C", dir, "check-ignore", "-q", "--", name).Run() != nil {
+	if exec.Command("git", "-C", dir, "check-ignore", "-q", "--no-index", "--", name).Run() != nil {
 		return "", fmt.Errorf("refusing to read %s: it is not ignored by git", envFile)
 	}
 	tracked, err := exec.Command("git", "-C", dir, "ls-files", "--", name).Output()

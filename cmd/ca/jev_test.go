@@ -86,6 +86,19 @@ func TestJEV(t *testing.T) {
 		}
 	})
 
+	t.Run("refuses a non-JEV host before the key is read", func(t *testing.T) {
+		srv, hits := fakeJEV(t, http.StatusOK)
+		args := jevArgs(t, srv, "page-text.diff", "--api", "https://example.com", "--env", filepath.Join(t.TempDir(), ".env"))
+		t.Setenv("TYPESAFE_API_KEY", "")
+		_, err := ca(t, now, args...)
+		if err == nil || !strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "TYPESAFE_API_KEY") || strings.Contains(err.Error(), ".env") {
+			t.Fatalf("err = %v; want a refusal of the host before any key lookup", err)
+		}
+		if hits.Load() != 0 {
+			t.Errorf("%d calls", hits.Load())
+		}
+	})
+
 	t.Run("fails locally without --comment so the writing agent sees it", func(t *testing.T) {
 		srv, _ := fakeJEV(t, http.StatusBadRequest)
 		if _, err := ca(t, now, jevArgs(t, srv, "page-text.diff")...); err == nil {

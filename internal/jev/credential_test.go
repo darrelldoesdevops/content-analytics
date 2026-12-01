@@ -55,8 +55,8 @@ func TestLoadKey(t *testing.T) {
 	t.Run("refuses a .env that is not ignored", func(t *testing.T) {
 		dir := repo(t, "")
 		_, err := jev.LoadKey(filepath.Join(dir, ".env"))
-		if err == nil || strings.Contains(err.Error(), fakeKey) {
-			t.Fatalf("err = %v", err)
+		if err == nil || strings.Contains(err.Error(), fakeKey) || !strings.Contains(err.Error(), "not ignored") {
+			t.Fatalf("err = %v; want a refusal naming the file as not ignored", err)
 		}
 	})
 
@@ -64,8 +64,8 @@ func TestLoadKey(t *testing.T) {
 		dir := repo(t, ".env\n")
 		gitIn(t, dir, "add", "--force", ".env")
 		_, err := jev.LoadKey(filepath.Join(dir, ".env"))
-		if err == nil || strings.Contains(err.Error(), fakeKey) {
-			t.Fatalf("err = %v", err)
+		if err == nil || strings.Contains(err.Error(), fakeKey) || !strings.Contains(err.Error(), "tracked") {
+			t.Fatalf("err = %v; want a refusal naming the file as tracked", err)
 		}
 	})
 

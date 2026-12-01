@@ -25,6 +25,8 @@ docs/rules.md
 **/*token*
 **/*session*
 **/*chrome*
+internal/jev/**
+cmd/ca/jev.go
 
 # The decision page's look
 internal/page/**/*.css

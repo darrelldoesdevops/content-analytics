@@ -6,7 +6,6 @@ on:
 permissions:
   contents: read
   pull-requests: write
-  issues: write
 
 concurrency:
   group: jev-${{ github.event.pull_request.number }}

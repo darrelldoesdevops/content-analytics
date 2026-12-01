@@ -128,6 +128,35 @@ func TestAsk(t *testing.T) {
 		}
 	})
 
+	t.Run("a cached answer expires after 24 hours", func(t *testing.T) {
+		f := newFake(t, "jev-1.14.0")
+		var slept []time.Duration
+		c := client(f, t.TempDir(), &slept)
+		start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+		c.Now = func() time.Time { return start }
+		if _, err := c.Ask(pageRequest(t)); err != nil {
+			t.Fatal(err)
+		}
+		c.Now = func() time.Time { return start.Add(23 * time.Hour) }
+		if res, err := c.Ask(pageRequest(t)); err != nil || !res.Cached {
+			t.Fatalf("23 hours later: cached %v, err %v", res != nil && res.Cached, err)
+		}
+		c.Now = func() time.Time { return start.Add(25 * time.Hour) }
+		if res, err := c.Ask(pageRequest(t)); err != nil || res.Cached {
+			t.Fatalf("25 hours later: cached %v, err %v", res != nil && res.Cached, err)
+		}
+		if f.hits.Load() != 2 {
+			t.Errorf("%d calls, want 2", f.hits.Load())
+		}
+	})
+
+	t.Run("refuses a URL that is not the JEV API or loopback", func(t *testing.T) {
+		c := &jev.Client{URL: "https://example.com", Key: fakeKey}
+		if _, err := c.Ask(pageRequest(t)); err == nil {
+			t.Fatal("sent the key to another host")
+		}
+	})
+
 	t.Run("backs off on 429 and 5xx, then succeeds", func(t *testing.T) {
 		f := newFake(t, "jev-1.14.0", http.StatusTooManyRequests, http.StatusServiceUnavailable)
 		var slept []time.Duration
@@ -209,6 +238,27 @@ func TestScan(t *testing.T) {
 	}
 	if err := jev.Scan(readFile(t, filepath.Join("..", "..", "testdata", "jev", "page-text.diff")), fakeKey); err != nil {
 		t.Errorf("the made-up page diff failed the scan: %v", err)
+	}
+}
+
+func TestCheckURL(t *testing.T) {
+	for u, ok := range map[string]bool{
+		"https://api.typesafe.ai":       true,
+		"https://api.typesafe.ai/":      true,
+		"http://127.0.0.1:4100":         true,
+		"http://localhost:4100":         true,
+		"http://[::1]:4100":             true,
+		"http://api.typesafe.ai":        false,
+		"https://api.typesafe.ai.evil":  false,
+		"https://evil.example.com":      false,
+		"https://user@api.typesafe.ai":  false,
+		"ftp://127.0.0.1":               false,
+		"https://api.typesafe.ai:8443/": false,
+		"not a url":                     false,
+	} {
+		if err := jev.CheckURL(u); (err == nil) != ok {
+			t.Errorf("CheckURL(%q) = %v, want allowed %v", u, err, ok)
+		}
 	}
 }
 

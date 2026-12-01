@@ -85,6 +85,9 @@ func jevRequest(f jevFlags) (*jev.Request, error) {
 }
 
 func jevAsk(f jevFlags, req *jev.Request) (*jev.Result, error) {
+	if err := jev.CheckURL(*f.api); err != nil {
+		return nil, err
+	}
 	key := os.Getenv(jev.KeyName)
 	if key == "" {
 		var err error
