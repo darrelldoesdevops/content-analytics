@@ -93,7 +93,7 @@ func TestRead(t *testing.T) {
 		lineWith(t, out, "7d", "shares", "9", "175.0h", "daily", "studio_export")
 	})
 
-	t.Run("warns when taken just before a check-in", func(t *testing.T) {
+	t.Run("warns just before a check-in", func(t *testing.T) {
 		data := t.TempDir()
 		day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
 		mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
@@ -148,7 +148,7 @@ func TestRead(t *testing.T) {
 		lineWith(t, out, "t01-A2-youtube", "24h", "read", "1234")
 	})
 
-	t.Run("a correction keeps the publish time it replaces", func(t *testing.T) {
+	t.Run("a correction keeps the publish time", func(t *testing.T) {
 		data := t.TempDir()
 		day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
 		mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
@@ -190,7 +190,7 @@ func TestShow(t *testing.T) {
 		}
 	})
 
-	t.Run("says past limit only once the limit passes", func(t *testing.T) {
+	t.Run("past limit only after the limit", func(t *testing.T) {
 		data := t.TempDir()
 		day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
 		mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)

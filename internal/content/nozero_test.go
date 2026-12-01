@@ -11,7 +11,7 @@ import (
 )
 
 func TestZeroDefaults(t *testing.T) {
-	t.Run("no metric in the module can default to zero", func(t *testing.T) {
+	t.Run("the module has none", func(t *testing.T) {
 		root := filepath.Join("..", "..")
 		fset := token.NewFileSet()
 		checked := 0

@@ -120,7 +120,7 @@ func TestRebuild(t *testing.T) {
 		}
 	})
 
-	t.Run("a read past the limit stays in numbers with its real age", func(t *testing.T) {
+	t.Run("a late read stays in numbers", func(t *testing.T) {
 		db := rebuilt(t, dataWithSheet(t))
 		var value, age float64
 		err := db.QueryRow(`SELECT value, age_hours FROM numbers WHERE post_id = 't01-A1-youtube' AND metric = 'views'`).Scan(&value, &age)
@@ -132,7 +132,7 @@ func TestRebuild(t *testing.T) {
 		}
 	})
 
-	t.Run("a manual read lands at its check-in and can set the publish time", func(t *testing.T) {
+	t.Run("a manual read sets its check-in", func(t *testing.T) {
 		data := dataWithSheet(t)
 		var nums content.Numbers
 		nums.Set("views", 640)
@@ -150,7 +150,7 @@ func TestRebuild(t *testing.T) {
 		}
 	})
 
-	t.Run("a later entry of the same moment replaces the earlier one", func(t *testing.T) {
+	t.Run("a later entry of a moment wins", func(t *testing.T) {
 		data := dataWithSheet(t)
 		readAt := time.Date(2026, 1, 7, 17, 30, 0, 0, content.Pacific)
 		for i, v := range []float64{64, 640} {

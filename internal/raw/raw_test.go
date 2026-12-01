@@ -63,7 +63,7 @@ func TestParseSheet(t *testing.T) {
 		}
 	})
 
-	t.Run("keeps blank cells missing and zeros as zero", func(t *testing.T) {
+	t.Run("blanks stay missing, zeros stay zero", func(t *testing.T) {
 		set, err := ParseSheet(readSheet(t), "t01", "raw/sheet/2026-01-04/t01.csv")
 		if err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func TestParseSheet(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses a column it does not know", func(t *testing.T) {
+	t.Run("refuses an unknown column", func(t *testing.T) {
 		b := strings.Replace(string(readSheet(t)), "engaged_views", "mystery_views", 1)
 		if _, err := ParseSheet([]byte(b), "t01", "x.csv"); err == nil {
 			t.Fatal("an unknown column would be silently dropped")
@@ -152,7 +152,7 @@ func TestImportSheet(t *testing.T) {
 		}
 	})
 
-	t.Run("an edited sheet the same day keeps both copies", func(t *testing.T) {
+	t.Run("an edited sheet keeps both copies", func(t *testing.T) {
 		data := t.TempDir()
 		first, _, err := ImportSheet(data, sheetPath, "t01", now)
 		if err != nil {
@@ -296,7 +296,7 @@ func TestLoad(t *testing.T) {
 		}
 	})
 
-	t.Run("a replacing read drops the one it names", func(t *testing.T) {
+	t.Run("a replacing read drops the old one", func(t *testing.T) {
 		data := t.TempDir()
 		if _, _, err := ImportSheet(data, sheetPath, "t01", now); err != nil {
 			t.Fatal(err)
@@ -332,7 +332,7 @@ func TestLoad(t *testing.T) {
 		}
 	})
 
-	t.Run("the most recently entered publish time wins", func(t *testing.T) {
+	t.Run("the last entered publish time wins", func(t *testing.T) {
 		data := t.TempDir()
 		if _, _, err := ImportSheet(data, sheetPath, "t01", now); err != nil {
 			t.Fatal(err)

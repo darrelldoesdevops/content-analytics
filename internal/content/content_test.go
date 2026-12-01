@@ -29,7 +29,7 @@ func find(t *testing.T, obs []Observation, checkIn string, m Metric) Observation
 }
 
 func TestObserve(t *testing.T) {
-	t.Run("takes the first number at or after the check-in age", func(t *testing.T) {
+	t.Run("takes the first number at or after the age", func(t *testing.T) {
 		post := Post{ID: "t01-A1-tiktok", Platform: TikTok, Published: &published}
 		obs := Observe(post, []Number{
 			poll(post.ID, "views", 900, 23.5),
@@ -53,7 +53,7 @@ func TestObserve(t *testing.T) {
 		}
 	})
 
-	t.Run("leaves the check-in missing when the only read is past its limit", func(t *testing.T) {
+	t.Run("a read past the limit leaves it missing", func(t *testing.T) {
 		post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
 		o := find(t, Observe(post, []Number{poll(post.ID, "views", 2200, 73)}), "24h", "views")
 		if o.Status != NotYetRead || o.Number != nil {
@@ -79,7 +79,7 @@ func TestObserve(t *testing.T) {
 		}
 	})
 
-	t.Run("counts an in-limit daily bucket fetched past the limit", func(t *testing.T) {
+	t.Run("counts a late-fetched in-limit bucket", func(t *testing.T) {
 		post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
 		late := poll(post.ID, "shares", 9, 230)
 		bucket := dailyShares(post.ID, 7, time.Date(2026, 1, 13, 0, 0, 0, 0, Pacific), time.Date(2026, 1, 16, 9, 0, 0, 0, Pacific))
@@ -89,7 +89,7 @@ func TestObserve(t *testing.T) {
 		}
 	})
 
-	t.Run("caps a daily bucket by the end of its last day", func(t *testing.T) {
+	t.Run("caps a daily bucket by its last day", func(t *testing.T) {
 		post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
 		bucket := dailyShares(post.ID, 7, time.Date(2026, 1, 14, 0, 0, 0, 0, Pacific), time.Date(2026, 1, 15, 9, 0, 0, 0, Pacific))
 		if o := find(t, Observe(post, []Number{bucket}), "7d", "shares"); o.Status != NotYetRead || o.Number != nil {
@@ -111,7 +111,7 @@ func TestObserve(t *testing.T) {
 		}
 	})
 
-	t.Run("keeps a number the platform list does not expect", func(t *testing.T) {
+	t.Run("keeps an unexpected metric", func(t *testing.T) {
 		post := Post{ID: "t01-A1-instagram", Platform: Instagram, Published: &published}
 		o := find(t, Observe(post, []Number{poll(post.ID, "completion_percent", 40, 170)}), "7d", "completion_percent")
 		if o.Status != Read {
@@ -150,7 +150,7 @@ func TestObserve(t *testing.T) {
 		}
 	})
 
-	t.Run("reads nothing without any publish time", func(t *testing.T) {
+	t.Run("reads nothing without a publish time", func(t *testing.T) {
 		post := Post{ID: "t01-A1-tiktok", Platform: TikTok}
 		o := find(t, Observe(post, []Number{poll(post.ID, "views", 10, 25)}), "24h", "views")
 		if o.Status != NotYetRead || o.Due != nil {
