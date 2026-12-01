@@ -426,7 +426,7 @@ func sourcesSkipped(tx *sql.Tx, now time.Time) ([]skipped, error) {
 			return nil, err
 		}
 		if !last.Valid {
-			s.DaysUnreadMissing = "never read"
+			s.DaysUnreadMissing = notYetRead
 			out = append(out, s)
 			continue
 		}

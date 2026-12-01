@@ -21,6 +21,7 @@ func servedData(t *testing.T) string {
 	apr := time.Date(2026, 4, 20, 9, 0, 0, 0, content.Pacific)
 	mustCa(t, apr, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
 	mustCa(t, apr, "register", "../../testdata/t01", "--data", data)
+	mustCa(t, apr, "read", "t01-A1", "instagram", "--views", "0", "--likes", "0", "--at", "2026-01-12 18:00", "--data", data)
 	mustCa(t, apr, "import-sheet", "../../testdata/t02-sheet.csv", "--batch", "t02", "--data", data)
 	mustCa(t, apr, "import-sheet", "../../testdata/t03-sheet.csv", "--batch", "t03", "--data", data)
 	mustCa(t, apr, "read", "t03-Q1", "youtube", "--views", "300", "--at", "2026-03-22 07:00", "--data", data)
@@ -275,6 +276,38 @@ func TestServePiece(t *testing.T) {
 		}
 	})
 
+	t.Run("a per-view rate over 0 views is null with views is 0", func(t *testing.T) {
+		likes := numberOf(t, cell(t, s.ok(mar28, "/api/pieces/t01-A1"), "t01-A1-instagram", "7d"), "likes_per_view")
+		if likes["value"] != nil || likes["value_missing"] != "views is 0" || likes["multiple_missing"] != "views is 0" {
+			t.Errorf("likes per view over 0 views: %v", likes)
+		}
+	})
+
+	t.Run("every missing reason is one the package documents", func(t *testing.T) {
+		documented := map[string]bool{"not yet read": true, "past limit": true, "no baseline yet": true, "no publish time": true, "views is 0": true, "not registered": true}
+		var walk func(v any)
+		walk = func(v any) {
+			switch v := v.(type) {
+			case map[string]any:
+				for k, x := range v {
+					if r, ok := x.(string); ok && strings.HasSuffix(k, "_missing") && !documented[r] {
+						t.Errorf("%s: undocumented reason %q", k, r)
+					}
+					walk(x)
+				}
+			case []any:
+				for _, x := range v {
+					walk(x)
+				}
+			}
+		}
+		walk(s.ok(mar28, "/api/home"))
+		walk(s.ok(time.Date(2026, 11, 28, 12, 0, 0, 0, content.Pacific), "/api/home"))
+		for _, path := range []string{"/api/pieces/t03-Q1", "/api/pieces/t01-A1", "/api/pieces/t01-A3", "/api/pieces/t03-Q3"} {
+			walk(s.ok(mar28, path))
+		}
+	})
+
 	t.Run("a late read keeps the age it was actually read at", func(t *testing.T) {
 		views := numberOf(t, cell(t, s.ok(mar28, "/api/pieces/t03-Q1"), "t03-Q1-youtube", "24h"), "views")
 		want(t, views, "value", 300, "age_read_hours", 38, "late", true, "read_at", "2026-03-22T07:00:00-07:00", "source", "manual")
@@ -324,6 +357,15 @@ func TestServeOpensReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
+	ro, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ro.Exec(`INSERT INTO calls (made_on, batch, check_in, recorded_at) VALUES ('2026-03-27', 't02', '7d', '2026-03-27T17:00:00Z')`)
+	_ = ro.Close()
+	if err == nil || !strings.Contains(err.Error(), "readonly") {
+		t.Fatalf("the handle serve reads through took a write: %v", err)
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)

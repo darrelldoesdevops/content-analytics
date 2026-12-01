@@ -1,6 +1,6 @@
 # Serve
 
-`ca serve` answers the decision page's home screen and Piece screen as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no publish time`, `no baseline yet`, `not registered`), never `0`.
+`ca serve` answers the decision page's home screen and Piece screen as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`), never `0`.
 
 ## Sub-features
 

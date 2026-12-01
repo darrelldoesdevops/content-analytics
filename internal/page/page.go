@@ -6,8 +6,10 @@
 // advice or flags.
 //
 // A number that is missing is JSON null, and the field beside it named
-// <field>_missing says why: "not yet read", "past limit", "no publish time",
-// "no baseline yet" or "not registered". A missing number is never 0.
+// <field>_missing says why, always one of: "not yet read", "past limit",
+// "no baseline yet", "no publish time" (the Post's age is unknown), "views is
+// 0" (a per-view rate with nothing to divide by) or "not registered" (a Piece
+// with no Labels). A missing number is never 0.
 package page
 
 import (
@@ -29,6 +31,7 @@ const (
 	pastLimit     = "past limit"
 	noPublishTime = "no publish time"
 	noBaseline    = "no baseline yet"
+	noViews       = "views is 0"
 )
 
 var errNotFound = errors.New("not found")

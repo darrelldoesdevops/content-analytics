@@ -186,7 +186,7 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 				} else {
 					why := missing
 					if readIn(obs, c.Name, "views") && readIn(obs, c.Name, string(pv.Of)) {
-						why = "views is 0"
+						why = noViews
 					}
 					n.ValueMissing, n.MultipleMissing = why, why
 				}
