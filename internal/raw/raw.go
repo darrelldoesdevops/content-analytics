@@ -25,6 +25,7 @@ type Read struct {
 	Kind        content.Kind
 	Source      content.Source
 	PublishedAt *time.Time
+	URL         string
 	EnteredAt   *time.Time
 	Replaces    string
 	Numbers     content.Numbers
@@ -177,16 +178,23 @@ func mergePosts(posts []content.Post, reads []Read) []content.Post {
 			cur.Published = p.Published
 		}
 	}
-	var published []Read
+	var entered []Read
 	for _, r := range reads {
-		if r.PublishedAt != nil && r.EnteredAt != nil {
-			published = append(published, r)
+		if r.EnteredAt != nil {
+			entered = append(entered, r)
 		}
 	}
-	sort.SliceStable(published, func(i, j int) bool { return published[i].EnteredAt.Before(*published[j].EnteredAt) })
-	for _, r := range published {
-		if p, ok := byID[r.Post]; ok {
+	sort.SliceStable(entered, func(i, j int) bool { return entered[i].EnteredAt.Before(*entered[j].EnteredAt) })
+	for _, r := range entered {
+		p, ok := byID[r.Post]
+		if !ok {
+			continue
+		}
+		if r.PublishedAt != nil {
 			p.Published = r.PublishedAt
+		}
+		if r.URL != "" {
+			p.URL = r.URL
 		}
 	}
 	sort.Slice(order, func(i, j int) bool { return order[i] < order[j] })

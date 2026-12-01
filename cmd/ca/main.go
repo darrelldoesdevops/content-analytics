@@ -28,7 +28,7 @@ func main() {
 
 const usage = `usage:
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
-  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--replaces RAW-PATH] [--no-push]
+  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
   ca rebuild
   ca show [batch|piece|post]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
@@ -152,6 +152,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	through := fs.String("through", "", "last Pacific day a daily bucket covers; makes this a daily bucket")
 	source := fs.String("source", string(content.Manual), "manual, studio_export or api")
 	published := fs.String("published-at", "", "the Post's actual publish time, if known")
+	link := fs.String("url", "", "the Post's current link, for example after a re-upload")
 	replaces := fs.String("replaces", "", "path of an earlier manual Raw read this one corrects")
 	noPush := fs.Bool("no-push", false, noPushUsage)
 	var nums content.Numbers
@@ -177,7 +178,12 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if err != nil {
 		return err
 	}
-	e := raw.Entry{Platform: platform, ReadAt: now, Numbers: nums, Replaces: *replaces}
+	e := raw.Entry{Platform: platform, ReadAt: now, Numbers: nums, URL: *link, Replaces: *replaces}
+	if e.URL != "" {
+		if err := raw.CheckURL(e.URL); err != nil {
+			return fmt.Errorf("--%w", err)
+		}
+	}
 	if e.Source, err = content.ParseSource(*source); err != nil {
 		return err
 	}
@@ -227,6 +233,9 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		if e.PublishedAt == nil {
 			e.PublishedAt = old.PublishedAt
 		}
+		if e.URL == "" {
+			e.URL = old.URL
+		}
 	}
 	if err := checkAfterPublish(p, e); err != nil {
 		return err
@@ -264,7 +273,7 @@ func metricFlags() string {
 		}
 		fmt.Fprintf(&b, "  --%-46s %-8s %s\n", strings.ReplaceAll(string(m.Name), "_", "-"), m.Unit, strings.Join(on, " "))
 	}
-	b.WriteString("other flags: --at TIME, --through YYYY-MM-DD (daily bucket), --source manual|studio_export|api, --published-at TIME, --replaces RAW-PATH, --no-push")
+	b.WriteString("other flags: --at TIME, --through YYYY-MM-DD (daily bucket), --source manual|studio_export|api, --published-at TIME, --url LINK, --replaces RAW-PATH, --no-push")
 	return b.String()
 }
 
