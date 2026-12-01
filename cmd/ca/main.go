@@ -226,7 +226,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if err != nil {
 		return err
 	}
-	out.printf("wrote %s (%d numbers; any not due at a Check-in stay in the numbers table)\n", rel, nums.Len())
+	out.printf("wrote %s with %d number(s); any not due at a Check-in stay in the numbers table\n", rel, nums.Len())
 	if err := rebuild(out, *data); err != nil {
 		return err
 	}
