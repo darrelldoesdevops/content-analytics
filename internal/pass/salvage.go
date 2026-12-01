@@ -16,9 +16,10 @@ import (
 // ignores it and no pass commits it.
 const DamagedDir = "_damaged"
 
-// Salvage sorts the files an earlier run left uncommitted in raw/ and runs/
-// (relative to dataDir) into those that load with everything already there,
-// to be committed, and those that do not, which it moves to DamagedDir. Temp
+// Salvage sorts the archived responses an earlier run left uncommitted in
+// raw/ (relative to dataDir) into those that parse and put together with the
+// rest of the archive, to be recorded and committed, and those that do not,
+// which it moves to DamagedDir. Temp
 // files from an interrupted write are deleted: they never took a real name.
 // If the data folder does not load even without the left-over files, nothing
 // is moved and the error is returned.

@@ -25,18 +25,21 @@ import (
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
+	"github.com/darrelldoesdevops/content-analytics/internal/runs"
 
 	_ "modernc.org/sqlite"
 )
 
 const File = "store.sqlite"
 
-// ContractVersion is the store's PRAGMA user_version: the number of
-// migrations applied. A migration adds tables or columns; renaming or
-// removing a contract column needs Darrell.
-const ContractVersion = len(migrations)
+// ContractVersion is the store's PRAGMA user_version. It goes up when a
+// contract table or column is renamed or removed, never when one is added.
+// The migrations a store has had are in schema_migrations.
+const ContractVersion = 1
 
-var migrations = [...]string{schema}
+var migrations = []string{schema}
+
+const busy = "_pragma=busy_timeout(5000)"
 
 type Summary struct {
 	Posts    int
@@ -46,6 +49,11 @@ type Summary struct {
 
 // ErrFileBuilt is a store.sqlite made before the store was the record.
 var ErrFileBuilt = errors.New("store.sqlite was built from data/raw/ before the store became the record; run ca rebuild once to import data/raw/ into it")
+
+// ErrMissing is a data folder whose store.sql holds the record while
+// store.sqlite is gone: writing would start an empty store and dump it over
+// the committed one.
+var ErrMissing = errors.New("store.sqlite is missing but store.sql holds the record; run ca restore first")
 
 func Rebuild(dataDir string) (Summary, error) {
 	parts, err := raw.LoadParts(dataDir)
@@ -64,7 +72,7 @@ func HoldsRecord(dataDir string) (bool, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&"+busy)
 	if err != nil {
 		return false, err
 	}
@@ -105,11 +113,22 @@ func replace(dataDir string, fill func(*sql.DB) (Summary, error)) (Summary, erro
 		_ = os.Remove(tmp)
 		return Summary{}, err
 	}
-	return sum, os.Rename(tmp, filepath.Join(dataDir, File))
+	return sum, swapIn(dataDir, tmp)
+}
+
+func swapIn(dataDir, tmp string) error {
+	final := filepath.Join(dataDir, File)
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		_ = os.Remove(tmp + suffix)
+		if err := os.Remove(final + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Rename(tmp, final)
 }
 
 func openRW(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&"+busy)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +141,7 @@ func Open(dataDir string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("%s: %w (run ca restore to make it from store.sql, or ca rebuild to import data/raw/ once)", path, err)
 	}
-	return sql.Open("sqlite", "file:"+path+"?mode=ro")
+	return sql.Open("sqlite", "file:"+path+"?mode=ro&"+busy)
 }
 
 // OpenRecord opens data/store.sqlite for writing, making it and applying any
@@ -130,6 +149,11 @@ func Open(dataDir string) (*sql.DB, error) {
 func OpenRecord(dataDir string) (*sql.DB, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, File)); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(dataDir, DumpFile)); err == nil {
+			return nil, ErrMissing
+		}
 	}
 	db, err := openRW(filepath.Join(dataDir, File))
 	if err != nil {
@@ -143,23 +167,26 @@ func OpenRecord(dataDir string) (*sql.DB, error) {
 }
 
 func migrate(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+	var tracked, files int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tracked); err != nil {
 		return err
 	}
-	if v > 0 {
-		var n int
-		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'raw_reads'`).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'posts'`).Scan(&files); err != nil {
+		return err
+	}
+	applied := 0
+	switch {
+	case tracked == 0 && files > 0:
+		return ErrFileBuilt
+	case tracked > 0:
+		if err := db.QueryRow(`SELECT COALESCE(max(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
 			return err
 		}
-		if n == 0 {
-			return ErrFileBuilt
-		}
 	}
-	if v > len(migrations) {
-		return fmt.Errorf("store.sqlite is at migration %d but this ca knows only %d; update ca", v, len(migrations))
+	if applied > len(migrations) {
+		return fmt.Errorf("store.sqlite has had %d migrations but this ca knows only %d; update ca", applied, len(migrations))
 	}
-	for i := v; i < len(migrations); i++ {
+	for i := applied; i < len(migrations); i++ {
 		tx, err := db.Begin()
 		if err != nil {
 			return err
@@ -168,7 +195,11 @@ func migrate(db *sql.DB) error {
 			_ = tx.Rollback()
 			return fmt.Errorf("migration %d: %w", i+1, err)
 		}
-		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, i+1, recTime(time.Now())); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", ContractVersion)); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -195,7 +226,7 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 		return Summary{}, err
 	}
 	for _, r := range set.Runs {
-		if err := putRun(tx, r, at); err != nil {
+		if err := putPass(tx, r, runs.FromSources(r), at); err != nil {
 			return Summary{}, err
 		}
 	}
@@ -398,8 +429,8 @@ func loadPass(tx *sql.Tx, set raw.Set) error {
 			if n, ok := s.DaysUnread(r.Date); ok {
 				days = n
 			}
-			if _, err := tx.Exec(`INSERT INTO daily_pass_sources (pass_date, source, status, reason, last_read_on, days_unread, listed, due_reads, raw_reads, run_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				r.Date, s.Source, string(s.Status), nullable(s.Reason), nullable(s.LastReadOn), days, s.Listed, len(s.Due), len(s.RawReads), "run_records/"+r.Date); err != nil {
+			if _, err := tx.Exec(`INSERT INTO daily_pass_sources (pass_date, source, status, reason, last_read_on, days_unread, listed, due_reads, raw_reads, archived_responses, run_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				r.Date, s.Source, string(s.Status), nullable(s.Reason), nullable(s.LastReadOn), days, s.Listed, len(s.Due), s.Reads, len(s.Archived), "run_records/"+r.Date); err != nil {
 				return fmt.Errorf("%s: %w", r.Path, err)
 			}
 		}

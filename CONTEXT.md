@@ -4,17 +4,17 @@ The repeating unit of this repo, run by the one binary `ca` on Darrell's Mac. **
 
 | Guard | How |
 |---|---|
-| Reads | Each Raw read is a row in `raw_reads` (numbers in `raw_read_numbers`). Triggers refuse UPDATE and DELETE on every record table. A wrong read is corrected by inserting one whose `replaces_id` names it. |
+| Reads | Each Raw read is a row in `raw_reads` (numbers in `raw_read_numbers`). Triggers refuse UPDATE, DELETE and any insert over an existing key (REPLACE, INSERT OR REPLACE, upsert) on every record table. A wrong read is corrected by inserting one whose `replaces_id` names it. |
 | Worked-out values | `pieces`, `posts`, `numbers`, `observations`, `multiples`, `piece_labels`, `daily_pass_sources` and the catalog are recomputed from the record after every write, or by `ca recompute` after a fix by SQL. Never edit them. |
-| Backup | After every write, `data/store.sql` (the record tables, in a fixed order) is committed and pushed with the archived responses. `ca restore` makes `store.sqlite` from it. |
+| Backup | After every write, `ca recompute` included, `data/store.sql` (the record tables, in a fixed order) is committed and pushed with the archived responses. `ca restore` makes `store.sqlite` from it. Every writer refuses when `store.sqlite` is missing beside `store.sql`, and a dump with fewer record rows than the committed one is refused. |
 | Response archive | Each response (sheet, typed read, `pieces.json` and `labels.yaml`, collector response) is still saved under `data/raw/` exactly as it arrived. `ca rebuild` imports the archive into a new store: the one-time import, and the second recovery path (it drops what only the store holds: run records, Calls, reads added by SQL). |
-| Schema | Ordered migrations tracked by `PRAGMA user_version`; contract tables change only additively without Darrell. |
+| Schema | `PRAGMA user_version` is the contract version; ordered migrations are tracked in `schema_migrations`. Contract tables change only additively without Darrell. Every open waits up to 5 s for a lock. |
 
 Stage order lives here, not in folder names: Go package names can't start with a digit.
 
 | # | Stage | Run by | Reads | Writes | Check |
 |---|---|---|---|---|---|
-| 1 | Collect | `ca pass`, `ca read`, `ca import-sheet`, `ca register` | Platform APIs, Studio exports, checkout, the content creation repo | Archive under `data/raw/<source>/<YYYY-MM-DD>/…`; rows in the record tables, including `run_records` | Every Raw read parses and puts together before it is inserted; a skipped source says why (for example, an expired login). |
+| 1 | Collect | `ca pass`, `ca read`, `ca import-sheet`, `ca register` | Platform APIs, Studio exports, checkout, the content creation repo | Archive under `data/raw/<source>/<YYYY-MM-DD>/…`; rows in the record tables, including `daily_passes` and one `run_records` row per attempt | Every Raw read parses and puts together before it is inserted; a skipped source says why (for example, an expired login). |
 | 2 | Recompute | The end of every write, and `ca recompute` | The record tables | The worked-out tables, then `data/store.sql` | A restore from `store.sql` shows the same, the contract tables match the description table, and no missing number is stored as 0. |
 | 3 | Serve | `ca serve` | `data/store.sqlite` | The page | The verify skill drives it end to end. |
 
@@ -24,18 +24,18 @@ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the a
 |---|---|
 | Lost or broken `store.sqlite` | `ca restore` (refuses if `store.sqlite` holds rows `store.sql` lacks; `--force` drops them) |
 | Lost or broken `store.sql` too | `ca rebuild --force` from `data/raw/` |
-| After a fix by SQL | `ca recompute`, then any write (or `ca pass`) dumps and commits it |
+| After a fix by SQL | `ca recompute` (recomputes, dumps, commits and pushes) |
 
 ## How `ca pass` runs
 
 | Step | What happens |
 |---|---|
 | Catch up | Take the lock (every command that writes takes it), record and commit any archived response an earlier run left uncommitted (one that does not parse, or that the store will not take, is moved to `data/_damaged/`, reported and never committed; every write is atomic, so a crash leaves only dot-named temp files, which are deleted), dump and commit the store, and push if `data/` is ahead of its remote. |
-| Full or short? | No run record for today (Pacific day) in `run_records`: a full pass. Otherwise a short pass: retry only sources skipped or failed earlier today, and read only due Check-ins that became due since the full pass or whose limit passes before 9:00 tomorrow. It prints only what it did; the run record keeps every attempt (time, source, outcome, reason). A short pass with nothing to do writes and commits nothing. |
+| Full or short? | No `daily_passes` row for today (Pacific day): a full pass. Otherwise a short pass: retry only sources skipped or failed earlier today, and read only due Check-ins that became due since the full pass or whose limit passes before 9:00 tomorrow. It prints only what it did; `run_records` keeps every attempt (time, source, outcome, reason). A short pass with nothing to do writes and commits nothing. |
 | List | Each collector (`pass.Collector` in `internal/pass`) lists its Posts. A known link (sheet, `ca read --url`, a Batch's `pieces.json`) is that Post; any other is the only Post of its own Piece outside any Batch, until it is linked. |
 | Read | Only due Check-ins: past the Check-in's age, inside its limit, the Post has a link, and no collector read serves it while a number it judges is still unread (a views-only `ca read` does not stop the collector). 24h views come from Platform history. |
 | Skip | A collector returning `pass.Skip(reason)` (or failing) is recorded as skipped with its reason and last read day; the others still run. |
-| Record | Each response is archived, then inserted and recomputed in one transaction; a response the store will not take is moved to `data/_damaged/` and the source is recorded as failed. Then the day's run record goes into `run_records`, `store.sql` is written, and both are committed and pushed in `data/`. |
+| Record | Each response is archived, then inserted and recomputed in one transaction; a response the store will not take is moved to `data/_damaged/` and the source is recorded as failed. Then the pass's attempts go into `run_records`, `store.sql` is written, and both are committed and pushed in `data/`. |
 
 No real collector exists yet. `ca` holds product code only: the made-up collector (`internal/fake`, `ca pass --fake DIR`) and the `CA_NOW` clock exist only in the verification build, `go build -tags verify ./cmd/ca`, which the verify skill and tests use. `testdata/pass/fake` reads; `testdata/pass/fake-expired` is always skipped. A test builds the default `ca` and checks it has neither.
 

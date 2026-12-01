@@ -6,8 +6,6 @@
 package runs
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -34,15 +32,17 @@ type Source struct {
 	Listed     int       `json:"listed"`
 	NewPosts   []string  `json:"new_posts,omitempty"`
 	Due        []DueRead `json:"due,omitempty"`
-	RawReads   []string  `json:"raw_reads,omitempty"`
+	Reads      int       `json:"reads"`
+	Archived   []string  `json:"archived,omitempty"`
 }
 
 // Attempt is one try at one source in one pass that day: the full pass, a
 // short pass retrying a skipped source, or a short pass reading Check-ins
 // that became due since the full pass or would close before tomorrow's.
 type Attempt struct {
-	At   time.Time `json:"at"`
-	Pass string    `json:"pass"`
+	At          time.Time `json:"at"`
+	PassStarted time.Time `json:"pass_started_at"`
+	Pass        string    `json:"pass"`
 	Source
 }
 
@@ -90,25 +90,54 @@ func LastRead(records []Record, source string) string {
 	return last
 }
 
-// Encode checks a record and turns it into the one-line JSON the store keeps
-// in run_records.
-func Encode(r Record) ([]byte, error) {
-	if err := r.check(); err != nil {
-		return nil, err
+// Fold puts a day's record together from its attempts, in the order they
+// were made: a full or retry attempt sets where its source stands; a
+// late_reads attempt adds its due Check-ins, Raw reads and archived responses, and a skipped one
+// also sets the source skipped. Every short pass's start is in ShortPasses.
+func Fold(date string, started, finished time.Time, attempts []Attempt) Record {
+	r := Record{Date: date, StartedAt: started, FinishedAt: finished, Attempts: attempts}
+	index := map[string]int{}
+	seen := map[time.Time]bool{}
+	for _, a := range attempts {
+		if a.Pass != FullPass && !seen[a.PassStarted] {
+			seen[a.PassStarted] = true
+			r.ShortPasses = append(r.ShortPasses, a.PassStarted)
+		}
+		i, ok := index[a.Source.Source]
+		if !ok {
+			index[a.Source.Source] = len(r.Sources)
+			r.Sources = append(r.Sources, a.Source)
+			continue
+		}
+		if a.Pass != LateReads {
+			r.Sources[i] = a.Source
+			continue
+		}
+		s := &r.Sources[i]
+		s.Due = append(s.Due, a.Due...)
+		s.Reads += a.Reads
+		s.Archived = append(s.Archived, a.Archived...)
+		if a.Status == Skipped {
+			s.Status, s.Reason, s.LastReadOn = a.Status, a.Reason, a.LastReadOn
+		}
 	}
-	return json.Marshal(r)
+	return r
 }
 
-func Decode(b []byte, path string) (Record, error) {
-	var r Record
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&r); err != nil {
-		return Record{}, fmt.Errorf("%s: %w", path, err)
+// FromSources is one full attempt per source, for a record written with its
+// sources but no attempts.
+func FromSources(r Record) []Attempt {
+	if len(r.Attempts) > 0 {
+		return r.Attempts
 	}
-	r.Path = path
-	return r, r.check()
+	out := make([]Attempt, len(r.Sources))
+	for i, s := range r.Sources {
+		out[i] = Attempt{At: r.StartedAt, PassStarted: r.StartedAt, Pass: FullPass, Source: s}
+	}
+	return out
 }
+
+func (r Record) Validate() error { return r.check() }
 
 func (r Record) check() error {
 	if _, err := time.Parse(time.DateOnly, r.Date); err != nil {

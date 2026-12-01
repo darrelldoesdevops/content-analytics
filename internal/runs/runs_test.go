@@ -12,29 +12,24 @@ func TestRecords(t *testing.T) {
 	start := time.Date(2026, 1, 13, 9, 0, 0, 0, content.Pacific)
 	day := Day(start)
 
-	t.Run("an encoded record decodes back", func(t *testing.T) {
-		r := Record{Date: day, StartedAt: start, FinishedAt: start.Add(time.Minute), Sources: []Source{
-			{Source: "fake", Status: Read, LastReadOn: day, Listed: 3, NewPosts: []string{"youtubeb1-youtube"},
-				Due: []DueRead{{Post: "t01-A2-tiktok", CheckIn: "7d"}}, RawReads: []string{"raw/fake/2026-01-13/090000-read.json"}},
-			{Source: "tiktok", Status: Skipped, Reason: "expired login"},
-		}}
-		r.Attempts = []Attempt{{At: start, Pass: FullPass, Source: r.Sources[1]}}
-		b, err := Encode(r)
-		if err != nil {
-			t.Fatal(err)
+	t.Run("a day's record folds from its attempts", func(t *testing.T) {
+		noon := start.Add(3 * time.Hour)
+		evening := start.Add(9 * time.Hour)
+		attempts := []Attempt{
+			{At: start, PassStarted: start, Pass: FullPass, Source: Source{Source: "tiktok", Status: Skipped, Reason: "expired login", LastReadOn: "2026-01-10"}},
+			{At: start, PassStarted: start, Pass: FullPass, Source: Source{Source: "fake", Status: Read, LastReadOn: day, Due: []DueRead{{Post: "a", CheckIn: "7d"}}, Archived: []string{"r1"}}},
+			{At: noon, PassStarted: noon, Pass: RetryPass, Source: Source{Source: "tiktok", Status: Read, LastReadOn: day, Listed: 2}},
+			{At: evening, PassStarted: evening, Pass: LateReads, Source: Source{Source: "fake", Status: Read, LastReadOn: day, Due: []DueRead{{Post: "b", CheckIn: "24h"}}, Archived: []string{"r2"}}},
 		}
-		if strings.Contains(string(b), "\n") {
-			t.Fatalf("encoded record is not one line: %s", b)
+		r := Fold(day, start, start.Add(time.Minute), attempts)
+		if len(r.Sources) != 2 || r.Sources[0].Status != Read || r.Sources[0].Listed != 2 || r.Sources[0].Reason != "" {
+			t.Fatalf("tiktok after its retry: %+v", r.Sources)
 		}
-		got, err := Decode(b, "run_records/"+day)
-		if err != nil {
-			t.Fatal(err)
+		if f := r.Sources[1]; len(f.Due) != 2 || len(f.Archived) != 2 {
+			t.Fatalf("fake after late reads: %+v", f)
 		}
-		if len(got.Sources) != 2 || got.Sources[1].Reason != "expired login" || got.Sources[0].Due[0].CheckIn != "7d" || got.Attempts[0].Pass != FullPass {
-			t.Fatalf("decoded %+v", got)
-		}
-		if !got.FinishedAt.Equal(r.FinishedAt) {
-			t.Fatalf("finished_at %v, want %v", got.FinishedAt, r.FinishedAt)
+		if len(r.ShortPasses) != 2 || len(r.Attempts) != 4 {
+			t.Fatalf("short passes %v, attempts %d", r.ShortPasses, len(r.Attempts))
 		}
 	})
 
@@ -63,11 +58,11 @@ func TestRecords(t *testing.T) {
 	})
 
 	t.Run("a record with a bad status is refused", func(t *testing.T) {
-		if _, err := Decode([]byte(`{"date":"2026-01-13","sources":[{"source":"x","status":"maybe"}]}`), "x"); err == nil || !strings.Contains(err.Error(), "maybe") {
+		if err := (Record{Date: "2026-01-13", Sources: []Source{{Source: "x", Status: "maybe"}}}).Validate(); err == nil || !strings.Contains(err.Error(), "maybe") {
 			t.Fatalf("want a status error, got %v", err)
 		}
-		if _, err := Encode(Record{Date: "2026-01-13", Sources: []Source{{Source: "x", Status: Skipped}}}); err == nil {
-			t.Fatal("a skip with no reason was encoded")
+		if err := (Record{Date: "2026-01-13", Sources: []Source{{Source: "x", Status: Skipped}}}).Validate(); err == nil {
+			t.Fatal("a skip with no reason passed")
 		}
 	})
 }

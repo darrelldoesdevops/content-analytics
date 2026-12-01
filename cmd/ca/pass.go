@@ -73,7 +73,7 @@ func passLocked(data string, collectors []pass.Collector, push bool, out *printe
 	}
 	out.printf("recorded the run in run_records for %s\n", res.Record.Date)
 	summary(out, "recomputed", res.Summary)
-	return dumpAndSave(out, db, data, push, message, res.Paths...)
+	return dumpAndSave(out, db, data, push, false, message, res.Paths...)
 }
 
 func catchUp(db *sql.DB, data string, push bool, out *printer) error {
@@ -119,7 +119,7 @@ func catchUp(db *sql.DB, data string, push bool, out *printer) error {
 		archived = append(archived, rel)
 	}
 	kept = archived
-	dump, err := store.WriteDump(db, data)
+	dump, err := store.WriteDump(db, data, false)
 	if err != nil {
 		return err
 	}
@@ -155,5 +155,5 @@ func sourceLine(date string, s runs.Source) string {
 	if len(s.NewPosts) > 0 {
 		line += fmt.Sprintf(", %d new (%s)", len(s.NewPosts), strings.Join(s.NewPosts, ", "))
 	}
-	return line + fmt.Sprintf("; %d Check-ins due; %d Raw reads", len(s.Due), len(s.RawReads))
+	return line + fmt.Sprintf("; %d Check-ins due; %d Raw reads; %d archived responses", len(s.Due), s.Reads, len(s.Archived))
 }

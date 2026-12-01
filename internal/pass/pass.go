@@ -1,7 +1,8 @@
-// Package pass runs the Daily pass's Collect stage (CONTEXT.md): it asks each
-// source's Collector for new Posts, takes only the Raw reads that are due,
-// and writes data/runs/<YYYY-MM-DD>.json. The caller rebuilds the store and
-// commits what Run wrote.
+// Package pass runs the Daily pass (CONTEXT.md): it asks each source's
+// Collector for new Posts, takes only the Raw reads that are due, archives
+// each response under data/raw/, and inserts the reads and the pass's
+// attempts into the store, which recomputes. The caller dumps the store and
+// commits it with the archived responses.
 //
 // The first pass of a Pacific day is the full pass. Every later pass that day
 // is a short pass: it retries only the sources skipped or failed earlier
@@ -44,7 +45,8 @@ type Response struct {
 	Body []byte
 }
 
-// Collector is one source of Raw reads, for example YouTube or TikTok.
+// Collector is one source of Raw reads, for example YouTube or TikTok; each
+// response it returns is archived as it arrived.
 // Source names its raw/<source>/ folder, whose Parser raw.RegisterParser holds.
 // List returns the Posts the source can see. Read is asked only for the due
 // Check-ins of Posts on its Platforms; for a 24h Check-in it reads the
@@ -112,8 +114,8 @@ func Run(db *sql.DB, dataDir string, collectors []Collector, now func() time.Tim
 		tried := now()
 		s := collect(at, c, now, rec.Date, runs.LastRead(set.Runs, c.Source()))
 		rec.Sources = append(rec.Sources, s)
-		res.Attempts = append(res.Attempts, runs.Attempt{At: tried, Pass: runs.FullPass, Source: s})
-		res.Paths = append(res.Paths, s.RawReads...)
+		res.Attempts = append(res.Attempts, runs.Attempt{At: tried, PassStarted: start, Pass: runs.FullPass, Source: s})
+		res.Paths = append(res.Paths, s.Archived...)
 	}
 	rec.FinishedAt = now()
 	rec.Attempts = res.Attempts
@@ -121,7 +123,7 @@ func Run(db *sql.DB, dataDir string, collectors []Collector, now func() time.Tim
 }
 
 func write(at target, rec runs.Record, res Result, when time.Time) (Result, error) {
-	sum, err := store.Write(at.db, store.Change{Run: &rec}, when)
+	sum, err := store.Write(at.db, store.Change{Run: &rec, Attempts: res.Attempts}, when)
 	if err != nil {
 		return Result{}, err
 	}
@@ -142,8 +144,8 @@ func short(at target, collectors []Collector, now func() time.Time, rec runs.Rec
 			} else {
 				rec.Sources[i] = s
 			}
-			res.Attempts = append(res.Attempts, runs.Attempt{At: tried, Pass: runs.RetryPass, Source: s})
-			res.Paths = append(res.Paths, s.RawReads...)
+			res.Attempts = append(res.Attempts, runs.Attempt{At: tried, PassStarted: start, Pass: runs.RetryPass, Source: s})
+			res.Paths = append(res.Paths, s.Archived...)
 			continue
 		}
 
@@ -162,12 +164,13 @@ func short(at target, collectors []Collector, now func() time.Time, rec runs.Rec
 		}
 		s := &rec.Sources[i]
 		s.Due = append(s.Due, a.Due...)
-		s.RawReads = append(s.RawReads, a.RawReads...)
+		s.Reads += a.Reads
+		s.Archived = append(s.Archived, a.Archived...)
 		if a.Status == runs.Skipped {
 			s.Status, s.Reason, s.LastReadOn = a.Status, a.Reason, a.LastReadOn
 		}
-		res.Attempts = append(res.Attempts, runs.Attempt{At: tried, Pass: runs.LateReads, Source: a})
-		res.Paths = append(res.Paths, a.RawReads...)
+		res.Attempts = append(res.Attempts, runs.Attempt{At: tried, PassStarted: start, Pass: runs.LateReads, Source: a})
+		res.Paths = append(res.Paths, a.Archived...)
 	}
 	res.Record = rec
 	if len(res.Attempts) == 0 {
@@ -273,7 +276,8 @@ func keep(at target, source string, r Response, when time.Time, s *runs.Source) 
 		}
 		return 0, fmt.Errorf("%w; the response is kept in %s/%s", err, DamagedDir, rel)
 	}
-	s.RawReads = append(s.RawReads, rel)
+	s.Reads += len(collected.Reads)
+	s.Archived = append(s.Archived, rel)
 	return len(collected.Listed), nil
 }
 

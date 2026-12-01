@@ -44,14 +44,14 @@ var usage = `usage:
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
   ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
   ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
-  ca recompute
+  ca recompute [--no-push]
   ca restore [--force]
   ca rebuild [--force] [--no-push]
   ca show [batch|piece|post]
   ca jev [--diff FILE | --base REF] [--comment FILE]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
 store.sqlite is the record: pass, import-sheet, read and register insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
-recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL
+recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
 restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
 pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
 launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
@@ -65,7 +65,7 @@ func locked(data, command string, f func() error) error {
 	return f()
 }
 
-const noPushUsage = "commit the new Raw read in --data but do not push it"
+const noPushUsage = "commit store.sql and the archived response in --data but do not push it"
 
 type printer struct {
 	w   io.Writer
@@ -98,8 +98,9 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 	case "register":
 		err = register(fs, data, args, out, now())
 	case "recompute":
+		noPush := fs.Bool("no-push", false, "commit store.sql in --data but do not push it")
 		if _, err = parse(fs, args, 0); err == nil {
-			err = locked(*data, "recompute", func() error { return recompute(out, *data) })
+			err = locked(*data, "recompute", func() error { return recompute(out, *data, !*noPush, now()) })
 		}
 	case "restore":
 		force := fs.Bool("force", false, "restore even when store.sqlite holds rows store.sql lacks")
@@ -204,7 +205,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	source := fs.String("source", string(content.Manual), "manual, studio_export or api")
 	published := fs.String("published-at", "", "the Post's actual publish time, if known")
 	link := fs.String("url", "", "the Post's current link, for example after a re-upload")
-	replaces := fs.String("replaces", "", "path of an earlier manual Raw read this one corrects")
+	replaces := fs.String("replaces", "", "archived path (raw/manual/...) of an earlier typed Raw read this one replaces")
 	noPush := fs.Bool("no-push", false, noPushUsage)
 	var nums content.Numbers
 	for _, m := range content.Metrics() {
@@ -495,18 +496,18 @@ func record(out *printer, data string, push bool, message string, at time.Time, 
 		}
 		return fmt.Errorf("nothing was recorded: %w", err)
 	}
-	return dumpAndSave(out, db, data, push, message, archived...)
+	return dumpAndSave(out, db, data, push, false, message, archived...)
 }
 
-func dumpAndSave(out *printer, db *sql.DB, data string, push bool, message string, paths ...string) error {
-	dump, err := store.WriteDump(db, data)
+func dumpAndSave(out *printer, db *sql.DB, data string, push, shrink bool, message string, paths ...string) error {
+	dump, err := store.WriteDump(db, data, shrink)
 	if err != nil {
 		return err
 	}
 	return save(out, data, push, message, append(paths, dump)...)
 }
 
-func recompute(out *printer, data string) error {
+func recompute(out *printer, data string, push bool, at time.Time) error {
 	db, err := store.OpenRecord(data)
 	if err != nil {
 		return err
@@ -517,7 +518,7 @@ func recompute(out *printer, data string) error {
 		return err
 	}
 	summary(out, "recomputed", sum)
-	return nil
+	return dumpAndSave(out, db, data, push, false, "recompute "+at.In(content.Pacific).Format("2006-01-02 15:04"))
 }
 
 func restore(out *printer, data string, force bool) error {
@@ -577,7 +578,7 @@ func rebuildFromArchive(out *printer, data string, force, push bool, at time.Tim
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	return dumpAndSave(out, db, data, push, "import data/raw/ into the store, "+runsDay(at))
+	return dumpAndSave(out, db, data, push, force, "import data/raw/ into the store, "+runsDay(at))
 }
 
 func runsDay(t time.Time) string { return t.In(content.Pacific).Format(time.DateOnly) }

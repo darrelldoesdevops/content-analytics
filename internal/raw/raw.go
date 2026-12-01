@@ -1,4 +1,5 @@
-// Package raw reads and writes Raw reads under data/raw/<source>/<YYYY-MM-DD>/:
+// Package raw reads and writes the response archive under
+// data/raw/<source>/<YYYY-MM-DD>/, the responses Raw reads come from:
 // batch sheets in sheet/ as <batch>-<HHMMSS>.csv, numbers typed by hand in
 // manual/ as one JSON file per entry, and each registered Batch's pieces.json
 // with the labels.yaml it was checked against in labels/, and what a collector
@@ -66,7 +67,7 @@ type SheetPost struct {
 	Row  int
 }
 
-// Parts are the facts every Raw read holds, before they are put together:
+// Parts are the facts the archived responses hold, before they are put together:
 // what the store keeps as its record tables, and what LoadParts reads from
 // the archive under data/raw/. Reads with no Post are a collector's, found by
 // their URL. Registrations are in the order they were made.
@@ -146,7 +147,7 @@ func (p *Parts) addFile(dataDir string, f rawFile) error {
 		}
 		p.Registrations = append(p.Registrations, pieces)
 	case f.source == "sheet" || f.source == "manual" || f.source == "labels":
-		return fmt.Errorf("%s: no reader for this Raw read", f.rel)
+		return fmt.Errorf("%s: no reader for this archived response", f.rel)
 	default:
 		c, err := Parse(f.source, b, f.rel)
 		if err != nil {
@@ -157,7 +158,7 @@ func (p *Parts) addFile(dataDir string, f rawFile) error {
 	return nil
 }
 
-// Add adds what a collector's Raw read at path holds.
+// Add adds what a collector's archived response at path holds.
 func (p *Parts) Add(c Collected, path string) {
 	for _, l := range c.Listed {
 		l.Path = path

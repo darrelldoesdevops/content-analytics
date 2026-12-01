@@ -138,6 +138,7 @@ CREATE TABLE daily_pass_sources (
 	listed       INTEGER NOT NULL,
 	due_reads    INTEGER NOT NULL,
 	raw_reads    INTEGER NOT NULL,
+	archived_responses INTEGER NOT NULL,
 	run_path     TEXT NOT NULL,
 	PRIMARY KEY (pass_date, source),
 	CHECK ((status = 'skipped') = (reason IS NOT NULL)),
@@ -213,10 +214,33 @@ CREATE TABLE listed_posts (
 	raw_path     TEXT NOT NULL,
 	recorded_at  TEXT NOT NULL
 );
-CREATE TABLE run_records (
+CREATE TABLE daily_passes (
 	pass_date   TEXT PRIMARY KEY,
-	record      TEXT NOT NULL,
+	started_at  TEXT NOT NULL,
+	finished_at TEXT NOT NULL,
 	recorded_at TEXT NOT NULL
+);
+CREATE TABLE run_records (
+	id              INTEGER PRIMARY KEY,
+	pass_date       TEXT NOT NULL REFERENCES daily_passes(pass_date),
+	pass_started_at TEXT NOT NULL,
+	attempted_at    TEXT NOT NULL,
+	pass            TEXT NOT NULL CHECK (pass IN ('full', 'retry', 'late_reads')),
+	source          TEXT NOT NULL,
+	status          TEXT NOT NULL CHECK (status IN ('read', 'skipped')),
+	reason          TEXT,
+	last_read_on    TEXT,
+	listed          INTEGER NOT NULL,
+	new_posts       TEXT NOT NULL,
+	due             TEXT NOT NULL,
+	reads           INTEGER NOT NULL,
+	archived        TEXT NOT NULL,
+	recorded_at     TEXT NOT NULL,
+	CHECK ((status = 'skipped') = (reason IS NOT NULL))
+);
+CREATE TABLE schema_migrations (
+	version    INTEGER PRIMARY KEY,
+	applied_at TEXT NOT NULL
 );
 CREATE TABLE calls (
 	id           INTEGER PRIMARY KEY,
@@ -232,20 +256,34 @@ CREATE TABLE calls (
 );
 CREATE TRIGGER raw_reads_no_update BEFORE UPDATE ON raw_reads BEGIN SELECT RAISE(ABORT, 'raw_reads is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER raw_reads_no_delete BEFORE DELETE ON raw_reads BEGIN SELECT RAISE(ABORT, 'raw_reads is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER raw_reads_no_overwrite BEFORE INSERT ON raw_reads WHEN EXISTS (SELECT 1 FROM raw_reads o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'raw_reads is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER raw_read_numbers_no_update BEFORE UPDATE ON raw_read_numbers BEGIN SELECT RAISE(ABORT, 'raw_read_numbers is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER raw_read_numbers_no_delete BEFORE DELETE ON raw_read_numbers BEGIN SELECT RAISE(ABORT, 'raw_read_numbers is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER raw_read_numbers_no_overwrite BEFORE INSERT ON raw_read_numbers WHEN EXISTS (SELECT 1 FROM raw_read_numbers o WHERE o.read_id = NEW.read_id AND o.metric = NEW.metric) BEGIN SELECT RAISE(ABORT, 'raw_read_numbers is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER sheet_posts_no_update BEFORE UPDATE ON sheet_posts BEGIN SELECT RAISE(ABORT, 'sheet_posts is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER sheet_posts_no_delete BEFORE DELETE ON sheet_posts BEGIN SELECT RAISE(ABORT, 'sheet_posts is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER sheet_posts_no_overwrite BEFORE INSERT ON sheet_posts WHEN EXISTS (SELECT 1 FROM sheet_posts o WHERE o.raw_path = NEW.raw_path AND o.sheet_row = NEW.sheet_row) BEGIN SELECT RAISE(ABORT, 'sheet_posts is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER registered_pieces_no_update BEFORE UPDATE ON registered_pieces BEGIN SELECT RAISE(ABORT, 'registered_pieces is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER registered_pieces_no_delete BEFORE DELETE ON registered_pieces BEGIN SELECT RAISE(ABORT, 'registered_pieces is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER registered_pieces_no_overwrite BEFORE INSERT ON registered_pieces WHEN EXISTS (SELECT 1 FROM registered_pieces o WHERE o.raw_path = NEW.raw_path AND o.piece_id = NEW.piece_id) BEGIN SELECT RAISE(ABORT, 'registered_pieces is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER registered_links_no_update BEFORE UPDATE ON registered_links BEGIN SELECT RAISE(ABORT, 'registered_links is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER registered_links_no_delete BEFORE DELETE ON registered_links BEGIN SELECT RAISE(ABORT, 'registered_links is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER registered_links_no_overwrite BEFORE INSERT ON registered_links WHEN EXISTS (SELECT 1 FROM registered_links o WHERE o.raw_path = NEW.raw_path AND o.piece_id = NEW.piece_id AND o.platform = NEW.platform) BEGIN SELECT RAISE(ABORT, 'registered_links is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER listed_posts_no_update BEFORE UPDATE ON listed_posts BEGIN SELECT RAISE(ABORT, 'listed_posts is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER listed_posts_no_delete BEFORE DELETE ON listed_posts BEGIN SELECT RAISE(ABORT, 'listed_posts is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER listed_posts_no_overwrite BEFORE INSERT ON listed_posts WHEN EXISTS (SELECT 1 FROM listed_posts o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'listed_posts is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER account_totals_no_update BEFORE UPDATE ON account_totals BEGIN SELECT RAISE(ABORT, 'account_totals is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER account_totals_no_delete BEFORE DELETE ON account_totals BEGIN SELECT RAISE(ABORT, 'account_totals is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER account_totals_no_overwrite BEFORE INSERT ON account_totals WHEN EXISTS (SELECT 1 FROM account_totals o WHERE o.platform = NEW.platform AND o.metric = NEW.metric AND o.from_day = NEW.from_day AND o.through_day = NEW.through_day AND o.raw_path = NEW.raw_path) BEGIN SELECT RAISE(ABORT, 'account_totals is insert-only: a row with this key is already recorded'); END;
+CREATE TRIGGER daily_passes_no_update BEFORE UPDATE ON daily_passes BEGIN SELECT RAISE(ABORT, 'daily_passes is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER daily_passes_no_delete BEFORE DELETE ON daily_passes BEGIN SELECT RAISE(ABORT, 'daily_passes is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER daily_passes_no_overwrite BEFORE INSERT ON daily_passes WHEN EXISTS (SELECT 1 FROM daily_passes o WHERE o.pass_date = NEW.pass_date) BEGIN SELECT RAISE(ABORT, 'daily_passes is insert-only: a row with this key is already recorded'); END;
+CREATE TRIGGER run_records_no_update BEFORE UPDATE ON run_records BEGIN SELECT RAISE(ABORT, 'run_records is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER run_records_no_delete BEFORE DELETE ON run_records BEGIN SELECT RAISE(ABORT, 'run_records is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER run_records_no_overwrite BEFORE INSERT ON run_records WHEN EXISTS (SELECT 1 FROM run_records o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'run_records is insert-only: a row with this key is already recorded'); END;
 CREATE TRIGGER calls_no_update BEFORE UPDATE ON calls BEGIN SELECT RAISE(ABORT, 'calls is insert-only: insert a row that replaces the wrong one instead'); END;
 CREATE TRIGGER calls_no_delete BEFORE DELETE ON calls BEGIN SELECT RAISE(ABORT, 'calls is insert-only: insert a row that replaces the wrong one instead'); END;
+CREATE TRIGGER calls_no_overwrite BEFORE INSERT ON calls WHEN EXISTS (SELECT 1 FROM calls o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'calls is insert-only: a row with this key is already recorded'); END;
 `
 
 type tableDoc struct {
@@ -261,7 +299,7 @@ type columnDoc struct {
 const timeUnit = "UTC, RFC 3339"
 
 var contract = []tableDoc{
-	{"contract_tables", "Every contract table and what it holds. Query this and contract_columns first. PRAGMA user_version is the store's migration number; migrations add tables and columns, and a rename or removal needs Darrell. Tables whose meaning starts with The record are the record of truth; every other table is worked out from them by ca recompute and must not be edited by hand.", []columnDoc{
+	{"contract_tables", "Every contract table and what it holds. Query this and contract_columns first. PRAGMA user_version is the contract version; it goes up only when a column is renamed or removed (schema_migrations tracks migrations). Tables whose meaning starts with The record are the record of truth; every other table is worked out from them by ca recompute and must not be edited by hand.", []columnDoc{
 		{"table_name", "Table name.", ""},
 		{"meaning", "What one row is.", ""},
 	}},
@@ -372,7 +410,7 @@ var contract = []tableDoc{
 		{"through_day", "Last Pacific day the number covers, inclusive.", "YYYY-MM-DD, Pacific"},
 		{"read_at", "When the number was read.", timeUnit},
 		{"source", "api, studio_export or manual.", ""},
-		{"raw_path", "The Raw read it came from, relative to data/.", ""},
+		{"raw_path", "The archived response it came from, relative to data/.", ""},
 	}},
 	{"daily_pass_sources", "One row per Daily pass and source, worked out from run_records: whether the source was read or skipped and why. A skipped source with days_unread is what the page shows as, for example, log in to TikTok again.", []columnDoc{
 		{"pass_date", "Pacific day of the Daily pass.", "YYYY-MM-DD, Pacific"},
@@ -383,8 +421,9 @@ var contract = []tableDoc{
 		{"days_unread", "Whole days from last_read_on to pass_date: 0 when read this pass; NULL when never read.", "days"},
 		{"listed", "Posts the source listed this pass.", "count"},
 		{"due_reads", "Post Check-ins that were due when the source was asked to read.", "count"},
-		{"raw_reads", "Raw reads the source wrote this pass.", "count"},
-		{"run_path", "Where the run record is: run_records/<pass_date>.", ""},
+		{"raw_reads", "Raw reads the source inserted into raw_reads that day.", "count"},
+		{"archived_responses", "Responses the source archived under data/raw/ that day.", "count"},
+		{"run_path", "Where the day's attempts are: run_records/<pass_date>.", ""},
 	}},
 	{"raw_reads", "The record: one row per Raw read, insert-only (UPDATE and DELETE are refused). A wrong read is corrected by inserting one whose replaces_id names it; numbers and observations then leave the replaced one out. Platform responses behind a read are archived under data/raw/.", []columnDoc{
 		{"id", "Read id, in the order reads were recorded.", ""},
@@ -449,10 +488,32 @@ var contract = []tableDoc{
 		{"raw_path", "The archived response it came from, relative to data/.", ""},
 		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
 	}},
-	{"run_records", "The record: one row per Daily pass day, holding that day's run record as JSON (each source's state and every attempt). Rewritten by the short passes of its own day only. daily_pass_sources is worked out from it.", []columnDoc{
+	{"daily_passes", "The record: one row per Pacific day that had its full Daily pass, insert-only. A day with a row only gets short passes.", []columnDoc{
 		{"pass_date", "Pacific day of the Daily pass.", "YYYY-MM-DD, Pacific"},
-		{"record", "The run record: date, started_at, finished_at, short_passes, sources and attempts.", "JSON"},
-		{"recorded_at", "When the row was last written.", "UTC, RFC 3339 with fractions"},
+		{"started_at", "When the full pass started.", "UTC, RFC 3339 with fractions"},
+		{"finished_at", "When the full pass finished collecting.", "UTC, RFC 3339 with fractions"},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"run_records", "The record: one row per attempt at one source in one pass, insert-only. A source's state for a day is its full or retry attempt, plus the reads of later late_reads attempts; daily_pass_sources is worked out from it.", []columnDoc{
+		{"id", "Attempt id, in the order recorded.", ""},
+		{"pass_date", "daily_passes.pass_date.", "YYYY-MM-DD, Pacific"},
+		{"pass_started_at", "When the pass this attempt belongs to started.", "UTC, RFC 3339 with fractions"},
+		{"attempted_at", "When the attempt started.", "UTC, RFC 3339 with fractions"},
+		{"pass", "full; retry (a short pass retrying a source skipped earlier that day); late_reads (a short pass reading Check-ins newly due or closing before the next morning).", ""},
+		{"source", "The collector, named as its raw/<source>/ folder.", ""},
+		{"status", "read or skipped.", ""},
+		{"reason", "Why it was skipped; NULL when read.", ""},
+		{"last_read_on", "Last Pacific day the source was read, as of this attempt; NULL when never read.", "YYYY-MM-DD, Pacific"},
+		{"listed", "Posts the source listed in this attempt.", "count"},
+		{"new_posts", "posts.id of the Posts first seen in this attempt.", "JSON array"},
+		{"due", "The Check-ins the source was asked to read, as {post, check_in}.", "JSON array"},
+		{"reads", "Raw reads this attempt inserted into raw_reads.", "count"},
+		{"archived", "Responses this attempt archived under data/raw/, relative to data/.", "JSON array"},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"schema_migrations", "One row per migration applied to this store, in order. ca applies any it lacks when it opens the store.", []columnDoc{
+		{"version", "Migration number, from 1.", ""},
+		{"applied_at", "When it was applied.", "UTC, RFC 3339 with fractions"},
 	}},
 	{"calls", "The record: Darrell's dated Calls, insert-only. A later Call whose replaces_id names an earlier one supersedes it.", []columnDoc{
 		{"id", "Call id, in the order recorded.", ""},

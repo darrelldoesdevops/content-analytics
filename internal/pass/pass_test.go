@@ -125,10 +125,10 @@ func TestRun(t *testing.T) {
 		if fmt.Sprint(s.NewPosts) != "[instagramigc1-instagram youtubeytb1-youtube]" {
 			t.Fatalf("new posts %v", s.NewPosts)
 		}
-		if len(s.RawReads) != 2 || !strings.HasPrefix(s.RawReads[0], "raw/fake/2026-01-13/") {
-			t.Fatalf("raw reads %v", s.RawReads)
+		if len(s.Archived) != 2 || !strings.HasPrefix(s.Archived[0], "raw/fake/2026-01-13/") {
+			t.Fatalf("raw reads %v", s.Archived)
 		}
-		if fmt.Sprint(res.Paths) != fmt.Sprint(s.RawReads) || len(res.Paths) != 2 || res.Summary.Posts != 8 {
+		if fmt.Sprint(res.Paths) != fmt.Sprint(s.Archived) || len(res.Paths) != 2 || res.Summary.Posts != 8 {
 			t.Fatalf("paths %v, summary %+v", res.Paths, res.Summary)
 		}
 		if got := runRecord(t, data, passTime); len(got.Sources) != 1 || got.Sources[0].Listed != 6 {
@@ -190,7 +190,7 @@ func TestRun(t *testing.T) {
 		if n, ok := tt.DaysUnread(res.Record.Date); !ok || n != 3 {
 			t.Fatalf("days unread %d %v, want 3", n, ok)
 		}
-		if f := source(res.Record, "fake"); f.Status != runs.Read || len(f.RawReads) != 2 {
+		if f := source(res.Record, "fake"); f.Status != runs.Read || len(f.Archived) != 2 {
 			t.Fatalf("fake %+v", f)
 		}
 	})
@@ -283,7 +283,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("Mon 09:00 full pass, Post 23h old: %+v %v", res.Record, err)
 		}
 		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, fixture)}, clock(mon9.Add(3*time.Hour)))
-		if err != nil || !res.Short || len(res.Attempts) != 1 || res.Attempts[0].Pass != runs.LateReads || len(res.Attempts[0].RawReads) != 1 {
+		if err != nil || !res.Short || len(res.Attempts) != 1 || res.Attempts[0].Pass != runs.LateReads || len(res.Attempts[0].Archived) != 1 {
 			t.Fatalf("Mon 12:00 short pass: %+v %v", res.Attempts, err)
 		}
 		if !read24h(t, data) {
@@ -299,7 +299,7 @@ func TestRun(t *testing.T) {
 		data := t.TempDir()
 		mon9 := time.Date(2026, 1, 12, 9, 0, 0, 0, content.Pacific)
 		res, err := runPass(t, data, []pass.Collector{fakeCollector(t, unread)}, clock(mon9))
-		if err != nil || len(res.Record.Sources[0].Due) != 1 || len(res.Record.Sources[0].RawReads) != 1 {
+		if err != nil || len(res.Record.Sources[0].Due) != 1 || len(res.Record.Sources[0].Archived) != 1 {
 			t.Fatalf("Mon 09:00: 7d due but the source had no numbers yet: %+v %v", res.Record, err)
 		}
 		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, readable)}, clock(mon9.Add(3*time.Hour)))
@@ -307,7 +307,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("Mon 12:00 short pass read a 7d Check-in that was due at the full pass and is open until Wed: %+v (%v)", res.Attempts, err)
 		}
 		res, err = runPass(t, data, []pass.Collector{fakeCollector(t, readable)}, clock(mon9.Add(24*time.Hour)))
-		if err != nil || res.Short || len(source(res.Record, "fake").RawReads) != 2 {
+		if err != nil || res.Short || len(source(res.Record, "fake").Archived) != 2 {
 			t.Fatalf("Tue 09:00 full pass should read it: %+v %v", res.Record, err)
 		}
 	})
@@ -330,7 +330,7 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := source(res.Record, "fake")
-		if !res.Short || s.Status != runs.Read || s.Reason != "" || s.LastReadOn != "2026-01-13" || len(s.RawReads) != 2 || len(res.Record.Sources) != 1 {
+		if !res.Short || s.Status != runs.Read || s.Reason != "" || s.LastReadOn != "2026-01-13" || len(s.Archived) != 2 || len(res.Record.Sources) != 1 {
 			t.Fatalf("12:00: %+v", res.Record)
 		}
 		if len(res.Attempts) != 1 || res.Attempts[0].Status != runs.Read {
@@ -343,6 +343,9 @@ func TestRun(t *testing.T) {
 		want := `[09:00 full fake skipped "expired login" 10:30 retry fake skipped "expired login" 12:00 retry fake read ""]`
 		if fmt.Sprint(got) != want {
 			t.Fatalf("attempts %v\nwant %s", got, want)
+		}
+		if stored := runRecord(t, data, nine); fmt.Sprintf("%+v", stored.Sources) != fmt.Sprintf("%+v", res.Record.Sources) {
+			t.Fatalf("the store folds the day differently:\n%+v\nvs the pass's\n%+v", stored.Sources, res.Record.Sources)
 		}
 	})
 

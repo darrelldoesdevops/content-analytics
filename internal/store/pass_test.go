@@ -30,7 +30,7 @@ func TestPassTables(t *testing.T) {
 		db := builtFrom(t, raw.Set{Runs: []runs.Record{
 			{Date: "2026-01-09", StartedAt: at, FinishedAt: at, Sources: []runs.Source{{Source: "tiktok", Status: runs.Read, LastReadOn: "2026-01-09"}}},
 			{Date: "2026-01-13", StartedAt: at, FinishedAt: at, Sources: []runs.Source{
-				{Source: "fake", Status: runs.Read, LastReadOn: "2026-01-13", Listed: 4, RawReads: []string{"a", "b"}},
+				{Source: "fake", Status: runs.Read, LastReadOn: "2026-01-13", Listed: 4, Reads: 5, Archived: []string{"a", "b"}},
 				{Source: "tiktok", Status: runs.Skipped, Reason: "expired login", LastReadOn: "2026-01-09"},
 				{Source: "instagram", Status: runs.Skipped, Reason: "expired login"},
 			}},
@@ -48,7 +48,7 @@ func TestPassTables(t *testing.T) {
 		}
 		var raws int
 		var r sql.NullString
-		if err := db.QueryRow(`SELECT raw_reads, reason FROM daily_pass_sources WHERE pass_date = '2026-01-13' AND source = 'fake'`).Scan(&raws, &r); err != nil || raws != 2 || r.Valid {
+		if err := db.QueryRow(`SELECT raw_reads + 10 * archived_responses, reason FROM daily_pass_sources WHERE pass_date = '2026-01-13' AND source = 'fake'`).Scan(&raws, &r); err != nil || raws != 25 || r.Valid {
 			t.Fatalf("fake read row: %d raw reads, reason %v, %v", raws, r, err)
 		}
 	})

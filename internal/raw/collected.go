@@ -36,7 +36,7 @@ type AccountTotal struct {
 	Path     string
 }
 
-// Collected is what a collector's Raw read holds once parsed. Its Reads name
+// Collected is what a collector's archived response holds once parsed. Its Reads name
 // their Post by URL; Load resolves them.
 type Collected struct {
 	Listed []Listed
@@ -44,7 +44,7 @@ type Collected struct {
 	Totals []AccountTotal
 }
 
-// Parser parses one Raw read a collector wrote under raw/<source>/.
+// Parser parses one response a collector archived under raw/<source>/.
 type Parser func(b []byte, path string) (Collected, error)
 
 var (

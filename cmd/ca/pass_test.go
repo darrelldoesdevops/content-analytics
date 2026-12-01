@@ -24,7 +24,7 @@ func TestPass(t *testing.T) {
 		mustCa(t, imported, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
 		out := mustCa(t, day, "pass", "--fake", fakeDir, "--no-push", "--data", data)
 		for _, want := range []string{
-			"fake: listed 6 Posts, 2 new (instagramigc1-instagram, youtubeytb1-youtube); 5 Check-ins due; 2 Raw reads",
+			"fake: listed 6 Posts, 2 new (instagramigc1-instagram, youtubeytb1-youtube); 5 Check-ins due; 5 Raw reads; 2 archived responses",
 			"recorded the run in run_records for 2026-01-13",
 			"recomputed the store: 8 posts",
 			`committed "pass 2026-01-13" in ` + data + ", not pushed",
@@ -210,11 +210,11 @@ func TestPass(t *testing.T) {
 		data := t.TempDir()
 		mon9 := time.Date(2026, 1, 12, 9, 0, 0, 0, content.Pacific)
 		out := mustCa(t, mon9, "pass", "--fake", fixture, "--data", data)
-		if !strings.Contains(out, "fake: listed 2 Posts, 2 new (youtubes2-youtube, youtubew1-youtube); 1 Check-ins due; 2 Raw reads") {
+		if !strings.Contains(out, "fake: listed 2 Posts, 2 new (youtubes2-youtube, youtubew1-youtube); 1 Check-ins due; 1 Raw reads; 2 archived responses") {
 			t.Fatalf("full pass said:\n%s", out)
 		}
 		out = mustCa(t, mon9.Add(3*time.Hour), "pass", "--fake", fixture, "--data", data)
-		if !strings.Contains(out, "this short pass did:\nfake (late reads): listed 0 Posts; 1 Check-ins due; 1 Raw reads\n") {
+		if !strings.Contains(out, "this short pass did:\nfake (late reads): listed 0 Posts; 1 Check-ins due; 1 Raw reads; 1 archived responses\n") {
 			t.Fatalf("short pass said:\n%s", out)
 		}
 	})

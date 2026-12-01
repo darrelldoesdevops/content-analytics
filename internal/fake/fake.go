@@ -1,7 +1,7 @@
 // Package fake is a made-up collector over a fixture folder such as
 // testdata/pass/fake/. It stands in for the YouTube, TikTok, Instagram and
 // checkout collectors so the Daily pass can be driven end to end with no
-// login and no real number. Its Raw reads go to raw/fake/.
+// login and no real number. Its responses are archived under raw/fake/.
 //
 // The folder holds platform.json: the Posts the made-up Platform lists, the
 // numbers it returns for each link, its account totals, and an optional

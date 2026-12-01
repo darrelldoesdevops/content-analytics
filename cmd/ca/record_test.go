@@ -83,6 +83,46 @@ func TestRecord(t *testing.T) {
 		lineWith(t, mustCa(t, day, "show", "t01-A2-youtube", "--data", data), "24h", "views", "604")
 	})
 
+	t.Run("every writer refuses a missing store.sqlite instead of pushing an empty store", func(t *testing.T) {
+		bare, data := dataClone(t)
+		mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+		committed := gitOut(t, bare, "show", "main:store.sql")
+		if err := os.Rename(filepath.Join(data, "store.sqlite"), filepath.Join(t.TempDir(), "moved.sqlite")); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{
+			{"pass", "--fake", fakeDir},
+			{"read", "t01-A2", "youtube", "--views", "640", "--at", "2026-01-07 17:30"},
+			{"register", "../../testdata/t01", "--labels", "../../testdata/labels.yaml"},
+			{"import-sheet", "../../testdata/t02-sheet.csv", "--batch", "t02"},
+			{"recompute"},
+		} {
+			if _, err := ca(t, day, append(args, "--data", data)...); err == nil || !strings.Contains(err.Error(), "ca restore") {
+				t.Errorf("ca %s: want a refusal naming ca restore, got %v", args[0], err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(data, "store.sqlite")); !os.IsNotExist(err) {
+			t.Fatalf("a refused writer made a store: %v", err)
+		}
+		if got := gitOut(t, bare, "show", "main:store.sql"); got != committed {
+			t.Fatal("the pushed store.sql changed")
+		}
+		mustCa(t, day, "restore", "--data", data)
+		mustCa(t, day, "read", "t01-A2", "youtube", "--views", "640", "--at", "2026-01-07 17:30", "--data", data)
+	})
+
+	t.Run("recompute commits and pushes store.sql", func(t *testing.T) {
+		bare, data := dataClone(t)
+		mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+		if err := sqlExec(t, data, `INSERT INTO calls (made_on, batch, check_in, worked, recorded_at) VALUES ('2026-01-20', 't01', '7d', 'the hook', '2026-01-20T17:00:00Z')`); err != nil {
+			t.Fatal(err)
+		}
+		out := mustCa(t, day, "recompute", "--data", data)
+		if !strings.Contains(out, `committed and pushed "recompute 2026-01-20 09:00"`) || !strings.Contains(gitOut(t, bare, "show", "main:store.sql"), "the hook") {
+			t.Fatalf("recompute said:\n%s", out)
+		}
+	})
+
 	t.Run("restore makes the same store from store.sql", func(t *testing.T) {
 		data := written(t)
 		before := mustCa(t, day, "show", "t01", "--data", data)

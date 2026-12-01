@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,8 +23,8 @@ import (
 const DumpFile = "store.sql"
 
 var recordTables = []string{
-	"raw_reads", "raw_read_numbers", "sheet_posts", "registered_pieces", "registered_links",
-	"listed_posts", "account_totals", "run_records", "calls",
+	"schema_migrations", "raw_reads", "raw_read_numbers", "sheet_posts", "registered_pieces", "registered_links",
+	"listed_posts", "account_totals", "daily_passes", "run_records", "calls",
 }
 
 type queryer interface {
@@ -32,10 +33,12 @@ type queryer interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// Change is one write to the record: new facts, and the day's run record.
+// Change is one write to the record: new facts, and a pass's attempts. Run
+// names the day; its daily_passes row is inserted the first time only.
 type Change struct {
-	Parts raw.Parts
-	Run   *runs.Record
+	Parts    raw.Parts
+	Run      *runs.Record
+	Attempts []runs.Attempt
 }
 
 // Write inserts a Change and recomputes, in one transaction: if the record
@@ -51,7 +54,11 @@ func Write(db *sql.DB, c Change, at time.Time) (Summary, error) {
 		return Summary{}, err
 	}
 	if c.Run != nil {
-		if err := putRun(tx, *c.Run, at); err != nil {
+		attempts := c.Attempts
+		if attempts == nil {
+			attempts = runs.FromSources(*c.Run)
+		}
+		if err := putPass(tx, *c.Run, attempts, at); err != nil {
 			return Summary{}, err
 		}
 	}
@@ -194,49 +201,139 @@ func insertTotals(tx *sql.Tx, totals []raw.AccountTotal) error {
 	return nil
 }
 
-func putRun(tx *sql.Tx, r runs.Record, at time.Time) error {
-	b, err := runs.Encode(r)
-	if err != nil {
+func putPass(tx *sql.Tx, r runs.Record, attempts []runs.Attempt, at time.Time) error {
+	if err := r.Validate(); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO run_records (pass_date, record, recorded_at) VALUES (?, ?, ?)
-		ON CONFLICT (pass_date) DO UPDATE SET record = excluded.record, recorded_at = excluded.recorded_at`, r.Date, string(b), recTime(at))
-	return err
+	now := recTime(at)
+	if _, err := tx.Exec(`INSERT INTO daily_passes (pass_date, started_at, finished_at, recorded_at)
+		SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM daily_passes WHERE pass_date = ?)`,
+		r.Date, recTime(r.StartedAt), recTime(r.FinishedAt), now, r.Date); err != nil {
+		return err
+	}
+	for _, a := range attempts {
+		newPosts, err := json.Marshal(nonNil(a.NewPosts))
+		if err != nil {
+			return err
+		}
+		due, err := json.Marshal(nonNil(a.Due))
+		if err != nil {
+			return err
+		}
+		reads, err := json.Marshal(nonNil(a.Archived))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO run_records (pass_date, pass_started_at, attempted_at, pass, source, status, reason, last_read_on, listed, new_posts, due, reads, archived, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Date, recTime(a.PassStarted), recTime(a.At), a.Pass, a.Source.Source, string(a.Status), nullable(a.Reason), nullable(a.LastReadOn), a.Listed, string(newPosts), string(due), a.Reads, string(reads), now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
 }
 
 // RunRecord is the run record of the Pacific day of now, if that day had a
 // full pass.
 func RunRecord(db *sql.DB, now time.Time) (runs.Record, bool, error) {
-	date := runs.Day(now)
-	var b string
-	err := db.QueryRow(`SELECT record FROM run_records WHERE pass_date = ?`, date).Scan(&b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return runs.Record{}, false, nil
-	}
-	if err != nil {
+	recs, err := loadRuns(db, runs.Day(now))
+	if err != nil || len(recs) == 0 {
 		return runs.Record{}, false, err
 	}
-	r, err := runs.Decode([]byte(b), "run_records/"+date)
-	return r, err == nil, err
+	return recs[0], true, nil
 }
 
-func loadRuns(q queryer) ([]runs.Record, error) {
-	rows, err := q.Query(`SELECT pass_date, record FROM run_records ORDER BY pass_date`)
+func loadRuns(q queryer, only ...string) ([]runs.Record, error) {
+	where, args := "", []any{}
+	if len(only) > 0 {
+		where, args = " WHERE pass_date = ?", []any{only[0]}
+	}
+	rows, err := q.Query(`SELECT pass_date, started_at, finished_at FROM daily_passes`+where+` ORDER BY pass_date`, args...)
+	if err != nil {
+		return nil, err
+	}
+	type day struct {
+		date              string
+		started, finished time.Time
+	}
+	var days []day
+	for rows.Next() {
+		var d day
+		var started, finished string
+		if err := rows.Scan(&d.date, &started, &finished); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if d.started, err = parseRec(started); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if d.finished, err = parseRec(finished); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		days = append(days, d)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	var out []runs.Record
+	for _, d := range days {
+		attempts, err := loadAttempts(q, d.date)
+		if err != nil {
+			return nil, err
+		}
+		r := runs.Fold(d.date, d.started, d.finished, attempts)
+		r.Path = "run_records/" + d.date
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
+	rows, err := q.Query(`SELECT pass_started_at, attempted_at, pass, source, status, COALESCE(reason, ''), COALESCE(last_read_on, ''), listed, new_posts, due, reads, archived FROM run_records WHERE pass_date = ? ORDER BY id`, date)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []runs.Record
+	var out []runs.Attempt
 	for rows.Next() {
-		var date, b string
-		if err := rows.Scan(&date, &b); err != nil {
+		var a runs.Attempt
+		var started, at, status, newPosts, due, reads string
+		if err := rows.Scan(&started, &at, &a.Pass, &a.Source.Source, &status, &a.Reason, &a.LastReadOn, &a.Listed, &newPosts, &due, &a.Reads, &reads); err != nil {
 			return nil, err
 		}
-		r, err := runs.Decode([]byte(b), "run_records/"+date)
-		if err != nil {
+		a.Status = runs.Status(status)
+		if a.PassStarted, err = parseRec(started); err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		if a.At, err = parseRec(at); err != nil {
+			return nil, err
+		}
+		for _, f := range []struct {
+			text string
+			into any
+		}{{newPosts, &a.NewPosts}, {due, &a.Due}, {reads, &a.Archived}} {
+			if err := json.Unmarshal([]byte(f.text), f.into); err != nil {
+				return nil, fmt.Errorf("run_records %s %s: %w", date, a.Source.Source, err)
+			}
+		}
+		if len(a.NewPosts) == 0 {
+			a.NewPosts = nil
+		}
+		if len(a.Due) == 0 {
+			a.Due = nil
+		}
+		if len(a.Archived) == 0 {
+			a.Archived = nil
+		}
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }
@@ -600,13 +697,40 @@ func literal(v any) (string, error) {
 	return "", fmt.Errorf("cannot dump a %T", v)
 }
 
-// WriteDump writes data/store.sql from db, whole or not at all.
-func WriteDump(db *sql.DB, dataDir string) (string, error) {
+// ErrShrink is a dump with fewer rows in a record table than the committed
+// store.sql. Record tables only grow, so the store has lost rows.
+var ErrShrink = errors.New("this store has fewer record rows than store.sql")
+
+// WriteDump writes data/store.sql from db, whole or not at all. Unless
+// shrink is set, it refuses a dump with fewer rows in any record table than
+// the store.sql already there.
+func WriteDump(db *sql.DB, dataDir string, shrink bool) (string, error) {
 	b, err := Dump(db)
 	if err != nil {
 		return "", err
 	}
-	return DumpFile, atomicfile.Replace(filepath.Join(dataDir, DumpFile), b)
+	path := filepath.Join(dataDir, DumpFile)
+	if old, err := os.ReadFile(path); err == nil && !shrink {
+		was, now := insertCounts(old), insertCounts(b)
+		for _, t := range recordTables {
+			if now[t] < was[t] {
+				return "", fmt.Errorf("%w: %s has %d rows, %s has %d; run ca restore, or pass --force to keep the smaller store", ErrShrink, t, now[t], DumpFile, was[t])
+			}
+		}
+	}
+	return DumpFile, atomicfile.Replace(path, b)
+}
+
+func insertCounts(dump []byte) map[string]int {
+	counts := map[string]int{}
+	for _, line := range bytes.Split(dump, []byte("\n")) {
+		if rest, ok := bytes.CutPrefix(line, []byte("INSERT INTO ")); ok {
+			if name, _, ok := bytes.Cut(rest, []byte(" VALUES(")); ok {
+				counts[string(name)]++
+			}
+		}
+	}
+	return counts
 }
 
 // Restore makes store.sqlite from data/store.sql, applies any newer
@@ -639,5 +763,5 @@ func Restore(dataDir string) (Summary, error) {
 		_ = os.Remove(tmp)
 		return Summary{}, err
 	}
-	return sum, os.Rename(tmp, filepath.Join(dataDir, File))
+	return sum, swapIn(dataDir, tmp)
 }

@@ -23,10 +23,10 @@ Preconditions:
 - **Old store refused.** Run `"$RUN/ca" read t01-A1 tiktok --views 1 --no-push --data "$OLD"`. Exit 1: `store.sqlite was built from data/raw/ before the store became the record; run ca rebuild once`.
 - **Import.** Save `ca-old show t01 --data "$OLD"`, then run `"$RUN/ca" rebuild --no-push --data "$OLD"`. Stdout `imported .../raw/ into the store: 7 posts, 18 numbers, 10 observations read`. `"$RUN/ca" show t01 --data "$OLD"` is identical to the saved output, and so is `show t01-A2-youtube` (24h views `640`, the replaced `6400` left out).
 - **Record rows.** Run `sqlite3 -readonly "$OLD/store.sqlite" "SELECT count(*), count(replaces_id) FROM raw_reads"`. `6|1`.
-- **Contract.** Run `sqlite3 -readonly "$OLD/store.sqlite" "SELECT table_name FROM contract_tables ORDER BY 1"`. It lists every name in `SELECT name FROM sqlite_master WHERE type = 'table'`, including `raw_reads`, `raw_read_numbers`, `sheet_posts`, `registered_pieces`, `registered_links`, `listed_posts`, `run_records` and `calls`.
+- **Contract.** Run `sqlite3 -readonly "$OLD/store.sqlite" "SELECT table_name FROM contract_tables ORDER BY 1"`. It lists every name in `SELECT name FROM sqlite_master WHERE type = 'table'`, including `raw_reads`, `raw_read_numbers`, `sheet_posts`, `registered_pieces`, `registered_links`, `listed_posts`, `daily_passes`, `run_records`, `calls` and `schema_migrations`.
 - **Guard.** Run `"$RUN/ca" rebuild --no-push --data "$OLD"` again. Exit 1 naming `ca restore`.
 
 ## Gotchas
 
 - `store.sqlite` is ignored by the data repo; `store.sql` is not. Prove a rebuild with the database and `store.sql`, not `git status` alone.
-- A Raw read under `raw/<source>/` needs that source's parser compiled into `ca`. `raw/fake/` reads only parse in a `ca` built from this repo.
+- An archived response under `raw/<source>/` needs that source's parser compiled into `ca`. `raw/fake/` responses only parse in the verification build.
