@@ -2,7 +2,9 @@
 // asks Vercel Web Analytics for the visitors and page views of the checkout
 // page, requestPath /, over windows given in epoch milliseconds
 // (https://vercel.com/docs/analytics/web-analytics-api). It asks through the
-// Vercel CLI's own login, vercel api, so ca holds no Vercel token:
+// Vercel CLI's own login, vercel api, so ca holds no Vercel token, and counts
+// production deployments only, so visits to preview deployments (testing) are
+// left out:
 //
 //   - each whole Pacific day since 2026-11-23 that has no read yet, from
 //     visits/aggregate
@@ -49,11 +51,15 @@ const (
 
 func init() { raw.RegisterParser(Source, Parse) }
 
-// Collector reads checkout visits with vercel api. A missing, signed-out or
-// silent CLI skips checkout. The CLI's stderr may describe its login, so it is
-// read only for Vercel's error line and a sign-in prompt and is never
-// returned, printed or archived; only the JSON body is archived. Timeout
-// bounds each CLI request; zero means CLITimeout.
+// Collector reads checkout visits of production deployments with vercel api,
+// naming Env.CLIScope with --scope on every request. The CLI runs with stdin
+// closed, CI=1 and no AI-agent markers or VERCEL_TOKEN in its environment, so
+// it never starts a sign-in of its own; one that prompts for a sign-in anyway
+// is killed at once. A missing, signed-out or silent CLI skips checkout. The
+// CLI's stderr may describe its login, so it is read only for Vercel's error
+// line and a sign-in prompt and is never returned, printed or archived; only
+// the JSON body is archived. Timeout bounds each CLI request; zero means
+// CLITimeout.
 type Collector struct {
 	Env     func() (Env, error)
 	Known   func() (map[string]bool, error)
@@ -169,11 +175,12 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 
 func (c *Collector) ask(env Env, cli string, w *window) ([]byte, error) {
 	q := url.Values{
-		"projectId": {env.Project},
-		"teamId":    {env.Team},
-		"since":     {strconv.FormatInt(w.since.UnixMilli(), 10)},
-		"until":     {strconv.FormatInt(w.until.UnixMilli(), 10)},
-		"filter":    {pageFilter},
+		"projectId":   {env.Project},
+		"teamId":      {env.Team},
+		"since":       {strconv.FormatInt(w.since.UnixMilli(), 10)},
+		"until":       {strconv.FormatInt(w.until.UnixMilli(), 10)},
+		"filter":      {pageFilter},
+		"environment": {"production"},
 	}
 	if w.Endpoint == raw.Aggregate {
 		q.Set("by", "requestPath")
@@ -182,7 +189,7 @@ func (c *Collector) ask(env Env, cli string, w *window) ([]byte, error) {
 	if timeout == 0 {
 		timeout = CLITimeout
 	}
-	body, refused, err := get(cli, queryPath+w.Endpoint+"?"+q.Encode(), timeout)
+	body, refused, err := get(cli, env.CLIScope(), queryPath+w.Endpoint+"?"+q.Encode(), timeout)
 	var skip *pass.SkipError
 	switch {
 	case errors.As(err, &skip):

@@ -36,14 +36,20 @@ func envRepo(t *testing.T, gitignore, env string) string {
 }
 
 func TestLoadEnv(t *testing.T) {
-	t.Run("reads the team, project and CLI from an ignored .env", func(t *testing.T) {
-		env := envRepo(t, ".env\n", "OTHER=1\nexport VERCEL_TEAM_ID=\"team_madeup1\" # local\nVERCEL_PROJECT_ID='prj_madeup1'\nVERCEL_CLI=/made-up/bin/vercel\n")
+	t.Run("reads the team, project, CLI and scope from an ignored .env", func(t *testing.T) {
+		env := envRepo(t, ".env\n", "OTHER=1\nexport VERCEL_TEAM_ID=\"team_madeup1\" # local\nVERCEL_PROJECT_ID='prj_madeup1'\nVERCEL_CLI=/made-up/bin/vercel\nVERCEL_SCOPE=made-up-team\n")
 		c, err := checkout.LoadEnv(env)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c != (checkout.Env{Team: "team_madeup1", Project: "prj_madeup1", CLI: "/made-up/bin/vercel"}) {
+		if c != (checkout.Env{Team: "team_madeup1", Project: "prj_madeup1", CLI: "/made-up/bin/vercel", Scope: "made-up-team"}) || c.CLIScope() != "made-up-team" {
 			t.Fatalf("read %+v", c)
+		}
+	})
+
+	t.Run("the scope is the team ID unless VERCEL_SCOPE is set", func(t *testing.T) {
+		if got := (checkout.Env{Team: "team_madeup1"}).CLIScope(); got != "team_madeup1" {
+			t.Fatalf("scope %q", got)
 		}
 	})
 

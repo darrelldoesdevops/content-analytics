@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
@@ -20,9 +22,8 @@ import (
 // before PATH because the LaunchAgent's PATH is minimal.
 const HomebrewCLI = "/opt/homebrew/bin/vercel"
 
-// CLITimeout is how long one Vercel CLI request may run before ca stops it,
-// for example while a signed-out CLI waits for a sign-in.
-const CLITimeout = 2 * time.Minute
+// CLITimeout is how long one Vercel CLI request may run before ca stops it.
+const CLITimeout = time.Minute
 
 const signIn = "run `vercel login`"
 
@@ -58,19 +59,76 @@ type refusal struct {
 	message string
 }
 
-func get(cli, path string, timeout time.Duration) (json.RawMessage, *refusal, error) {
+var signInPrompts = []string{"Starting login flow", "oauth/device", "user_code", "Waiting for authentication", "Please log in", "No existing credentials", "vercel login"}
+
+var scopeErrors = []string{"The specified scope does not exist", "You do not have access to the specified"}
+
+var agentMarkers = map[string]bool{
+	"AI_AGENT": true, "CLAUDECODE": true, "CLAUDE_CODE": true, "CLAUDE_CODE_IS_COWORK": true,
+	"CURSOR_TRACE_ID": true, "CURSOR_AGENT": true, "GEMINI_CLI": true, "CODEX_SANDBOX": true,
+	"CODEX_CI": true, "CODEX_THREAD_ID": true, "ANTIGRAVITY_AGENT": true, "AUGMENT_AGENT": true,
+	"OPENCODE_CLIENT": true, "REPL_ID": true, "COPILOT_MODEL": true, "COPILOT_ALLOW_ALL": true,
+	"COPILOT_GITHUB_TOKEN": true,
+}
+
+func cliEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if agentMarkers[k] || k == "CI" || k == "FORCE_TTY" || k == "VERCEL_TOKEN" {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "CI=1")
+}
+
+type watched struct {
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	prompted *atomic.Bool
+	stop     context.CancelFunc
+}
+
+func (w *watched) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(p)
+	for _, s := range signInPrompts {
+		if bytes.Contains(w.buf.Bytes(), []byte(s)) {
+			w.prompted.Store(true)
+			w.stop()
+			break
+		}
+	}
+	return len(p), nil
+}
+
+func (w *watched) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+func get(cli, scope, path string, timeout time.Duration) (json.RawMessage, *refusal, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, cli, "api", path, "--raw", "--no-color")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var prompted atomic.Bool
+	stdout := &watched{prompted: &prompted, stop: cancel}
+	stderr := &watched{prompted: &prompted, stop: cancel}
+	cmd := exec.CommandContext(ctx, cli, "api", path, "--raw", "--no-color", "--scope", scope)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, stdout, stderr
+	cmd.Env = cliEnv()
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
-	if ctx.Err() != nil {
-		return nil, nil, pass.Skip(fmt.Sprintf("the Vercel CLI gave no answer within %s; if it is waiting for a sign-in, %s", timeout, signIn))
-	}
-	if err == nil {
-		body, ok := jsonBody(stdout.Bytes())
+	out := stderr.String() + "\n" + stdout.String()
+	switch {
+	case prompted.Load():
+		return nil, nil, pass.Skip("the Vercel CLI is not logged in or its login expired, and ca never signs in for it; " + signIn)
+	case ctx.Err() != nil:
+		return nil, nil, pass.Skip(fmt.Sprintf("the Vercel CLI gave no answer within %s; %s if it is signed out", timeout, signIn))
+	case err == nil:
+		body, ok := jsonBody([]byte(stdout.String()))
 		if !ok {
 			return nil, nil, fmt.Errorf("the Vercel CLI's answer is not JSON of at most %d bytes", maxBody)
 		}
@@ -80,18 +138,20 @@ func get(cli, path string, timeout time.Duration) (json.RawMessage, *refusal, er
 	if !errors.As(err, &exit) {
 		return nil, nil, pass.Skip(fmt.Sprintf("could not run the Vercel CLI at %s; install it, then %s", cli, signIn))
 	}
-	out := stderr.String() + "\n" + stdout.String()
+	for _, e := range scopeErrors {
+		if strings.Contains(out, e) {
+			return nil, nil, pass.Skip(fmt.Sprintf("the Vercel CLI cannot use the scope %s; set %s or %s in %s to the checkout's team, or %s as a member of it", scope, ScopeName, TeamName, EnvFile, signIn))
+		}
+	}
 	var r refusal
 	if m := errorLine.FindStringSubmatch(out); m != nil {
 		r.status, _ = strconv.Atoi(m[2])
 		r.message = m[1]
 	}
-	switch {
-	case r.status == 401 || r.status == 403:
+	switch r.status {
+	case 401, 403:
 		return nil, nil, pass.Skip(fmt.Sprintf("Vercel refused the Vercel CLI's login (%d); %s as an account that can read the checkout project", r.status, signIn))
-	case strings.Contains(out, "vercel login") || strings.Contains(out, "No existing credentials"):
-		return nil, nil, pass.Skip("the Vercel CLI is not logged in or its login expired; " + signIn)
-	case r.status == 0:
+	case 0:
 		return nil, nil, fmt.Errorf("the Vercel CLI exited with %d and no Vercel status", exit.ExitCode())
 	}
 	return nil, &r, nil

@@ -14,23 +14,35 @@ const (
 	TeamName    = "VERCEL_TEAM_ID"
 	ProjectName = "VERCEL_PROJECT_ID"
 	CLIName     = "VERCEL_CLI"
+	ScopeName   = "VERCEL_SCOPE"
 )
 
 // EnvFile is the ignored file in the repo root that names the Vercel team and
-// project, and optionally the Vercel CLI. ca pass runs from the repo root.
+// project, and optionally the Vercel CLI and the team's slug. ca pass runs
+// from the repo root.
 const EnvFile = ".env"
 
 // Env is what .env tells the checkout collector: the team and project whose
-// Web Analytics it reads, and the Vercel CLI to run when it is not in the
-// usual places. None of it is secret: the CLI keeps its own login.
+// Web Analytics it reads, the Vercel CLI to run when it is not in the usual
+// places, and the --scope to give the CLI when it is not the team ID. None of
+// it is secret: the CLI keeps its own login.
 type Env struct {
-	Team, Project, CLI string
+	Team, Project, CLI, Scope string
 }
 
-// FromEnv takes the team, project and CLI from .env names and values, and
+// CLIScope is the --scope every Vercel CLI request names, so no request
+// depends on the CLI's current team: Scope if set, else Team.
+func (e Env) CLIScope() string {
+	if e.Scope != "" {
+		return e.Scope
+	}
+	return e.Team
+}
+
+// FromEnv takes the team, project, CLI and scope from .env names and values, and
 // names every required one that is missing or empty, never a value.
 func FromEnv(env map[string]string) (Env, error) {
-	e := Env{Team: env[TeamName], Project: env[ProjectName], CLI: env[CLIName]}
+	e := Env{Team: env[TeamName], Project: env[ProjectName], CLI: env[CLIName], Scope: env[ScopeName]}
 	var missing []string
 	for _, n := range [][2]string{{TeamName, e.Team}, {ProjectName, e.Project}} {
 		if n[1] == "" {
@@ -43,7 +55,7 @@ func FromEnv(env map[string]string) (Env, error) {
 	return e, nil
 }
 
-// LoadEnv reads the team, project and CLI from envFile, refusing a file git
+// LoadEnv reads the team, project, CLI and scope from envFile, refusing a file git
 // would track.
 func LoadEnv(envFile string) (Env, error) {
 	abs, err := filepath.Abs(envFile)
@@ -73,7 +85,7 @@ func LoadEnv(envFile string) (Env, error) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		k, v, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(sc.Text()), "export "), "=")
-		if k = strings.TrimSpace(k); ok && (k == TeamName || k == ProjectName || k == CLIName) {
+		if k = strings.TrimSpace(k); ok && (k == TeamName || k == ProjectName || k == CLIName || k == ScopeName) {
 			env[k] = envValue(v)
 		}
 	}

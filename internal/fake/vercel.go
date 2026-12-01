@@ -35,6 +35,8 @@ type vercelFixture struct {
 	Env          map[string]string `json:"env"`
 	SignedOut    bool              `json:"signed_out"`
 	Hangs        bool              `json:"hangs"`
+	DeviceCode   bool              `json:"device_code"`
+	Scopes       []string          `json:"scopes"`
 	Answer       int               `json:"answer"`
 	CountRefuses []string          `json:"count_refuses"`
 	Days         map[string]visits `json:"days"`
@@ -56,12 +58,16 @@ type logged struct {
 // Vercel is a made-up Vercel CLI over a fixture folder such as
 // testdata/checkout/vercel/: a script that runs this binary again as the CLI,
 // which ServeVercelCLI answers. Its vercel.json holds the .env lines the
-// checkout collector is given, whether the CLI is signed out or never answers,
-// the visitors and page views of each Pacific day, the days whose visits/count
+// checkout collector is given, the scopes its login may use (the team ID when
+// empty), whether the CLI is signed out, never answers, or starts a device
+// sign-in and waits, the visitors and page views of each Pacific day, the days whose visits/count
 // it refuses with 402, and an optional status (403 or 503, say) it answers
 // everything with. Env is the fixture's .env lines with VERCEL_CLI set to the
 // script unless the fixture sets it. An aggregate window covering no fixture
-// day answers with no rows, as Vercel does for a path with no visits.
+// day answers with no rows, as Vercel does for a path with no visits. The
+// made-up CLI refuses to run without CI=1 or with an AI-agent marker or
+// VERCEL_TOKEN in its environment, and refuses a query without --scope or
+// environment=production.
 type Vercel struct {
 	Env map[string]string
 
@@ -174,11 +180,31 @@ func vercelCLI(dir, log string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	_, _ = fmt.Fprintf(stderr, "> Using the saved login %s\n", CLIToken)
+	if os.Getenv("CI") != "1" || os.Getenv("CLAUDECODE") != "" || os.Getenv("AI_AGENT") != "" || os.Getenv("VERCEL_TOKEN") != "" {
+		_, _ = fmt.Fprintln(stderr, "Error: want CI=1 and no AI-agent marker or VERCEL_TOKEN")
+		return 1
+	}
 	if len(args) < 2 || args[0] != "api" || !slices.Contains(args[2:], "--raw") {
 		_, _ = fmt.Fprintln(stderr, "Error: want vercel api ENDPOINT --raw")
 		return 1
 	}
+	i := slices.Index(args, "--scope")
+	if i < 0 || i+1 >= len(args) {
+		_, _ = fmt.Fprintln(stderr, "Error: want --scope")
+		return 1
+	}
+	scopes := f.Scopes
+	if len(scopes) == 0 {
+		scopes = []string{f.Env["VERCEL_TEAM_ID"]}
+	}
 	switch {
+	case f.DeviceCode:
+		_, _ = fmt.Fprint(stderr, "> No existing credentials found. Starting login flow...\n  Visit https://vercel.com/oauth/device?user_code=MADE-UPCD\n\nWaiting for authentication...\n")
+		time.Sleep(time.Minute)
+		return 1
+	case !slices.Contains(scopes, args[i+1]):
+		_, _ = fmt.Fprintln(stderr, "Error: The specified scope does not exist")
+		return 1
 	case f.Hangs:
 		time.Sleep(time.Minute)
 		return 1
@@ -199,7 +225,7 @@ func vercelCLI(dir, log string, args []string, stdout, stderr io.Writer) int {
 		return cliError(stderr, 404)
 	case q.Get("teamId") != f.Env["VERCEL_TEAM_ID"] || q.Get("projectId") != f.Env["VERCEL_PROJECT_ID"]:
 		return cliError(stderr, 404)
-	case q.Get("filter") != "requestPath eq '/'" || (endpoint == "aggregate") != (q.Get("by") == "requestPath"):
+	case q.Get("filter") != "requestPath eq '/'" || q.Get("environment") != "production" || (endpoint == "aggregate") != (q.Get("by") == "requestPath"):
 		return cliError(stderr, 400)
 	}
 	since, err1 := millis(q.Get("since"))

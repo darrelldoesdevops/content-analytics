@@ -165,7 +165,7 @@ func TestCollector(t *testing.T) {
 	})
 
 	for _, c := range []struct{ name, fixture, reason string }{
-		{"a signed-out CLI skips checkout and says to sign in", "signed-out", "the Vercel CLI is not logged in or its login expired; run `vercel login`"},
+		{"a signed-out CLI skips checkout and says to sign in", "signed-out", "the Vercel CLI is not logged in or its login expired, and ca never signs in for it; run `vercel login`"},
 		{"a refused login skips checkout and says to sign in", "expired", "Vercel refused the Vercel CLI's login (403); run `vercel login` as an account that can read the checkout project"},
 		{"a missing CLI skips checkout and says where it looked", "no-cli", "no Vercel CLI at /nonexistent/made-up/vercel, the VERCEL_CLI in .env; fix it, then run `vercel login`"},
 	} {
@@ -178,6 +178,43 @@ func TestCollector(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a CLI that starts a device sign-in is killed at once and checkout skipped", func(t *testing.T) {
+		v := vercel(t, "device-code")
+		c := collector(v)
+		c.Timeout = 30 * time.Second
+		start := time.Now()
+		_, err := c.List(nov27)
+		var skip *pass.SkipError
+		if !errors.As(err, &skip) || !strings.HasSuffix(skip.Reason, "run `vercel login`") || strings.Contains(skip.Reason, "MADE-UPCD") || time.Since(start) > 10*time.Second {
+			t.Fatalf("want a skip without waiting for the sign-in, got %v after %s", err, time.Since(start))
+		}
+	})
+
+	t.Run("the CLI runs with CI=1 and without AI-agent markers or VERCEL_TOKEN", func(t *testing.T) {
+		t.Setenv("CI", "true")
+		t.Setenv("CLAUDECODE", "1")
+		t.Setenv("AI_AGENT", "made-up-agent")
+		t.Setenv("VERCEL_TOKEN", "made-up-env-token")
+		v := vercel(t, "vercel")
+		if _, err := collector(v).List(nov27); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("every query names the scope and production only", func(t *testing.T) {
+		v := vercel(t, "vercel")
+		v.Env["VERCEL_SCOPE"] = "made-up-team"
+		if _, err := collector(v).List(nov27); err != nil || len(v.Asked()) != 5 {
+			t.Fatalf("with a scope slug: %v, asked %v", err, asked(v))
+		}
+		v.Env["VERCEL_SCOPE"] = "made-up-other-team"
+		_, err := collector(v).List(nov27)
+		var skip *pass.SkipError
+		if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "cannot use the scope made-up-other-team") {
+			t.Fatalf("want a skip naming the scope, got %v", err)
+		}
+	})
 
 	t.Run("a CLI that never answers is stopped and checkout skipped", func(t *testing.T) {
 		v := vercel(t, "hangs")
@@ -200,7 +237,7 @@ func TestCollector(t *testing.T) {
 		if strings.Contains(string(r.Body), fake.CLIToken) || strings.Contains(string(r.Body), "made-up notice") {
 			t.Fatalf("the archive holds more than the JSON answers:\n%s", r.Body)
 		}
-		for _, f := range []string{"signed-out", "expired", "busy"} {
+		for _, f := range []string{"signed-out", "expired", "busy", "device-code"} {
 			_, err := collector(vercel(t, f)).List(nov27)
 			if err == nil || strings.Contains(err.Error(), fake.CLIToken) {
 				t.Fatalf("%s: %v", f, err)
