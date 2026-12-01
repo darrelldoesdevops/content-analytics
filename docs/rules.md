@@ -11,4 +11,5 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
 | Go code passes golangci-lint's standard linters | `just check` (`golangci-lint run`) | The linter's findings |
 | Tests pass | `just check` (`go test ./...`) | The failing test |
 | The same check runs locally and on GitHub | `.github/workflows/check.yml` runs `just check` on every pull request and push to `main` | A failed `check` run on the pull request |
+| A pull request that touches what only Darrell approves is flagged for him | `.github/workflows/protected.yml` diffs the pull request against its base and matches `.github/protected-paths.txt` | Nothing fails: the `needs-darrell` GitHub label and one comment listing the paths |
 | `store.sqlite` stays out of the data repo | `content-analytics-data/.gitignore` | `git add` skips it |

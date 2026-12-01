@@ -26,11 +26,14 @@ Routing only. Words follow `GLOSSARY.md`. Rules and what enforces each are in `d
 
 ## Never change without Darrell
 
-- The checks: lint config, the `justfile` check recipe, `.github/workflows/`, and assertions in existing tests. New tests are fine.
+`.github/protected-paths.txt` maps these to paths. A pull request touching one gets the `needs-darrell` label.
+
+- The checks: lint config, the `justfile` check recipe, `.github/workflows/`, `.github/protected-paths.txt`, and assertions in existing tests. New tests are fine.
 - `AGENTS.md`, `CLAUDE.md` and `docs/rules.md`.
 - Credentials and browser-session handling, including the credential lines in `.gitignore`.
 - The decision page's look.
 - Removing or redefining a contract table.
+- The JEV question bank.
 
 ## Never
 
