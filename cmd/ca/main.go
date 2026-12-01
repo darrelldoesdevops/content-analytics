@@ -33,7 +33,6 @@ const usage = `usage:
   ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
   ca rebuild
   ca show [batch|piece|post]
-  ca jev [--diff FILE | --base REF] [--comment FILE]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
 when DIR is a git clone, import-sheet, read and register commit the new Raw read there and push it; --no-push only commits`
 
@@ -76,8 +75,6 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		if pos, err = parseInterspersed(fs, args, 1); err == nil {
 			err = show(out, *data, strings.Join(pos, ""), now())
 		}
-	case "jev":
-		err = jevCommand(fs, args, out)
 	default:
 		err = errors.New(usage)
 	}

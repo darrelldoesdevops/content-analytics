@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func fakeJEV(t *testing.T, status int) (*httptest.Server, *atomic.Int32) {
@@ -40,7 +40,7 @@ func jevArgs(t *testing.T, srv *httptest.Server, diff string, extra ...string) [
 	t.Helper()
 	t.Setenv("TYPESAFE_API_KEY", "fake-key-for-tests")
 	root := filepath.Join("..", "..")
-	return append([]string{"jev",
+	return append([]string{
 		"--diff", filepath.Join(root, "testdata", "jev", diff),
 		"--bank", filepath.Join(root, "docs", "jev", "questions.json"),
 		"--glossary", filepath.Join(root, "GLOSSARY.md"),
@@ -48,13 +48,27 @@ func jevArgs(t *testing.T, srv *httptest.Server, diff string, extra ...string) [
 		"--api", srv.URL}, extra...)
 }
 
-func TestJEV(t *testing.T) {
-	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+func runJEV(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := run(args, &out)
+	return out.String(), err
+}
 
+func mustJEV(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := runJEV(t, args...)
+	if err != nil {
+		t.Fatalf("jev %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+func TestJEV(t *testing.T) {
 	t.Run("a diff matching no question sends nothing and writes no comment", func(t *testing.T) {
 		srv, hits := fakeJEV(t, http.StatusOK)
 		comment := filepath.Join(t.TempDir(), "comment.md")
-		out := mustCa(t, now, jevArgs(t, srv, "no-page.diff", "--comment", comment)...)
+		out := mustJEV(t, jevArgs(t, srv, "no-page.diff", "--comment", comment)...)
 		if hits.Load() != 0 || !strings.Contains(out, "nothing sent") {
 			t.Errorf("%d calls, output:\n%s", hits.Load(), out)
 		}
@@ -66,7 +80,7 @@ func TestJEV(t *testing.T) {
 	t.Run("writes one collapsed comment and succeeds whatever the answers", func(t *testing.T) {
 		srv, hits := fakeJEV(t, http.StatusOK)
 		comment := filepath.Join(t.TempDir(), "comment.md")
-		mustCa(t, now, jevArgs(t, srv, "page-text.diff", "--comment", comment)...)
+		mustJEV(t, jevArgs(t, srv, "page-text.diff", "--comment", comment)...)
 		body, err := os.ReadFile(comment)
 		if err != nil {
 			t.Fatal(err)
@@ -79,7 +93,7 @@ func TestJEV(t *testing.T) {
 	t.Run("succeeds with a comment when JEV refuses the request", func(t *testing.T) {
 		srv, _ := fakeJEV(t, http.StatusBadRequest)
 		comment := filepath.Join(t.TempDir(), "comment.md")
-		mustCa(t, now, jevArgs(t, srv, "page-text.diff", "--comment", comment)...)
+		mustJEV(t, jevArgs(t, srv, "page-text.diff", "--comment", comment)...)
 		body, err := os.ReadFile(comment)
 		if err != nil || !strings.Contains(string(body), "HTTP 400") {
 			t.Errorf("comment %q, %v", body, err)
@@ -90,7 +104,7 @@ func TestJEV(t *testing.T) {
 		srv, hits := fakeJEV(t, http.StatusOK)
 		args := jevArgs(t, srv, "page-text.diff", "--api", "https://example.com", "--env", filepath.Join(t.TempDir(), ".env"))
 		t.Setenv("TYPESAFE_API_KEY", "")
-		_, err := ca(t, now, args...)
+		_, err := runJEV(t, args...)
 		if err == nil || !strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "TYPESAFE_API_KEY") || strings.Contains(err.Error(), ".env") {
 			t.Fatalf("err = %v; want a refusal of the host before any key lookup", err)
 		}
@@ -101,7 +115,7 @@ func TestJEV(t *testing.T) {
 
 	t.Run("fails locally without --comment so the writing agent sees it", func(t *testing.T) {
 		srv, _ := fakeJEV(t, http.StatusBadRequest)
-		if _, err := ca(t, now, jevArgs(t, srv, "page-text.diff")...); err == nil {
+		if _, err := runJEV(t, jevArgs(t, srv, "page-text.diff")...); err == nil {
 			t.Error("a refused request succeeded without --comment")
 		}
 	})

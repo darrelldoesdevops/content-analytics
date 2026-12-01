@@ -14,7 +14,7 @@
 
 | Where | Command | Key from |
 |---|---|---|
-| Locally | `go run ./cmd/ca jev` (diff against `origin/main`), or `--diff FILE` | `TYPESAFE_API_KEY` in the ignored `.env`; a tracked or non-ignored `.env` is refused |
+| Locally | `go run ./tools/jev` (diff against `origin/main`), or `--diff FILE` | `TYPESAFE_API_KEY` in the ignored `.env`; a tracked or non-ignored `.env` is refused |
 | Pull request | `.github/workflows/jev.yml` posts one collapsed comment and never fails the build | Repository secret `TYPESAFE_API_KEY` |
 
 One request per pull request goes to `jev-latest`: the diff of files matching an applicable question as state, with `GLOSSARY.md` as reference, and every applicable question. A diff matching no question sends nothing. A secret-pattern scan runs first and refuses to send on a hit. Answers are cached in `_work/jev/` by hash of evidence, question versions and model version, for at most 24 hours so a moved `jev-latest` is picked up daily; the versioned `model` is stored beside each answer. The key goes only to `https://api.typesafe.ai` (or loopback, for tests).
