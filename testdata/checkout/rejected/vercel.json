@@ -1,0 +1,9 @@
+{
+  "env": {
+    "VERCEL_TOKEN": "made-up-key-1",
+    "VERCEL_TEAM_ID": "team_madeup1",
+    "VERCEL_PROJECT_ID": "prj_madeup1"
+  },
+  "accepts": "made-up-key-2",
+  "days": {}
+}

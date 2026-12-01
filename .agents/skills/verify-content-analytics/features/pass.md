@@ -1,6 +1,6 @@
 # Daily pass
 
-`ca pass` runs the Daily pass: the first pass of a Pacific day is the full pass (each collector lists its Posts, only the due Check-ins are read, a run record says what was read or skipped and why, the store is rebuilt, and `data/` is committed and pushed). Later passes that day are short: they retry skipped sources and read only Check-ins that became due since the full pass or would close before 9:00 tomorrow, and with nothing to do they write nothing. No real collector exists yet; `--fake DIR` adds the made-up one.
+`ca pass` runs the Daily pass: the first pass of a Pacific day is the full pass (each collector lists its Posts, only the due Check-ins are read, a run record says what was read or skipped and why, the store is rebuilt, and `data/` is committed and pushed). Later passes that day are short: they retry skipped sources and read only Check-ins that became due since the full pass or would close before 9:00 tomorrow, and with nothing to do they write nothing. The only real collector so far is checkout ([checkout.md](checkout.md)); `--fake DIR` adds the made-up one.
 
 ## Sub-features
 

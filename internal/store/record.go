@@ -24,7 +24,7 @@ const DumpFile = "store.sql"
 
 var recordTables = []string{
 	"schema_migrations", "raw_reads", "raw_read_numbers", "sheet_posts", "registered_pieces", "registered_links",
-	"listed_posts", "account_totals", "daily_passes", "run_records", "calls",
+	"listed_posts", "account_totals", "daily_passes", "run_records", "calls", "checkout_reads",
 }
 
 type queryer interface {
@@ -145,12 +145,15 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 			return fmt.Errorf("%s: %w", l.Path, err)
 		}
 	}
+	if err := insertVisits(tx, p.Visits, now); err != nil {
+		return err
+	}
 	return insertTotals(tx, p.Totals)
 }
 
 // Knows reports whether any record row came from the archived file rel.
 func Knows(db *sql.DB, rel string) (bool, error) {
-	for _, t := range []string{"raw_reads", "sheet_posts", "registered_pieces", "listed_posts", "account_totals"} {
+	for _, t := range []string{"raw_reads", "sheet_posts", "registered_pieces", "listed_posts", "account_totals", "checkout_reads"} {
 		var n int
 		if err := db.QueryRow(`SELECT count(*) FROM `+t+` WHERE raw_path = ?`, rel).Scan(&n); err != nil {
 			return false, err
@@ -383,6 +386,9 @@ func loadParts(q queryer) (raw.Parts, error) {
 		return raw.Parts{}, err
 	}
 	if err := loadListed(q, &p); err != nil {
+		return raw.Parts{}, err
+	}
+	if err := loadVisits(q, &p); err != nil {
 		return raw.Parts{}, err
 	}
 	return p, loadTotals(q, &p)
