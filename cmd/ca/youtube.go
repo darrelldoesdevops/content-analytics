@@ -12,11 +12,12 @@ func init() { passFlags = append(passFlags, youtubeBesideData) }
 
 func youtubeBesideData(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 	return func() ([]pass.Collector, error) {
-		root := filepath.Dir(filepath.Clean(fs.Lookup("data").Value.String()))
-		c, err := youtube.New(root)
+		data := filepath.Clean(fs.Lookup("data").Value.String())
+		c, err := youtube.New(filepath.Dir(data))
 		if c == nil || err != nil {
 			return nil, err
 		}
+		c.Typed = youtube.TypedIn(data)
 		return []pass.Collector{c}, nil
 	}
 }

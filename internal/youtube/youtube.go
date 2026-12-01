@@ -2,15 +2,15 @@
 // OAuth client and refresh token beside data/ (SecretPattern and TokenFile),
 // refreshing the access token on every pass, and reads Darrell's own channel:
 //
-//   - List: the uploads playlist (each public Post's link and publish time),
-//     the type (Short, long-form or live, from creatorContentType) of each
-//     upload of the last 60 days, one playback details report per video (a
-//     video with no views yet has none; developers.google.com/youtube/analytics/dimensions
-//     lists SHORTS, VIDEO_ON_DEMAND and LIVE_STREAM, which the API returns as
-//     shorts, videoOnDemand and liveStream, so either form is read), the
-//     account's daily views, watch
-//     minutes and net subscribers, and the daily history of every Post whose
-//     Check-in window closed in the last two weeks.
+//   - List: the uploads playlist (each public Post's link and publish time);
+//     the type (Short, long-form or live, from creatorContentType) of every
+//     upload Typed does not already name, one playback details report per
+//     video, since a type never changes (a video with no views yet has none;
+//     developers.google.com/youtube/analytics/dimensions lists SHORTS,
+//     VIDEO_ON_DEMAND and LIVE_STREAM, which the API returns as shorts,
+//     videoOnDemand and liveStream, so either form is read); the account's
+//     daily views, watch minutes and net subscribers; and the daily history of
+//     every Post whose Check-in window closed in the last two weeks.
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google
@@ -45,6 +45,7 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
 const Source = "youtube"
@@ -59,7 +60,6 @@ const (
 	historyDays = 14
 	accountDays = 14
 	pollBatch   = 50
-	typesDays   = 60
 	maxPages    = 200
 )
 
@@ -67,13 +67,15 @@ func init() { raw.RegisterParser(Source, Parse) }
 
 // Collector reads one channel. The URLs default to Google's; tests and the
 // verification build point them at a made-up server. Log gets one line per
-// Analytics report that failed, naming its dimensions and metrics.
+// Analytics report that failed, naming its dimensions and metrics. Typed
+// names the videos whose type is already known; nil asks for every video's.
 type Collector struct {
 	TokenURL     string
 	DataURL      string
 	AnalyticsURL string
 	HTTP         *http.Client
 	Log          io.Writer
+	Typed        func() (map[string]bool, error)
 
 	root    string
 	access  string
@@ -93,6 +95,18 @@ func New(root string) (*Collector, error) {
 		Log:  os.Stderr,
 		root: root,
 	}, nil
+}
+
+// TypedIn is a Typed that reads the store in dataDir.
+func TypedIn(dataDir string) func() (map[string]bool, error) {
+	return func() (map[string]bool, error) {
+		db, err := store.Open(dataDir)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = db.Close() }()
+		return store.TypedListings(db, content.YouTube)
+	}
 }
 
 func (c *Collector) Source() string { return Source }
@@ -141,8 +155,14 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 	}
 
 	today := dayOf(now)
+	typed := map[string]bool{}
+	if c.Typed != nil {
+		if typed, err = c.Typed(); err != nil {
+			return pass.Response{}, fmt.Errorf("reading which videos have a type: %w", err)
+		}
+	}
 	for _, v := range videos {
-		if dayOf(v.published).Before(today.AddDate(0, 0, -typesDays)) {
+		if typed[v.id] {
 			continue
 		}
 		body, ok, err := c.tryReport(now, &r, url.Values{
@@ -153,7 +173,7 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 			return pass.Response{}, err
 		}
 		if ok {
-			r.Types = append(r.Types, typed{Video: v.id, Report: body})
+			r.Types = append(r.Types, typeReport{Video: v.id, Report: body})
 		}
 	}
 

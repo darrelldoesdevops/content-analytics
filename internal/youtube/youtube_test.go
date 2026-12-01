@@ -50,6 +50,7 @@ func newWorld(t *testing.T, fixtureDir string) *world {
 		t.Fatalf("New: %v %v", c, err)
 	}
 	c.TokenURL, c.DataURL, c.AnalyticsURL = w.server.TokenURL(), w.server.DataURL(), w.server.AnalyticsURL()
+	c.Typed = youtube.TypedIn(w.data)
 	c.Log = &w.log
 	w.collector = c
 	db, err := store.OpenRecord(w.data)
@@ -226,6 +227,14 @@ func TestCollector(t *testing.T) {
 		}
 	})
 
+	t.Run("a Post's type is asked for once", func(t *testing.T) {
+		for path, want := range map[string]int{"raw/youtube/2026-01-13/180000-list.json": 4, "raw/youtube/2026-01-20/090000-list.json": 0} {
+			if got := typeReports(t, filepath.Join(w.data, path)); got != want {
+				t.Errorf("%s holds %d type reports, want %d", path, got, want)
+			}
+		}
+	})
+
 	t.Run("every Analytics query matches a documented report", func(t *testing.T) {
 		if w.log.Len() != 0 {
 			t.Fatalf("reports failed:\n%s", w.log.String())
@@ -271,6 +280,30 @@ func TestCollector(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func typeReports(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archived struct {
+		Types []json.RawMessage `json:"types"`
+	}
+	if err := json.Unmarshal(b, &archived); err != nil {
+		t.Fatal(err)
+	}
+	return len(archived.Types)
+}
+
+func TestOldUploadsGetTheirType(t *testing.T) {
+	w := newWorld(t, fixtures)
+	w.pass(t, time.Date(2026, 9, 1, 9, 0, 0, 0, content.Pacific))
+	var n int
+	if err := w.db.QueryRow(`SELECT count(*) FROM posts WHERE post_type IS NOT NULL`).Scan(&n); err != nil || n != 4 {
+		t.Fatalf("%d of 4 uploads from January have a type in September (%v)", n, err)
+	}
 }
 
 func TestRefusedReport(t *testing.T) {

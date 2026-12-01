@@ -17,14 +17,14 @@ type response struct {
 	At       string            `json:"at"`
 	Channel  json.RawMessage   `json:"channel,omitempty"`
 	Uploads  []json.RawMessage `json:"uploads,omitempty"`
-	Types    []typed           `json:"types,omitempty"`
+	Types    []typeReport      `json:"types,omitempty"`
 	Account  json.RawMessage   `json:"account,omitempty"`
 	History  []history         `json:"history,omitempty"`
 	Polls    []json.RawMessage `json:"polls,omitempty"`
 	Failures []failure         `json:"failures,omitempty"`
 }
 
-type typed struct {
+type typeReport struct {
 	Video  string          `json:"video"`
 	Report json.RawMessage `json:"report"`
 }

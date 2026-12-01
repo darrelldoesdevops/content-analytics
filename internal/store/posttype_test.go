@@ -76,6 +76,24 @@ func TestPostTypes(t *testing.T) {
 		}
 	})
 
+	t.Run("TypedListings names the listed keys that have a type", func(t *testing.T) {
+		db, err := OpenRecord(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if _, err := Write(db, Change{Parts: listing}, at); err != nil {
+			t.Fatal(err)
+		}
+		typed, err := TypedListings(db, content.YouTube)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(typed) != "map[Live0000003:true Long0000002:true Shrt0000001:true]" {
+			t.Fatalf("typed %v", typed)
+		}
+	})
+
 	t.Run("a store made before post types gains them when opened", func(t *testing.T) {
 		data := t.TempDir()
 		old, err := openRW(filepath.Join(data, File))
