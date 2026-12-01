@@ -38,4 +38,5 @@ Routing only. Words follow `GLOSSARY.md`. Rules and what enforces each are in `d
 ## Never
 
 - Merge a pull request or push to `main`. Darrell merges.
+- Start build work from a schedule. Pick up `ready-for-agent` issues only in a session Darrell has open; see `docs/agents/issue-tracker.md`.
 - Commit credentials, the Chrome profile or `data/`.
