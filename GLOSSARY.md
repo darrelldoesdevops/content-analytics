@@ -25,7 +25,7 @@ A point after a **Post** is published at which it is judged: 7 days, and 28 days
 _Avoid_: Review, window, snapshot
 
 **Observation**:
-One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A read taken more than 48 hours, 9 days or 35 days after publishing does not count for the 24-hour, 7-day or 28-day Check-in, which then stays missing. A number not yet read is missing, never zero.
+One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A read taken more than 48 hours, 9 days or 35 days after publishing does not count for the 24-hour, 7-day or 28-day Check-in; if nothing was read in time, that Check-in stays missing. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point
 
 **Raw read**:

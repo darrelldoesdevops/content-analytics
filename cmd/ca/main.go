@@ -475,8 +475,9 @@ func flush(tw *tabwriter.Writer, p *printer) error {
 	return tw.Flush()
 }
 
-// summaryLine says missed once a Check-in's limit has passed with nothing read
-// for it, so a poll taken now would no longer count.
+// summaryLine says past limit once a Check-in's limit has passed with nothing
+// read for it: a poll taken now would not count, though a daily bucket for
+// days inside the limit still would.
 func summaryLine(post string, c content.CheckIn, obs []store.ObservationRow, now time.Time) string {
 	var read, exists int
 	views, viewsAge := "—", "—"
@@ -505,7 +506,7 @@ func summaryLine(post string, c content.CheckIn, obs []store.ObservationRow, now
 	case read > 0:
 		status = "partial"
 	case now.After(due.Add(c.Limit - c.Age)):
-		status = "missed"
+		status = "past limit"
 	case !now.Before(*due):
 		status = "due"
 	}

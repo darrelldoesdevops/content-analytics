@@ -76,13 +76,13 @@ func dailyShares(post PostID, v float64, through, readAt time.Time) Number {
 	return Number{Post: post, Metric: "shares", Value: v, Kind: Daily, Source: API, ReadAt: readAt, AsOf: EndOfDay(through), RawPath: "raw/youtube/x.json"}
 }
 
-func TestObservePicksAnInLimitDailyBucketFetchedAfterALatePoll(t *testing.T) {
+func TestObserveCountsAnInLimitDailyBucketFetchedPastTheLimit(t *testing.T) {
 	post := Post{ID: "t01-A1-youtube", Platform: YouTube, Published: &published}
 	late := poll(post.ID, "shares", 9, 230)
 	bucket := dailyShares(post.ID, 7, time.Date(2026, 1, 13, 0, 0, 0, 0, Pacific), time.Date(2026, 1, 16, 9, 0, 0, 0, Pacific))
 	o := find(t, Observe(post, []Number{late, bucket}), "7d", "shares")
 	if o.Status != Read || o.Number.Value != 7 || o.Number.AsOf.Sub(published).Hours() != 199 {
-		t.Fatalf("7d shares = %+v, want the bucket through Jan 13 (199h), not the 230h poll", o)
+		t.Fatalf("7d shares = %+v, want the bucket through Jan 13 (199h), fetched at 256h after a late 230h poll", o)
 	}
 }
 

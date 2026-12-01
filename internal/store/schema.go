@@ -111,7 +111,7 @@ var contract = []tableDoc{
 	{"check_ins", "The Check-ins every Post is judged at.", []columnDoc{
 		{"name", "24h, 7d or 28d.", ""},
 		{"age_hours", "Post age at which the Check-in falls due.", "hours"},
-		{"limit_hours", "Latest Post age at which a number still counts for the Check-in. A later number stays in numbers and leaves the Check-in not_yet_read.", "hours"},
+		{"limit_hours", "Latest Post age at which a number still counts for the Check-in. A later number stays in numbers but does not count; with no number in between, the Check-in stays not_yet_read.", "hours"},
 		{"metrics", "views: only views are judged; all: every metric.", ""},
 	}},
 	{"pieces", "One row per Piece: one item Darrell made, published as one or more Posts.", []columnDoc{
