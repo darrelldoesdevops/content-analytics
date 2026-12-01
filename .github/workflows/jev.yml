@@ -1,0 +1,51 @@
+name: jev
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: jev-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  answer:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Ask JEV the questions whose paths the diff touches
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: go run ./cmd/ca jev --base "$BASE" --comment "$RUNNER_TEMP/jev.md"
+      - name: Post one collapsed comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker='<!-- jev-answers -->'
+          file="$RUNNER_TEMP/jev.md"
+          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
+          if [ ! -f "$file" ]; then
+            echo "No question's paths match this pull request"
+            if [ -n "$comment_id" ]; then
+              gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent
+            fi
+          elif [ -n "$comment_id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@"$file" --silent
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$file" --silent
+          fi

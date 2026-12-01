@@ -1,0 +1,24 @@
+diff --git a/internal/page/templates/post.tmpl b/internal/page/templates/post.tmpl
+new file mode 100644
+index 0000000..3b18e51
+--- /dev/null
++++ b/internal/page/templates/post.tmpl
+@@ -0,0 +1,9 @@
++<h2>{{.Piece}} on {{.Platform}}</h2>
++<table>
++  <tr><th>Check-in</th><th>Views</th><th>Multiple</th><th>Benchmark</th></tr>
++  {{range .Observations}}
++  <tr><td>{{.CheckIn}}</td><td>{{.Views}}</td><td>{{.Multiple}}</td><td>{{.Benchmark}}</td></tr>
++  {{end}}
++</table>
++<p>Target: beat the benchmark by the 7-day snapshot.</p>
++<label>Verdict <textarea name="call"></textarea></label>
+diff --git a/internal/store/query.go b/internal/store/query.go
+index 1111111..2222222 100644
+--- a/internal/store/query.go
++++ b/internal/store/query.go
+@@ -10,3 +10,4 @@ func Posts(db *sql.DB) ([]Post, error) {
+ 	rows, err := db.Query(postsQuery)
+ 	if err != nil {
+ 		return nil, err
++	}

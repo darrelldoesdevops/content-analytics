@@ -1,0 +1,97 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/jev"
+)
+
+type jevFlags struct {
+	diff, base, bank, glossary, env, cache, api, comment *string
+}
+
+func jevCommand(fs *flag.FlagSet, args []string, out *printer) error {
+	f := jevFlags{
+		diff:     fs.String("diff", "", "read the diff from FILE instead of git diff BASE...HEAD"),
+		base:     fs.String("base", "origin/main", "git ref the diff is taken against"),
+		bank:     fs.String("bank", "docs/jev/questions.json", "question bank"),
+		glossary: fs.String("glossary", "GLOSSARY.md", "glossary sent as reference"),
+		env:      fs.String("env", ".env", "ignored file holding "+jev.KeyName+" when it is not in the environment"),
+		cache:    fs.String("cache", "_work/jev", "answer cache"),
+		api:      fs.String("api", jev.DefaultURL, "JEV API base URL"),
+		comment:  fs.String("comment", "", "write one collapsed pull request comment to FILE and never fail"),
+	}
+	if _, err := parse(fs, args, 0); err != nil {
+		return err
+	}
+	req, err := jevRequest(f)
+	if err == nil && req == nil {
+		out.printf("no question's paths match the diff; nothing sent\n")
+		return nil
+	}
+	var res *jev.Result
+	if err == nil {
+		ids := make([]string, len(req.Asked))
+		for i, q := range req.Asked {
+			ids[i] = q.ID
+		}
+		out.printf("asking %s: %s\n", jev.Model, strings.Join(ids, ", "))
+		res, err = jevAsk(f, req)
+	}
+	if res != nil {
+		tw := tabwriter.NewWriter(out.w, 0, 4, 2, ' ', 0)
+		for _, a := range res.Answers {
+			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%.2f\t%s\t%s\n", a.ID, a.Version, a.Choice, a.Confidence, a.Model, a.Property)
+		}
+		_ = tw.Flush()
+	}
+	if *f.comment == "" {
+		return err
+	}
+	if werr := os.WriteFile(*f.comment, []byte(jev.Comment(res, err)), 0o644); werr != nil {
+		return werr
+	}
+	if err != nil {
+		out.printf("no answers: %v\n", err)
+	}
+	out.printf("wrote %s\n", *f.comment)
+	return nil
+}
+
+func jevRequest(f jevFlags) (*jev.Request, error) {
+	bank, err := jev.LoadBank(*f.bank)
+	if err != nil {
+		return nil, err
+	}
+	var diff []byte
+	if *f.diff != "" {
+		diff, err = os.ReadFile(*f.diff)
+	} else {
+		diff, err = exec.Command("git", "diff", "--no-color", "--no-ext-diff", *f.base+"...HEAD").Output()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the diff: %w", err)
+	}
+	glossary, err := os.ReadFile(*f.glossary)
+	if err != nil {
+		return nil, err
+	}
+	return jev.Build(bank, string(diff), string(glossary))
+}
+
+func jevAsk(f jevFlags, req *jev.Request) (*jev.Result, error) {
+	key := os.Getenv(jev.KeyName)
+	if key == "" {
+		var err error
+		if key, err = jev.LoadKey(*f.env); err != nil {
+			return nil, err
+		}
+	}
+	c := &jev.Client{URL: *f.api, Key: key, Cache: *f.cache, Attempts: 4}
+	return c.Ask(req)
+}

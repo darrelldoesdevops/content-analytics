@@ -1,0 +1,54 @@
+[
+  {
+    "id": "PAGE-001",
+    "version": 1,
+    "property": "Text shown on the decision page uses the glossary's terms, not their Avoid words",
+    "paths": ["internal/page/**"],
+    "instructions": "Look only at text the diff adds or changes that Darrell reads on the decision page: headings, labels, column names, help text, empty-state text and strings rendered into the page. Ignore code identifiers, comments and styling. Does that text name each idea from the glossary in state.glossary by its glossary term, rather than by a word the glossary lists under Avoid for that term?",
+    "criteria": {
+      "conforms": "Every word in the added or changed page text that names a glossary idea is the glossary term, for example Observation, Check-in, Multiple or Call.",
+      "violation": "The added or changed page text uses a word the glossary lists under Avoid in place of its term, for example snapshot for Observation, outlier score for Multiple, or verdict for Call.",
+      "not_applicable": "The diff adds or changes no text that is shown on the page, for example only code, comments or styling.",
+      "insufficient_context": "The diff shows text but not whether it reaches the page or which glossary idea it names."
+    }
+  },
+  {
+    "id": "PAGE-002",
+    "version": 1,
+    "property": "The page asks for and shows a Call as what worked, what didn't and what to repeat",
+    "paths": ["internal/page/**"],
+    "instructions": "Look only at text the diff adds or changes on the decision page where Darrell writes a Call or reads one back. Is the Call laid out as three parts, what worked, what didn't and what to repeat?",
+    "criteria": {
+      "conforms": "The page asks for or shows the Call as three separate parts: what worked, what didn't and what to repeat.",
+      "violation": "The page asks for or shows the Call in another shape, such as one free-text box, a score, a pass or fail, or with one of the three parts missing or merged into another.",
+      "not_applicable": "The diff does not change where the page asks for or shows a Call.",
+      "insufficient_context": "The diff touches Call text but does not show enough of it to tell how the Call is laid out."
+    }
+  },
+  {
+    "id": "PAGE-003",
+    "version": 1,
+    "property": "A Benchmark is never presented as a target",
+    "paths": ["internal/page/**"],
+    "instructions": "Look only at text the diff adds or changes on the decision page that shows or describes a Benchmark. Does that text present the Benchmark only as an outside reference shown beside a Multiple, never as a target, goal, pass mark or the basis for judging a Post or Piece?",
+    "criteria": {
+      "conforms": "The text shows the Benchmark as an outside reference beside a Multiple and does not ask the reader to reach, beat or pass it.",
+      "violation": "The text presents the Benchmark as something to reach or judge by, for example a target, goal or pass mark, words such as hit, beat, missed or below benchmark, or a Post marked good or bad by it.",
+      "not_applicable": "The diff adds or changes no text that shows or describes a Benchmark.",
+      "insufficient_context": "The diff touches Benchmark text but does not show enough of it to tell how the Benchmark is presented."
+    }
+  },
+  {
+    "id": "PAGE-004",
+    "version": 1,
+    "property": "A Readout is never shown or counted as a Call",
+    "paths": ["internal/page/**"],
+    "instructions": "Look only at text the diff adds or changes on the decision page that shows a Readout or a Call. Does that text keep a Readout apart from Calls, never naming it a Call or counting it among them?",
+    "criteria": {
+      "conforms": "A Readout, where shown, is named as a Readout and is not listed, labelled or counted as a Call.",
+      "violation": "The text names a Readout as a Call, lists it among Calls, or counts it in a number of Calls.",
+      "not_applicable": "The diff adds or changes no text that shows a Readout or a Call.",
+      "insufficient_context": "The diff touches Readout or Call text but does not show enough of it to tell whether they are kept apart."
+    }
+  }
+]
