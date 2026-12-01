@@ -140,8 +140,8 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 		}
 	}
 	for _, l := range p.Listed {
-		if _, err := tx.Exec(`INSERT INTO listed_posts (platform, listed_key, url, published_at, raw_path, recorded_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			string(l.Platform), l.Key, l.URL, recTimeOrNull(l.PublishedAt), l.Path, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO listed_posts (platform, listed_key, url, published_at, raw_path, recorded_at, post_type) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			string(l.Platform), l.Key, l.URL, recTimeOrNull(l.PublishedAt), l.Path, now, nullable(string(l.Type))); err != nil {
 			return fmt.Errorf("%s: %w", l.Path, err)
 		}
 	}
@@ -551,19 +551,19 @@ func loadRegistrations(q queryer, p *raw.Parts) error {
 }
 
 func loadListed(q queryer, p *raw.Parts) error {
-	rows, err := q.Query(`SELECT platform, listed_key, url, published_at, raw_path FROM listed_posts ORDER BY id`)
+	rows, err := q.Query(`SELECT platform, listed_key, url, published_at, raw_path, COALESCE(post_type, '') FROM listed_posts ORDER BY id`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var l raw.Listed
-		var platform string
+		var platform, typ string
 		var published sql.NullString
-		if err := rows.Scan(&platform, &l.Key, &l.URL, &published, &l.Path); err != nil {
+		if err := rows.Scan(&platform, &l.Key, &l.URL, &published, &l.Path, &typ); err != nil {
 			return err
 		}
-		l.Platform = content.Platform(platform)
+		l.Platform, l.Type = content.Platform(platform), content.PostType(typ)
 		if l.PublishedAt, err = parseRecOrNil(published); err != nil {
 			return err
 		}

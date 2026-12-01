@@ -1,0 +1,14 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [
+    {"name": "video", "columnType": "DIMENSION", "dataType": "STRING"},
+    {"name": "creatorContentType", "columnType": "DIMENSION", "dataType": "STRING"},
+    {"name": "views", "columnType": "METRIC", "dataType": "INTEGER"}
+  ],
+  "rows": [
+    ["Shrt0000004", "shorts", 3340],
+    ["Shrt0000001", "shorts", 3110],
+    ["Long0000002", "videoOnDemand", 818],
+    ["Live0000003", "liveStream", 742]
+  ]
+}

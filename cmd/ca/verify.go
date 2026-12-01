@@ -11,7 +11,7 @@ import (
 
 func init() {
 	usage += verify.Usage
-	passFlags = append(passFlags, verify.FakeFlag)
+	passFlags = append(passFlags, verify.FakeFlag, verify.YouTubeFlag(parseTime))
 	checkoutFlag = verify.CheckoutFlag
 	startClock = func() (func() time.Time, error) { return verify.Clock(os.Getenv("CA_NOW"), parseTime) }
 }

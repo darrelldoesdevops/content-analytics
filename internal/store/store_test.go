@@ -288,7 +288,7 @@ func TestBuild(t *testing.T) {
 		db := memoryStore(t)
 		for _, stmt := range []string{
 			`INSERT INTO pieces VALUES ('t01-A1', 't01', 'A1')`,
-			`INSERT INTO posts VALUES ('t01-A1-tiktok', 't01-A1', 'tiktok', NULL, NULL, NULL, 'unknown')`,
+			`INSERT INTO posts (id, piece_id, platform, url, planned_publish_at, published_at, age_from) VALUES ('t01-A1-tiktok', 't01-A1', 'tiktok', NULL, NULL, NULL, 'unknown')`,
 		} {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatal(err)

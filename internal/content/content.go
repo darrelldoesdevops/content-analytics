@@ -53,12 +53,23 @@ func (p PieceID) Post(pl Platform) PostID { return PostID(string(p) + "-" + stri
 
 type PostID string
 
+// PostType is what the Platform says a Post is: a Short, a long-form video or
+// a live stream. Empty when the Platform has not said.
+type PostType string
+
+const (
+	Short    PostType = "short"
+	LongForm PostType = "long_form"
+	Live     PostType = "live"
+)
+
 type Post struct {
 	ID        PostID
 	Piece     PieceID
 	Batch     string
 	PieceName string
 	Platform  Platform
+	Type      PostType
 	URL       string
 	Planned   *time.Time
 	Published *time.Time

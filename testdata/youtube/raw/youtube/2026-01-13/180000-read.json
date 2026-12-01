@@ -1,0 +1,37 @@
+{
+  "at": "2026-01-13T18:00:00-08:00",
+  "polls": [
+    {
+      "etag": "madeUpEtagVideos",
+      "items": [
+        {
+          "etag": "madeUpEtagVideo1",
+          "id": "Shrt0000001",
+          "kind": "youtube#video",
+          "statistics": {
+            "commentCount": "12",
+            "favoriteCount": "0",
+            "likeCount": "96",
+            "viewCount": "3150"
+          }
+        },
+        {
+          "etag": "madeUpEtagVideo2",
+          "id": "Long0000002",
+          "kind": "youtube#video",
+          "statistics": {
+            "commentCount": "9",
+            "favoriteCount": "0",
+            "likeCount": "41",
+            "viewCount": "830"
+          }
+        }
+      ],
+      "kind": "youtube#videoListResponse",
+      "pageInfo": {
+        "resultsPerPage": 2,
+        "totalResults": 2
+      }
+    }
+  ]
+}

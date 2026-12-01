@@ -15,8 +15,11 @@ import (
 // Listed is one Post a collector found on its Platform. Its link decides
 // which Post it is: a known link is that Post, any other is a new Post that
 // is the only Post of its own Piece outside any Batch, until it is linked.
+// Type is empty when the Platform did not say; a Post keeps the latest one
+// given.
 type Listed struct {
 	Platform    content.Platform
+	Type        content.PostType
 	Key         string
 	URL         string
 	PublishedAt *time.Time
@@ -212,11 +215,30 @@ func LinkKey(s string) string {
 	if err != nil || u.Host == "" {
 		return strings.TrimRight(s, "/")
 	}
-	key := strings.TrimPrefix(strings.ToLower(u.Host), "www.") + strings.TrimRight(u.Path, "/")
+	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	if id := youTubeVideo(host, u); id != "" {
+		return "youtube.com/watch?v=" + id
+	}
+	key := host + strings.TrimRight(u.Path, "/")
 	if v := u.Query().Get("v"); v != "" {
 		key += "?v=" + v
 	}
 	return key
+}
+
+func youTubeVideo(host string, u *url.URL) string {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	switch {
+	case host == "youtu.be" && len(parts) == 1:
+		return parts[0]
+	case host != "youtube.com" && host != "m.youtube.com":
+		return ""
+	case len(parts) == 1 && parts[0] == "watch":
+		return u.Query().Get("v")
+	case len(parts) == 2 && (parts[0] == "shorts" || parts[0] == "live"):
+		return parts[1]
+	}
+	return ""
 }
 
 func alnum(s string) string {
@@ -240,17 +262,24 @@ func attach(posts []content.Post, c Collected) ([]content.Post, []Read, error) {
 	for _, l := range c.Listed {
 		key := LinkKey(l.URL)
 		if id, ok := byLink[key]; ok {
-			if p := &posts[index[id]]; p.Published == nil && l.PublishedAt != nil {
+			p := &posts[index[id]]
+			if p.Published == nil && l.PublishedAt != nil {
 				p.Published = l.PublishedAt
+			}
+			if l.Type != "" {
+				p.Type = l.Type
 			}
 			continue
 		}
 		name := string(l.Platform) + alnum(l.Key)
 		piece := content.NewPieceID("", name)
-		p := content.Post{ID: piece.Post(l.Platform), Piece: piece, PieceName: name, Platform: l.Platform, URL: l.URL, Published: l.PublishedAt}
+		p := content.Post{ID: piece.Post(l.Platform), Piece: piece, PieceName: name, Platform: l.Platform, Type: l.Type, URL: l.URL, Published: l.PublishedAt}
 		if i, taken := index[p.ID]; taken {
 			if old := posts[i]; old.Batch != "" || old.Platform != l.Platform {
 				return nil, nil, fmt.Errorf("listed Post %s would be %s, which is already a Post in Batch %s", l.URL, p.ID, old.Batch)
+			}
+			if l.Type != "" {
+				posts[i].Type = l.Type
 			}
 			byLink[key] = p.ID
 			continue

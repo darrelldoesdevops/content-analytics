@@ -1,0 +1,562 @@
+{
+  "at": "2026-01-13T18:00:00-08:00",
+  "channel": {
+    "etag": "madeUpEtagChannels",
+    "items": [
+      {
+        "contentDetails": {
+          "relatedPlaylists": {
+            "likes": "",
+            "uploads": "UUmadeUpChannel00000001"
+          }
+        },
+        "etag": "madeUpEtagChannel1",
+        "id": "UCmadeUpChannel00000001",
+        "kind": "youtube#channel"
+      }
+    ],
+    "kind": "youtube#channelListResponse",
+    "pageInfo": {
+      "resultsPerPage": 5,
+      "totalResults": 1
+    }
+  },
+  "uploads": [
+    {
+      "etag": "madeUpEtagUploads",
+      "items": [
+        {
+          "contentDetails": {
+            "videoId": "Priv0000006",
+            "videoPublishedAt": "2026-01-11T20:00:00Z"
+          },
+          "etag": "madeUpEtagItem6",
+          "id": "VVVtYWRlVXBQcml2MDAwMDAwNg",
+          "kind": "youtube#playlistItem",
+          "status": {
+            "privacyStatus": "private"
+          }
+        },
+        {
+          "contentDetails": {
+            "videoId": "Shrt0000004",
+            "videoPublishedAt": "2026-01-12T17:00:00Z"
+          },
+          "etag": "madeUpEtagItem4",
+          "id": "VVVtYWRlVXBTaHJ0MDAwMDAwNA",
+          "kind": "youtube#playlistItem",
+          "status": {
+            "privacyStatus": "public"
+          }
+        }
+      ],
+      "kind": "youtube#playlistItemListResponse",
+      "nextPageToken": "2",
+      "pageInfo": {
+        "resultsPerPage": 2,
+        "totalResults": 5
+      }
+    },
+    {
+      "etag": "madeUpEtagUploads",
+      "items": [
+        {
+          "contentDetails": {
+            "videoId": "Live0000003",
+            "videoPublishedAt": "2026-01-08T03:00:00Z"
+          },
+          "etag": "madeUpEtagItem3",
+          "id": "VVVtYWRlVXBMaXZlMDAwMDAwMw",
+          "kind": "youtube#playlistItem",
+          "status": {
+            "privacyStatus": "public"
+          }
+        },
+        {
+          "contentDetails": {
+            "videoId": "Long0000002",
+            "videoPublishedAt": "2026-01-06T18:00:00Z"
+          },
+          "etag": "madeUpEtagItem2",
+          "id": "VVVtYWRlVXBMb25nMDAwMDAwMg",
+          "kind": "youtube#playlistItem",
+          "status": {
+            "privacyStatus": "public"
+          }
+        }
+      ],
+      "kind": "youtube#playlistItemListResponse",
+      "nextPageToken": "4",
+      "pageInfo": {
+        "resultsPerPage": 2,
+        "totalResults": 5
+      }
+    },
+    {
+      "etag": "madeUpEtagUploads",
+      "items": [
+        {
+          "contentDetails": {
+            "videoId": "Shrt0000001",
+            "videoPublishedAt": "2026-01-06T01:00:00Z"
+          },
+          "etag": "madeUpEtagItem1",
+          "id": "VVVtYWRlVXBTaHJ0MDAwMDAwMQ",
+          "kind": "youtube#playlistItem",
+          "status": {
+            "privacyStatus": "public"
+          }
+        }
+      ],
+      "kind": "youtube#playlistItemListResponse",
+      "pageInfo": {
+        "resultsPerPage": 2,
+        "totalResults": 5
+      }
+    }
+  ],
+  "types": [
+    {
+      "video": "Shrt0000004",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "creatorContentType"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "shorts",
+            3340
+          ]
+        ]
+      }
+    },
+    {
+      "video": "Live0000003",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "creatorContentType"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "liveStream",
+            742
+          ]
+        ]
+      }
+    },
+    {
+      "video": "Long0000002",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "creatorContentType"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "videoOnDemand",
+            818
+          ]
+        ]
+      }
+    },
+    {
+      "video": "Shrt0000001",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "creatorContentType"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "shorts",
+            3110
+          ]
+        ]
+      }
+    }
+  ],
+  "account": {
+    "columnHeaders": [
+      {
+        "columnType": "DIMENSION",
+        "dataType": "STRING",
+        "name": "day"
+      },
+      {
+        "columnType": "METRIC",
+        "dataType": "INTEGER",
+        "name": "views"
+      },
+      {
+        "columnType": "METRIC",
+        "dataType": "INTEGER",
+        "name": "estimatedMinutesWatched"
+      },
+      {
+        "columnType": "METRIC",
+        "dataType": "INTEGER",
+        "name": "subscribersGained"
+      },
+      {
+        "columnType": "METRIC",
+        "dataType": "INTEGER",
+        "name": "subscribersLost"
+      }
+    ],
+    "kind": "youtubeAnalytics#resultTable",
+    "rows": [
+      [
+        "2025-12-30",
+        1574,
+        2182,
+        8,
+        4
+      ],
+      [
+        "2025-12-31",
+        1611,
+        2223,
+        9,
+        2
+      ],
+      [
+        "2026-01-01",
+        1648,
+        2264,
+        6,
+        3
+      ],
+      [
+        "2026-01-02",
+        1685,
+        2305,
+        7,
+        4
+      ],
+      [
+        "2026-01-03",
+        1722,
+        2346,
+        8,
+        2
+      ],
+      [
+        "2026-01-04",
+        1759,
+        2387,
+        9,
+        3
+      ],
+      [
+        "2026-01-05",
+        1796,
+        2428,
+        6,
+        4
+      ],
+      [
+        "2026-01-06",
+        1833,
+        2469,
+        7,
+        2
+      ],
+      [
+        "2026-01-07",
+        1870,
+        2510,
+        8,
+        3
+      ],
+      [
+        "2026-01-08",
+        1907,
+        2551,
+        9,
+        4
+      ],
+      [
+        "2026-01-09",
+        1944,
+        2592,
+        6,
+        2
+      ],
+      [
+        "2026-01-10",
+        1981,
+        2633,
+        7,
+        3
+      ]
+    ]
+  },
+  "history": [
+    {
+      "video": "Live0000003",
+      "published_at": "2026-01-08T03:00:00Z",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "day"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "engagedViews"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "shares"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "FLOAT",
+            "name": "averageViewDuration"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "FLOAT",
+            "name": "averageViewPercentage"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "subscribersGained"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "2026-01-07",
+            400,
+            320,
+            10,
+            845,
+            23.5,
+            4
+          ],
+          [
+            "2026-01-08",
+            120,
+            96,
+            3,
+            836.5,
+            23.38,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "video": "Long0000002",
+      "published_at": "2026-01-06T18:00:00Z",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "day"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "engagedViews"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "shares"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "FLOAT",
+            "name": "averageViewDuration"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "FLOAT",
+            "name": "averageViewPercentage"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "subscribersGained"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "2026-01-06",
+            150,
+            120,
+            3,
+            312,
+            41,
+            1
+          ],
+          [
+            "2026-01-07",
+            210,
+            168,
+            5,
+            308.9,
+            40.8,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "video": "Shrt0000001",
+      "published_at": "2026-01-06T01:00:00Z",
+      "report": {
+        "columnHeaders": [
+          {
+            "columnType": "DIMENSION",
+            "dataType": "STRING",
+            "name": "day"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "views"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "engagedViews"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "shares"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "FLOAT",
+            "name": "averageViewDuration"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "FLOAT",
+            "name": "averageViewPercentage"
+          },
+          {
+            "columnType": "METRIC",
+            "dataType": "INTEGER",
+            "name": "subscribersGained"
+          }
+        ],
+        "kind": "youtubeAnalytics#resultTable",
+        "rows": [
+          [
+            "2026-01-05",
+            900,
+            720,
+            22,
+            21,
+            62.5,
+            9
+          ],
+          [
+            "2026-01-06",
+            640,
+            512,
+            16,
+            20.8,
+            62.19,
+            6
+          ],
+          [
+            "2026-01-07",
+            410,
+            328,
+            10,
+            20.6,
+            61.88,
+            4
+          ],
+          [
+            "2026-01-08",
+            300,
+            240,
+            7,
+            20.4,
+            61.56,
+            3
+          ],
+          [
+            "2026-01-09",
+            220,
+            176,
+            5,
+            20.2,
+            61.25,
+            2
+          ],
+          [
+            "2026-01-10",
+            160,
+            128,
+            4,
+            19.9,
+            60.94,
+            1
+          ]
+        ]
+      }
+    }
+  ]
+}

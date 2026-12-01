@@ -1,18 +1,21 @@
 // Package verify holds the pieces of ca that exist only to drive it against
-// testdata/: the --fake collector flag for ca pass and the CA_NOW clock.
-// Only the verification build (go build -tags verify ./cmd/ca) and tests link
-// it; the ca that runs on Darrell's Mac has neither.
+// testdata/: the --fake and --youtube collector flags for ca pass and the
+// CA_NOW clock. Only the verification build (go build -tags verify ./cmd/ca)
+// and tests link it; the ca that runs on Darrell's Mac has none of them.
 package verify
 
 import (
 	"flag"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
+	"github.com/darrelldoesdevops/content-analytics/internal/fakeyoutube"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
+	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 )
 
 // Usage is what the verification build adds to ca's usage text.
@@ -20,6 +23,7 @@ const Usage = `
 verification build only (go build -tags verify ./cmd/ca):
   ca pass --fake DIR adds the made-up collector over DIR, for example testdata/pass/fake
   ca pass --checkout-fake DIR adds the checkout collector over a made-up Vercel, for example testdata/checkout/vercel
+  ca pass --youtube DIR adds the YouTube collector against a made-up Google over DIR, for example testdata/pass/youtube
   CA_NOW=TIME fixes the clock, RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
 
 // FakeFlag adds --fake DIR to ca pass's flags and returns the collectors it
@@ -59,6 +63,42 @@ func CheckoutFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 			Known:       func() (map[string]bool, error) { return checkout.KnownIn(data) },
 			Client:      http.DefaultClient,
 		}}, nil
+	}
+}
+
+// YouTubeFlag adds --youtube DIR to ca pass's flags: the real YouTube
+// collector, signed in with made-up credentials in a new temp folder and
+// pointed at a made-up Google serving the fixtures in DIR as of CA_NOW.
+func YouTubeFlag(parse func(string) (time.Time, error)) func(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+	return func(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+		dir := fs.String("youtube", "", "add the YouTube collector against a made-up Google over this fixture folder, for example testdata/pass/youtube")
+		return func() ([]pass.Collector, error) {
+			if *dir == "" {
+				return nil, nil
+			}
+			if _, err := os.Stat(*dir); err != nil {
+				return nil, err
+			}
+			now, err := Clock(os.Getenv("CA_NOW"), parse)
+			if err != nil {
+				return nil, err
+			}
+			root, err := os.MkdirTemp("", "ca-verify-youtube-")
+			if err != nil {
+				return nil, err
+			}
+			if err := fakeyoutube.WriteCredentials(root); err != nil {
+				return nil, err
+			}
+			server := fakeyoutube.Start(*dir, now)
+			c, err := youtube.New(root)
+			if err != nil {
+				return nil, err
+			}
+			c.TokenURL, c.DataURL, c.AnalyticsURL = server.TokenURL(), server.DataURL(), server.AnalyticsURL()
+			c.Typed = youtube.TypedIn(fs.Lookup("data").Value.String())
+			return []pass.Collector{c}, nil
+		}
 	}
 }
 

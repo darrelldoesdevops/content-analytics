@@ -1,0 +1,168 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [
+    {
+      "name": "day",
+      "columnType": "DIMENSION",
+      "dataType": "STRING"
+    },
+    {
+      "name": "views",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "engagedViews",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "shares",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    },
+    {
+      "name": "averageViewDuration",
+      "columnType": "METRIC",
+      "dataType": "FLOAT"
+    },
+    {
+      "name": "averageViewPercentage",
+      "columnType": "METRIC",
+      "dataType": "FLOAT"
+    },
+    {
+      "name": "subscribersGained",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    }
+  ],
+  "rows": [
+    [
+      "2026-01-06",
+      150,
+      120,
+      3,
+      312.0,
+      41.0,
+      1
+    ],
+    [
+      "2026-01-07",
+      210,
+      168,
+      5,
+      308.9,
+      40.8,
+      2
+    ],
+    [
+      "2026-01-08",
+      160,
+      128,
+      4,
+      305.8,
+      40.59,
+      1
+    ],
+    [
+      "2026-01-10",
+      70,
+      56,
+      1,
+      299.5,
+      40.18,
+      0
+    ],
+    [
+      "2026-01-11",
+      60,
+      48,
+      1,
+      296.4,
+      39.98,
+      0
+    ],
+    [
+      "2026-01-12",
+      50,
+      40,
+      1,
+      293.3,
+      39.77,
+      0
+    ],
+    [
+      "2026-01-13",
+      40,
+      32,
+      1,
+      290.2,
+      39.56,
+      0
+    ],
+    [
+      "2026-01-14",
+      35,
+      28,
+      0,
+      287.0,
+      39.36,
+      0
+    ],
+    [
+      "2026-01-15",
+      30,
+      24,
+      0,
+      283.9,
+      39.16,
+      0
+    ],
+    [
+      "2026-01-16",
+      28,
+      22,
+      0,
+      280.8,
+      38.95,
+      0
+    ],
+    [
+      "2026-01-17",
+      25,
+      20,
+      0,
+      277.7,
+      38.74,
+      0
+    ],
+    [
+      "2026-01-18",
+      22,
+      17,
+      0,
+      274.6,
+      38.54,
+      0
+    ],
+    [
+      "2026-01-19",
+      20,
+      16,
+      0,
+      271.4,
+      38.34,
+      0
+    ],
+    [
+      "2026-01-20",
+      18,
+      14,
+      0,
+      268.3,
+      38.13,
+      0
+    ]
+  ]
+}

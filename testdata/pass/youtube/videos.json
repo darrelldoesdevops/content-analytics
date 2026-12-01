@@ -1,0 +1,36 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "madeUpEtagVideos",
+  "pageInfo": {"totalResults": 4, "resultsPerPage": 4},
+  "items": [
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo1",
+      "id": "Shrt0000001",
+      "snippet": {"publishedAt": "2026-01-06T01:00:00Z", "channelId": "UCmadeUpChannel00000001", "title": "Made-up Short one", "liveBroadcastContent": "none"},
+      "statistics": {"viewCount": "3150", "likeCount": "96", "favoriteCount": "0", "commentCount": "12"}
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo2",
+      "id": "Long0000002",
+      "snippet": {"publishedAt": "2026-01-06T18:00:00Z", "channelId": "UCmadeUpChannel00000001", "title": "Made-up long-form two", "liveBroadcastContent": "none"},
+      "statistics": {"viewCount": "830", "likeCount": "41", "favoriteCount": "0", "commentCount": "9"}
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo3",
+      "id": "Live0000003",
+      "snippet": {"publishedAt": "2026-01-08T03:00:00Z", "channelId": "UCmadeUpChannel00000001", "title": "Made-up live three", "liveBroadcastContent": "none"},
+      "statistics": {"viewCount": "760", "likeCount": "33", "favoriteCount": "0"},
+      "liveStreamingDetails": {"actualStartTime": "2026-01-08T03:00:00Z", "actualEndTime": "2026-01-08T04:10:00Z"}
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo4",
+      "id": "Shrt0000004",
+      "snippet": {"publishedAt": "2026-01-12T17:00:00Z", "channelId": "UCmadeUpChannel00000001", "title": "Made-up Short four", "liveBroadcastContent": "none"},
+      "statistics": {"viewCount": "3420", "favoriteCount": "0", "commentCount": "27"}
+    }
+  ]
+}
