@@ -1,0 +1,8 @@
+{
+  "action": "edited",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Why\r\nA reviewer could not tell what was run.\r\n\r\n## What changed\r\n- `ca show` prints the Labels.\r\n\r\n## Verification\r\n`just check`: just check passed\r\n\r\n```\r\n$ ca show t01 --data testdata/t01\r\nt01  3 pieces\r\n```\r\n"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Verification\njust check passed\n"
+  }
+}
