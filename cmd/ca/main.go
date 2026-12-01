@@ -209,8 +209,12 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		return fmt.Errorf("no Post %s in any imported sheet", post)
 	}
 	if e.Replaces != "" {
-		if err := checkReplaces(set.Reads, e.Replaces, post); err != nil {
+		old, err := replacedRead(set.Reads, e.Replaces, post)
+		if err != nil {
 			return err
+		}
+		if e.PublishedAt == nil {
+			e.PublishedAt = old.PublishedAt
 		}
 	}
 	if err := checkAfterPublish(p, e); err != nil {
@@ -279,19 +283,19 @@ func findPost(posts []content.Post, id content.PostID) (content.Post, bool) {
 	return content.Post{}, false
 }
 
-func checkReplaces(reads []raw.Read, path string, post content.PostID) error {
+func replacedRead(reads []raw.Read, path string, post content.PostID) (raw.Read, error) {
 	if !strings.HasPrefix(path, "raw/manual/") {
-		return fmt.Errorf("--replaces %s: only a manual Raw read (raw/manual/...) can be replaced", path)
+		return raw.Read{}, fmt.Errorf("--replaces %s: only a manual Raw read (raw/manual/...) can be replaced", path)
 	}
 	for _, r := range reads {
 		if r.Path == path {
 			if r.Post != post {
-				return fmt.Errorf("--replaces %s is a read of %s, not %s", path, r.Post, post)
+				return raw.Read{}, fmt.Errorf("--replaces %s is a read of %s, not %s", path, r.Post, post)
 			}
-			return nil
+			return r, nil
 		}
 	}
-	return fmt.Errorf("--replaces %s: no such Raw read (or it was already replaced)", path)
+	return raw.Read{}, fmt.Errorf("--replaces %s: no such Raw read (or it was already replaced)", path)
 }
 
 func checkAfterPublish(p content.Post, e raw.Entry) error {

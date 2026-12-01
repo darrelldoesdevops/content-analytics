@@ -135,6 +135,17 @@ func TestRetypingANumberPointsToReplaces(t *testing.T) {
 	lineWith(t, out, "t01-A2-youtube", "24h", "read", "1234")
 }
 
+func TestACorrectionKeepsThePublishTimeOfTheReadItReplaces(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "A2", "youtube", "--views", "12340", "--at", "2026-01-07 17:10", "--published-at", "2026-01-06 17:04", "--data", data)
+	typo := strings.Fields(strings.TrimPrefix(lineWith(t, out, "wrote"), "wrote "))[0]
+	mustCa(t, day.Add(time.Minute), "read", "A2", "youtube", "--views", "1234", "--at", "2026-01-07 17:10", "--replaces", typo, "--data", data)
+	out = mustCa(t, day.Add(time.Minute), "show", "a2", "--data", data)
+	lineWith(t, out, "t01-A2-youtube", "https://example.com/youtube/a2", "published", "17:04")
+}
+
 func TestReadHelpListsEveryNumber(t *testing.T) {
 	_, err := ca(t, time.Now(), "read", "-h")
 	if err == nil || !strings.Contains(err.Error(), "--stayed-to-watch-percent") || !strings.Contains(err.Error(), "--profile-visits-attributed") {

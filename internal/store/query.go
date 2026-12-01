@@ -27,14 +27,14 @@ type ObservationRow struct {
 	RawPath string
 }
 
-// Posts lists the Posts whose id, Piece or Batch equals filter, or every Post
-// when filter is empty.
+// Posts lists the Posts whose id, Piece id, Piece name or Batch equals filter,
+// ignoring case, or every Post when filter is empty.
 func Posts(db *sql.DB, filter string) ([]PostRow, error) {
 	rows, err := db.Query(`
 		SELECT p.id, p.platform, COALESCE(p.url, ''), p.age_from,
 		       CASE p.age_from WHEN 'published' THEN p.published_at WHEN 'planned' THEN p.planned_publish_at END
 		FROM posts p JOIN pieces pc ON pc.id = p.piece_id
-		WHERE ?1 = '' OR p.id = ?1 OR p.piece_id = ?1 OR pc.batch = ?1
+		WHERE ?1 = '' OR lower(?1) IN (lower(p.id), lower(p.piece_id), lower(pc.batch), lower(pc.name))
 		ORDER BY p.piece_id, p.platform`, filter)
 	if err != nil {
 		return nil, err
