@@ -43,17 +43,30 @@ func TestViewsAt24h(t *testing.T) {
 		{"a missing hour leaves it missing", onHour, append(hoursFrom(onHour, ones(5)...), hoursFrom(onHour.Add(6*time.Hour), ones(24)...)...), 0, time.Time{}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, asOf, ok, err := viewsAt24h(c.published, c.hours)
-			if err != nil || ok != c.ok || got != c.want || !asOf.Equal(c.asOf) {
-				t.Fatalf("viewsAt24h = %v as of %v, %v, %v; want %v as of %v, %v", got, asOf, ok, err, c.want, c.asOf, c.ok)
+			got, asOf, ok := viewsAt24h(c.published, c.hours)
+			if ok != c.ok || got != c.want || !asOf.Equal(c.asOf) {
+				t.Fatalf("viewsAt24h = %v as of %v, %v; want %v as of %v, %v", got, asOf, ok, c.want, c.asOf, c.ok)
 			}
 		})
 	}
 
-	t.Run("an hour listed twice is refused", func(t *testing.T) {
+	t.Run("an hour listed twice or with no value inside the first 24 leaves it missing", func(t *testing.T) {
 		h := hoursFrom(onHour, ones(25)...)
-		if _, _, _, err := viewsAt24h(onHour, append(h, h[3])); err == nil {
-			t.Fatal("accepted")
+		if _, _, ok := viewsAt24h(onHour, append(h, h[3])); ok {
+			t.Fatal("an hour listed twice was summed")
+		}
+		h = hoursFrom(onHour, ones(25)...)
+		h[5].Views = nil
+		if _, _, ok := viewsAt24h(onHour, h); ok {
+			t.Fatal("an hour with no value was summed")
+		}
+	})
+
+	t.Run("a broken hour after the 24-hour mark does not matter", func(t *testing.T) {
+		h := hoursFrom(onHour, ones(30)...)
+		h[27].Views = nil
+		if got, _, ok := viewsAt24h(onHour, h); !ok || got != 24 {
+			t.Fatalf("viewsAt24h = %v, %v", got, ok)
 		}
 	})
 }

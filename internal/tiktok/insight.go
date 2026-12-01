@@ -2,7 +2,6 @@ package tiktok
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -32,6 +31,7 @@ type hourViews struct {
 type insight struct {
 	Status    *int `json:"status_code"`
 	VideoInfo *struct {
+		ID         string `json:"aweme_id"`
 		Statistics *struct {
 			Plays    *float64 `json:"play_count"`
 			Diggs    *float64 `json:"digg_count"`
@@ -60,6 +60,9 @@ func parseInsight(b []byte, link string, published *time.Time, at time.Time, pat
 	}
 	if in.Status == nil || *in.Status != 0 {
 		return nil, fmt.Errorf("the insight is not a successful response (status_code %v)", in.Status)
+	}
+	if in.VideoInfo != nil && in.VideoInfo.ID != "" && in.VideoInfo.ID != PostID(link) {
+		return nil, fmt.Errorf("the insight is for video %s, not this Post", in.VideoInfo.ID)
 	}
 	var n content.Numbers
 	set := func(m content.Metric, v *float64, scale float64) error {
@@ -103,11 +106,7 @@ func parseInsight(b []byte, link string, published *time.Time, at time.Time, pat
 		out = append(out, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: at, Kind: content.Poll, Source: content.API, Numbers: n})
 	}
 	if published != nil && in.HourlyViews != nil && in.HourlyViews.Value != nil {
-		views, asOf, ok, err := viewsAt24h(*published, *in.HourlyViews.Value)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
+		if views, asOf, ok := viewsAt24h(*published, *in.HourlyViews.Value); ok {
 			var day content.Numbers
 			day.Set("views", views)
 			out = append(out, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API, Numbers: day})
@@ -134,26 +133,22 @@ func share(shares []keyShare, key string) *float64 {
 	return nil
 }
 
-func viewsAt24h(published time.Time, hours []hourViews) (float64, time.Time, bool, error) {
-	byStart := map[int64]*float64{}
+func viewsAt24h(published time.Time, hours []hourViews) (float64, time.Time, bool) {
+	byStart := map[int64][]*float64{}
 	for _, h := range hours {
-		if h.Start == nil || h.Views == nil || *h.Views < 0 {
-			return 0, time.Time{}, false, errors.New("hourly views: an hour with no start, or a missing or negative value")
+		if h.Start != nil {
+			byStart[*h.Start] = append(byStart[*h.Start], h.Views)
 		}
-		if _, twice := byStart[*h.Start]; twice {
-			return 0, time.Time{}, false, fmt.Errorf("hourly views: the hour starting %d appears twice", *h.Start)
-		}
-		byStart[*h.Start] = h.Views
 	}
 	mark := published.Add(24 * time.Hour)
 	var sum float64
 	hour := published.Truncate(time.Hour)
 	for ; hour.Before(mark); hour = hour.Add(time.Hour) {
-		v, ok := byStart[hour.Unix()]
-		if !ok {
-			return 0, time.Time{}, false, nil
+		vs := byStart[hour.Unix()]
+		if len(vs) != 1 || vs[0] == nil || *vs[0] < 0 {
+			return 0, time.Time{}, false
 		}
-		sum += *v
+		sum += *vs[0]
 	}
-	return sum, hour, true, nil
+	return sum, hour, true
 }

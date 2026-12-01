@@ -19,7 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -72,29 +74,38 @@ func (c *Chrome) Close() error {
 	return nil
 }
 
-// Open loads page in the tab and returns where the tab landed with the first
-// response whose URL contains match. When no such response arrives within
-// Wait, it returns the tab's URL with Status 0.
-func (c *Chrome) Open(page, match string) (Page, error) {
+// Open loads pageURL in the tab and returns where the tab landed with the
+// first response of that load whose URL contains match; a late response from
+// the page before does not count. When no such response arrives within Wait,
+// it returns the tab's URL with Status 0.
+func (c *Chrome) Open(pageURL, match string) (Page, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.Wait)
 	defer cancel()
+	type response struct {
+		id       network.RequestID
+		loader   cdp.LoaderID
+		status   int
+		finished bool
+	}
 	var mu sync.Mutex
-	var id network.RequestID
-	var status int
-	finished := make(chan network.RequestID, 1)
+	var seen []*response
+	changed := make(chan struct{}, 1)
 	err := chromedp.Listen(ctx, func(ev any) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch e := ev.(type) {
 		case *network.EventResponseReceived:
-			if id == "" && e.Response != nil && strings.Contains(e.Response.URL, match) {
-				id, status = e.RequestID, int(e.Response.Status)
+			if e.Response != nil && strings.Contains(e.Response.URL, match) {
+				seen = append(seen, &response{id: e.RequestID, loader: e.LoaderID, status: int(e.Response.Status)})
 			}
 		case *network.EventLoadingFinished:
-			if id != "" && e.RequestID == id {
-				select {
-				case finished <- id:
-				default:
+			for _, r := range seen {
+				if r.id == e.RequestID {
+					r.finished = true
+					select {
+					case changed <- struct{}{}:
+					default:
+					}
 				}
 			}
 		}
@@ -102,29 +113,56 @@ func (c *Chrome) Open(page, match string) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	if err := chromedp.Do(ctx, chromedp.Navigate(page)); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return Page{}, fmt.Errorf("open %s: %w", page, err)
+	nav, err := chromedp.Call(ctx, page.Navigate, page.NavigateParams{URL: pageURL})
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return c.landed(Page{})
+	case err != nil:
+		return Page{}, fmt.Errorf("open %s: %w", pageURL, err)
+	case nav.ErrorText != "":
+		return Page{}, fmt.Errorf("open %s: %s", pageURL, nav.ErrorText)
 	}
-	select {
-	case rid := <-finished:
-		res, err := chromedp.Call(c.ctx, network.GetResponseBody, network.GetResponseBodyParams{RequestID: rid})
-		if err != nil {
-			return Page{}, fmt.Errorf("%s: read the %s response: %w", page, match, err)
-		}
-		loc, err := chromedp.Run(c.ctx, chromedp.Location())
-		if err != nil {
-			return Page{}, err
-		}
+	for {
 		mu.Lock()
-		defer mu.Unlock()
-		return Page{URL: loc, Status: status, Body: res.Body}, nil
-	case <-ctx.Done():
-		loc, err := chromedp.Run(c.ctx, chromedp.Location())
-		if err != nil {
-			return Page{}, err
+		var got *response
+		for _, r := range seen {
+			if r.finished && (r.loader == nav.LoaderID || r.loader == "") {
+				got = r
+				break
+			}
 		}
-		return Page{URL: loc}, nil
+		mu.Unlock()
+		if got != nil {
+			body, err := c.body(got.id)
+			if err != nil {
+				return Page{}, fmt.Errorf("%s: read the %s response: %w", pageURL, match, err)
+			}
+			return c.landed(Page{Status: got.status, Body: body})
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return c.landed(Page{})
+		}
 	}
+}
+
+func (c *Chrome) body(id network.RequestID) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+	defer cancel()
+	res, err := chromedp.Call(ctx, network.GetResponseBody, network.GetResponseBodyParams{RequestID: id})
+	return res.Body, err
+}
+
+func (c *Chrome) landed(p Page) (Page, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+	defer cancel()
+	loc, err := chromedp.Run(ctx, chromedp.Location())
+	if err != nil {
+		return Page{}, err
+	}
+	p.URL = loc
+	return p, nil
 }
 
 // Download is not automated yet: Studio's Download Data needs clicks whose

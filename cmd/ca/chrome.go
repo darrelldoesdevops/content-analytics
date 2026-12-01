@@ -50,13 +50,15 @@ func login(fs *flag.FlagSet, data *string, args []string, out *printer) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(profile, 0o700); err != nil {
-		return err
-	}
-	out.printf("log in to TikTok in the Chrome window on %s; it closes once the login is saved (10 minutes at most)\n", profile)
-	if err := chrome.Login(profile, tiktok.Home+tiktok.LoginPage, tiktok.SessionCookie, 10*time.Minute, 2*time.Second); err != nil {
-		return err
-	}
-	out.printf("logged in to TikTok; ca pass now reads TikTok Studio through %s\n", profile)
-	return nil
+	return locked(*data, "login", func() error {
+		if err := os.MkdirAll(profile, 0o700); err != nil {
+			return err
+		}
+		out.printf("log in to TikTok in the Chrome window on %s; it closes once the login is saved (10 minutes at most)\n", profile)
+		if err := chrome.Login(profile, tiktok.Home+tiktok.LoginPage, tiktok.SessionCookie, 10*time.Minute, 2*time.Second); err != nil {
+			return err
+		}
+		out.printf("logged in to TikTok; ca pass now reads TikTok Studio through %s\n", profile)
+		return nil
+	})
 }

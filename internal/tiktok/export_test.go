@@ -115,8 +115,8 @@ func TestParseExport(t *testing.T) {
 	}
 
 	t.Run("a day label without a year is the latest such day not after the ZIP", func(t *testing.T) {
-		got := totals(t, map[string]string{"Overview.csv": "\ufeff\"Date\",\"Video Views\"\r\n\"December 31\",\"10\"\r\n\"January 13\",\"20\"\r\n"})
-		if got["views 2025-12-31"] != "10" || got["views 2026-01-13"] != "20" || len(got) != 2 {
+		got := totals(t, map[string]string{"Overview.csv": "\ufeff\"Date\",\"Video Views\"\r\n\"February 29\",\"5\"\r\n\"December 31\",\"10\"\r\n\"January 13\",\"20\"\r\n"})
+		if got["views 2025-12-31"] != "10" || got["views 2026-01-13"] != "20" || got["views 2024-02-29"] != "5" || len(got) != 3 {
 			t.Fatalf("totals %v", got)
 		}
 	})

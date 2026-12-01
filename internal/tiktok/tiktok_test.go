@@ -259,6 +259,7 @@ func TestParseRejects(t *testing.T) {
 		"a failed insight":     `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 5}}]}`,
 		"a rate above 1":       `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 0, "video_finish_rate": {"value": 21.4}}}]}`,
 		"a negative count":     `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 0, "video_info": {"statistics": {"play_count": -1}}}}]}`,
+		"another video's data": `{"at": "2026-01-13T18:00:00-08:00", "reads": [{"url": "` + post1 + `", "insight": {"status_code": 0, "video_info": {"aweme_id": "7450000000000000002", "statistics": {"play_count": 1}}}}]}`,
 		"an unknown key":       `{"at": "2026-01-13T18:00:00-08:00", "cookies": "x"}`,
 		"a list with no owner": `{"at": "2026-01-13T18:00:00-08:00", "list": {"status_code": 0, "item_list": [{"item_id": "1"}]}}`,
 	} {
@@ -266,4 +267,40 @@ func TestParseRejects(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
+}
+
+func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"studio.json", "list.json", "insight/7450000000000000001.json"} {
+		copyFile(t, filepath.Join(studioDir, name), filepath.Join(dir, name))
+	}
+	bad := map[string]string{
+		"7450000000000000002": `{"status_code": 0, "video_info": {"aweme_id": "7450000000000000001", "statistics": {"play_count": 99}}}`,
+		"7450000000000000003": `{"status_code": 0, "video_finish_rate": {"value": 19}}`,
+	}
+	for id, body := range bad {
+		if err := os.WriteFile(filepath.Join(dir, "insight", id+".json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := startStudio(t, dir)
+	data := t.TempDir()
+	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+	if src.Status != "read" || src.Reads != 2 || len(src.Archived) != 2 {
+		t.Fatalf("tiktok %+v; want post 1 read and the two bad insights passed over", src)
+	}
+	b, err := os.ReadFile(filepath.Join(data, src.Archived[1]))
+	if err != nil || strings.Contains(string(b), "7450000000000000002") || strings.Contains(string(b), "7450000000000000003") {
+		t.Fatalf("a bad insight was archived (%v):\n%s", err, b)
+	}
+
+	t.Run("when no insight can be read the source fails and says why", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(dir, "insight", "7450000000000000001.json")); err != nil {
+			t.Fatal(err)
+		}
+		src := runPass(t, t.TempDir(), []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+		if src.Status != "skipped" || !strings.Contains(src.Reason, "no Post's insight could be read") || !strings.Contains(src.Reason, "the insight is for video 7450000000000000001, not this Post") {
+			t.Fatalf("tiktok %+v", src)
+		}
+	})
 }

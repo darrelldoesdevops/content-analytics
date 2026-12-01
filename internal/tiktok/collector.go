@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
@@ -54,23 +55,31 @@ func (c *Collector) Read(now time.Time, due []pass.Due) (pass.Response, error) {
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\n  \"at\": %s,\n  \"reads\": [", quote(now.Format(time.RFC3339)))
-	var seen []string
+	var tried, read, failed []string
 	for _, d := range due {
 		id := PostID(d.Post.URL)
-		if id == "" || slices.Contains(seen, id) {
+		if id == "" || slices.Contains(tried, id) {
 			continue
 		}
+		tried = append(tried, id)
 		body, err := c.json(PostPage+id, InsightAPI)
-		if errors.Is(err, errNotFound) {
+		if err == nil {
+			_, err = parseInsight(body, d.Post.URL, d.Post.Published, now, "")
+		}
+		var skip *pass.SkipError
+		switch {
+		case errors.As(err, &skip):
+			return pass.Response{}, err
+		case errors.Is(err, errNotFound):
+			continue
+		case err != nil:
+			failed = append(failed, fmt.Sprintf("%s: %v", id, err))
 			continue
 		}
-		if err != nil {
-			return pass.Response{}, err
-		}
-		if len(seen) > 0 {
+		if len(read) > 0 {
 			b.WriteString(",")
 		}
-		seen = append(seen, id)
+		read = append(read, id)
 		fmt.Fprintf(&b, "\n    {\"url\": %s", quote(d.Post.URL))
 		if d.Post.Published != nil {
 			fmt.Fprintf(&b, ", \"published_at\": %s", quote(d.Post.Published.Format(time.RFC3339)))
@@ -79,7 +88,10 @@ func (c *Collector) Read(now time.Time, due []pass.Due) (pass.Response, error) {
 		b.Write(bytes.TrimSpace(body))
 		b.WriteString("}")
 	}
-	if len(seen) == 0 {
+	if len(read) == 0 {
+		if len(failed) > 0 {
+			return pass.Response{}, fmt.Errorf("no Post's insight could be read: %s", strings.Join(failed, "; "))
+		}
 		return pass.Response{}, nil
 	}
 	b.WriteString("\n  ]\n}\n")

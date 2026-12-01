@@ -252,11 +252,13 @@ func yearless(label string, readAt time.Time) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("date %q: want a month and day such as January 12", label)
 	}
 	kept := day(readAt)
-	d := time.Date(kept.Year(), t.Month(), t.Day(), 0, 0, 0, 0, content.Pacific)
-	if d.After(kept) {
-		d = d.AddDate(-1, 0, 0)
+	for y := kept.Year(); y > kept.Year()-8; y-- {
+		d := time.Date(y, t.Month(), t.Day(), 0, 0, 0, 0, content.Pacific)
+		if d.Month() == t.Month() && !d.After(kept) {
+			return d, nil
+		}
 	}
-	return d, nil
+	return time.Time{}, fmt.Errorf("date %q: no such day in the 8 years before %s", label, kept.Format(time.DateOnly))
 }
 
 func liveRows(rows [][]string, add func(dayTotal, float64)) error {
