@@ -12,5 +12,6 @@ import (
 func init() {
 	usage += verify.Usage
 	passFlags = append(passFlags, verify.FakeFlag)
+	checkoutFlag = verify.CheckoutFlag
 	startClock = func() (func() time.Time, error) { return verify.Clock(os.Getenv("CA_NOW"), parseTime) }
 }

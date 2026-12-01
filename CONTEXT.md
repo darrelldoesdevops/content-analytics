@@ -5,7 +5,7 @@ The repeating unit of this repo, run by the one binary `ca` on Darrell's Mac. **
 | Guard | How |
 |---|---|
 | Reads | Each Raw read is a row in `raw_reads` (numbers in `raw_read_numbers`). Triggers refuse UPDATE, DELETE and any insert over an existing key (REPLACE, INSERT OR REPLACE, upsert) on every record table. A wrong read is corrected by inserting one whose `replaces_id` names it. |
-| Worked-out values | `pieces`, `posts`, `numbers`, `observations`, `multiples`, `piece_labels`, `daily_pass_sources` and the catalog are recomputed from the record after every write, or by `ca recompute` after a fix by SQL. Never edit them. |
+| Worked-out values | `pieces`, `posts`, `numbers`, `observations`, `multiples`, `piece_labels`, `daily_pass_sources`, `checkout_visits` and the catalog are recomputed from the record after every write, or by `ca recompute` after a fix by SQL. Never edit them. |
 | Backup | After every write, `ca recompute` included, `data/store.sql` (the record tables, in a fixed order) is committed and pushed with the archived responses. `ca restore` makes `store.sqlite` from it. Every writer refuses when `store.sqlite` is missing beside `store.sql`, and a dump with fewer record rows than the committed one is refused. |
 | Response archive | Each response (sheet, typed read, `pieces.json` and `labels.yaml`, collector response) is still saved under `data/raw/` exactly as it arrived. `ca rebuild` imports the archive into a new store: the one-time import, and the second recovery path (it drops what only the store holds: run records, Calls, reads added by SQL). |
 | Schema | `PRAGMA user_version` is the contract version; ordered migrations are tracked in `schema_migrations`. Contract tables change only additively without Darrell. Every open waits up to 5 s for a lock. |
@@ -37,7 +37,7 @@ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the a
 | Skip | A collector returning `pass.Skip(reason)` (or failing) is recorded as skipped with its reason and last read day; the others still run. |
 | Record | Each response is archived, then inserted and recomputed in one transaction; a response the store will not take is moved to `data/_damaged/` and the source is recorded as failed. Then the pass's attempts go into `run_records`, `store.sql` is written, and both are committed and pushed in `data/`. |
 
-No real collector exists yet. `ca` holds product code only: the made-up collector (`internal/fake`, `ca pass --fake DIR`) and the `CA_NOW` clock exist only in the verification build, `go build -tags verify ./cmd/ca`, which the verify skill and tests use. `testdata/pass/fake` reads; `testdata/pass/fake-expired` is always skipped. A test builds the default `ca` and checks it has neither.
+The one real collector so far is checkout (`internal/checkout`): it reads Vercel Web Analytics with the `VERCEL_*` lines of the repo's ignored `.env` (see `.env.example`); without them the pass skips checkout and says why. `ca` holds product code only: the made-up collector (`internal/fake`, `ca pass --fake DIR`) and the `CA_NOW` clock exist only in the verification build, `go build -tags verify ./cmd/ca`, which the verify skill and tests use. `testdata/pass/fake` reads; `testdata/pass/fake-expired` is always skipped. A test builds the default `ca` and checks it has neither.
 
 ### The LaunchAgent
 

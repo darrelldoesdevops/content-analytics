@@ -41,6 +41,7 @@ type Set struct {
 	Reads  []Read
 	Labels []PieceLabels
 	Totals []AccountTotal
+	Visits []Visits
 	Runs   []runs.Record
 }
 
@@ -77,6 +78,7 @@ type Parts struct {
 	Registrations [][]PieceLabels
 	Listed        []Listed
 	Totals        []AccountTotal
+	Visits        []Visits
 }
 
 func Load(dataDir string) (Set, error) {
@@ -166,6 +168,10 @@ func (p *Parts) Add(c Collected, path string) {
 	}
 	p.Reads = append(p.Reads, c.Reads...)
 	p.Totals = append(p.Totals, c.Totals...)
+	for _, v := range c.Visits {
+		v.Path = path
+		p.Visits = append(p.Visits, v)
+	}
 }
 
 // Assemble puts the facts together: Posts from sheets, registrations,
@@ -185,7 +191,7 @@ func Assemble(p Parts) (Set, error) {
 		}
 	}
 	collected.Listed = p.Listed
-	set.Totals = p.Totals
+	set.Totals, set.Visits = p.Totals, p.Visits
 	latest := map[string]int{}
 	for i, pieces := range p.Registrations {
 		if len(pieces) > 0 {

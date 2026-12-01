@@ -276,7 +276,7 @@ func keep(at target, source string, r Response, when time.Time, s *runs.Source) 
 		}
 		return 0, fmt.Errorf("%w; the response is kept in %s/%s", err, DamagedDir, rel)
 	}
-	s.Reads += len(collected.Reads)
+	s.Reads += len(collected.Reads) + len(collected.Visits)
 	s.Archived = append(s.Archived, rel)
 	return len(collected.Listed), nil
 }

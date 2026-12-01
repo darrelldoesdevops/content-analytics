@@ -36,12 +36,79 @@ type AccountTotal struct {
 	Path     string
 }
 
+// Span is the window a Visits read covers.
+type Span string
+
+const (
+	DaySpan   Span = "day"
+	SinceSpan Span = "since"
+)
+
+// The Vercel Web Analytics endpoints a Visits read comes from.
+const (
+	Aggregate = "aggregate"
+	Count     = "count"
+)
+
+// Visits is one read of the checkout page's visitors and page views over
+// Since through Until, both inclusive: one whole Pacific day, or the range
+// from content.CheckoutFrom to the moment it was read. Endpoint is the Vercel
+// endpoint asked, and VercelSince the start Vercel echoed back. A number not
+// read is nil, never 0. A day Vercel refused has no numbers and a Reason.
+type Visits struct {
+	Span        Span
+	Endpoint    string
+	Since       time.Time
+	Until       time.Time
+	Visitors    *float64
+	Pageviews   *float64
+	VercelSince string
+	Reason      string
+	ReadAt      time.Time
+	Path        string
+}
+
+// Day is the Pacific day a day read covers.
+func (v Visits) Day() string { return v.Since.In(content.Pacific).Format(time.DateOnly) }
+
+func (v Visits) check() error {
+	switch v.Span {
+	case DaySpan:
+		y, m, d := v.Since.In(content.Pacific).Date()
+		if !v.Since.Equal(time.Date(y, m, d, 0, 0, 0, 0, content.Pacific)) || !v.Until.Before(content.EndOfDay(v.Since.In(content.Pacific))) {
+			return fmt.Errorf("visits for %s must cover one whole Pacific day", v.Day())
+		}
+	case SinceSpan:
+		if !v.Since.Equal(content.CheckoutFrom) {
+			return fmt.Errorf("visits since %s must start at %s", v.Since.Format(time.RFC3339), content.CheckoutFrom.Format(time.RFC3339))
+		}
+	default:
+		return fmt.Errorf("visits span %q is not day or since", v.Span)
+	}
+	if !v.Until.After(v.Since) {
+		return fmt.Errorf("visits for %s end before they start", v.Day())
+	}
+	if v.Endpoint != Aggregate && v.Endpoint != Count {
+		return fmt.Errorf("visits for %s come from endpoint %q, not aggregate or count", v.Day(), v.Endpoint)
+	}
+	if (v.Reason == "") != (v.Visitors != nil || v.Pageviews != nil) {
+		return fmt.Errorf("visits for %s need a number or the reason there is none, not both", v.Day())
+	}
+	for _, n := range []*float64{v.Visitors, v.Pageviews} {
+		if n != nil && *n < 0 {
+			return fmt.Errorf("visits for %s are negative", v.Day())
+		}
+	}
+	return nil
+}
+
 // Collected is what a collector's archived response holds once parsed. Its Reads name
 // their Post by URL; Load resolves them.
 type Collected struct {
 	Listed []Listed
 	Reads  []Read
 	Totals []AccountTotal
+	Visits []Visits
 }
 
 // Parser parses one response a collector archived under raw/<source>/.
@@ -109,6 +176,11 @@ func Parse(source string, b []byte, path string) (Collected, error) {
 			return Collected{}, fmt.Errorf("%s: account total %s %s %s..%s appears twice", path, a.Platform, a.Metric, k.from, k.through)
 		}
 		seen[k] = true
+	}
+	for _, v := range c.Visits {
+		if err := v.check(); err != nil {
+			return Collected{}, fmt.Errorf("%s: %w", path, err)
+		}
 	}
 	return c, nil
 }

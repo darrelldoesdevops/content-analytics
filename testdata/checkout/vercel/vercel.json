@@ -1,0 +1,18 @@
+{
+  "env": {
+    "VERCEL_TOKEN": "made-up-key-1",
+    "VERCEL_TEAM_ID": "team_madeup1",
+    "VERCEL_PROJECT_ID": "prj_madeup1"
+  },
+  "accepts": "made-up-key-1",
+  "count_refuses": ["2026-11-28"],
+  "days": {
+    "2026-11-23": {"visitors": 31, "pageviews": 40},
+    "2026-11-24": {"visitors": 22, "pageviews": 27},
+    "2026-11-26": {"visitors": 18, "pageviews": 21},
+    "2026-11-27": {"visitors": 12, "pageviews": 15},
+    "2026-11-28": {"visitors": 9, "pageviews": 11},
+    "2026-12-24": {"visitors": 7, "pageviews": 8},
+    "2026-12-25": {"visitors": 5, "pageviews": 6}
+  }
+}

@@ -1,8 +1,9 @@
 // Package store keeps data/store.sqlite, the record. Raw reads, Posts,
-// registrations, listings, account totals, run records and Calls are record
-// tables; reads and the other insert-only tables refuse UPDATE and DELETE.
-// Every other table (pieces, posts, numbers, observations, multiples,
-// piece_labels, daily_pass_sources and the catalog) is worked out from the
+// registrations, listings, account totals, run records, Calls and checkout
+// reads are record tables; reads and the other insert-only tables refuse
+// UPDATE and DELETE. Every other table (pieces, posts, numbers, observations,
+// multiples, piece_labels, daily_pass_sources, checkout_visits and the
+// catalog) is worked out from the
 // record by Recompute and never edited by hand.
 //
 // After each write the record tables are dumped to data/store.sql, which the
@@ -37,7 +38,7 @@ const File = "store.sqlite"
 // The migrations a store has had are in schema_migrations.
 const ContractVersion = 1
 
-var migrations = []string{schema}
+var migrations = []string{schema, checkoutSchema}
 
 const busy = "_pragma=busy_timeout(5000)"
 
@@ -225,6 +226,9 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 	if err := insertTotals(tx, set.Totals); err != nil {
 		return Summary{}, err
 	}
+	if err := insertVisits(tx, set.Visits, recTime(at)); err != nil {
+		return Summary{}, err
+	}
 	for _, r := range set.Runs {
 		if err := putPass(tx, r, runs.FromSources(r), at); err != nil {
 			return Summary{}, err
@@ -256,7 +260,7 @@ func Recompute(db *sql.DB) (Summary, error) {
 }
 
 var derived = []string{
-	"multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources",
+	"multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources", "checkout_visits",
 	"platform_metrics", "per_view_metrics", "metrics", "check_ins", "benchmarks", "contract_columns", "contract_tables",
 }
 
@@ -303,6 +307,9 @@ func derive(tx *sql.Tx, set raw.Set) (Summary, error) {
 	}
 
 	if err := loadPass(tx, set); err != nil {
+		return Summary{}, err
+	}
+	if err := insertCheckoutVisits(tx, set); err != nil {
 		return Summary{}, err
 	}
 

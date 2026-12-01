@@ -7,8 +7,10 @@ package verify
 import (
 	"flag"
 	"fmt"
+	"net/http"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 )
@@ -17,6 +19,7 @@ import (
 const Usage = `
 verification build only (go build -tags verify ./cmd/ca):
   ca pass --fake DIR adds the made-up collector over DIR, for example testdata/pass/fake
+  ca pass --checkout-fake DIR adds the checkout collector over a made-up Vercel, for example testdata/checkout/vercel
   CA_NOW=TIME fixes the clock, RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
 
 // FakeFlag adds --fake DIR to ca pass's flags and returns the collectors it
@@ -32,6 +35,30 @@ func FakeFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 			return nil, err
 		}
 		return []pass.Collector{c}, nil
+	}
+}
+
+// CheckoutFlag adds --checkout-fake DIR to ca pass's flags. With it, the
+// checkout collector asks a made-up Vercel over DIR, for example
+// testdata/checkout/vercel, with that fixture's made-up .env lines; without
+// it the verification build has no checkout collector and never reads .env.
+func CheckoutFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+	dir := fs.String("checkout-fake", "", "add the checkout collector over a made-up Vercel in this fixture folder, for example testdata/checkout/vercel")
+	return func() ([]pass.Collector, error) {
+		if *dir == "" {
+			return nil, nil
+		}
+		v, err := fake.NewVercel(*dir)
+		if err != nil {
+			return nil, err
+		}
+		data := fs.Lookup("data").Value.String()
+		return []pass.Collector{&checkout.Collector{
+			API:         v.URL,
+			Credentials: func() (checkout.Credentials, error) { return checkout.FromEnv(v.Env) },
+			Known:       func() (map[string]bool, error) { return checkout.KnownIn(data) },
+			Client:      http.DefaultClient,
+		}}, nil
 	}
 }
 
