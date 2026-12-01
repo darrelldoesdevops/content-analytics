@@ -1,7 +1,7 @@
 // Command ca records the channel's numbers and rebuilds the store from Raw reads.
 //
 //	ca import-sheet <sheet.csv> --batch <batch>   copy a batch sheet into data/raw and rebuild
-//	ca read <piece> <platform> --views N ...      save a reading typed by hand and rebuild
+//	ca read <piece> <platform> --views N ...      save numbers typed by hand as a Raw read and rebuild
 //	ca rebuild                                    rebuild data/store.sqlite from data/raw
 //	ca show [batch|piece|post]                    list Check-ins and what has been read
 //
@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -33,7 +34,7 @@ func main() {
 
 const usage = `usage:
   ca import-sheet <sheet.csv> --batch <batch>
-  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME]
+  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--replaces RAW-PATH]
   ca rebuild
   ca show [batch|piece|post]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
@@ -94,15 +95,23 @@ func parse(fs *flag.FlagSet, args []string, want int) ([]string, error) {
 
 func parseUpTo(fs *flag.FlagSet, args []string, most int) ([]string, error) {
 	var pos []string
-	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, fmt.Errorf("%w\n%s", err, usage)
+		}
+		if args = fs.Args(); len(args) == 0 {
+			break
+		}
 		pos, args = append(pos, args[0]), args[1:]
 	}
-	if err := fs.Parse(args); err != nil {
-		return nil, fmt.Errorf("%w\n%s", err, usage)
-	}
-	pos = append(pos, fs.Args()...)
 	if len(pos) > most {
-		return nil, fmt.Errorf("%s takes at most %d argument(s)\n%s", fs.Name(), most, usage)
+		hint := ""
+		for _, p := range pos {
+			if strings.Contains(p, ":") {
+				hint = "; quote a time that has a space in it, for example --at \"2026-12-03 17:05\""
+			}
+		}
+		return nil, fmt.Errorf("%s takes at most %d argument(s), got %q%s\n%s", fs.Name(), most, pos, hint, usage)
 	}
 	return pos, nil
 }
@@ -130,16 +139,20 @@ func importSheet(fs *flag.FlagSet, data *string, args []string, out *printer, no
 
 func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.Time) error {
 	at := fs.String("at", "", "when the numbers were read (default now)")
-	through := fs.String("through", "", "last Pacific day a daily bucket covers; makes this a daily reading")
+	through := fs.String("through", "", "last Pacific day a daily bucket covers; makes this a daily bucket")
 	source := fs.String("source", string(content.Manual), "manual, studio_export or api")
 	published := fs.String("published-at", "", "the Post's actual publish time, if known")
+	replaces := fs.String("replaces", "", "path of an earlier manual Raw read this one corrects")
 	var nums content.Numbers
 	for _, m := range content.Metrics() {
 		name := strings.ReplaceAll(string(m.Name), "_", "-")
 		fs.Func(name, m.Meaning, func(s string) error {
-			v, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", ""), 64)
-			if err != nil || v < 0 {
+			v, ok, err := raw.ParseNumber(s)
+			if err != nil || !ok {
 				return fmt.Errorf("--%s %q is not a number", name, s)
+			}
+			if m.Unit == "count" && v != math.Trunc(v) {
+				return fmt.Errorf("--%s %s: a count is a whole number", name, s)
 			}
 			nums.Set(m.Name, v)
 			return nil
@@ -147,13 +160,13 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	}
 	pos, err := parse(fs, args, 2)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w\n%s", err, metricFlags())
 	}
 	platform, err := content.ParsePlatform(pos[1])
 	if err != nil {
 		return err
 	}
-	e := raw.Entry{Piece: content.PieceID(pos[0]), Platform: platform, ReadAt: now, Numbers: nums}
+	e := raw.Entry{Platform: platform, ReadAt: now, Numbers: nums, Replaces: *replaces}
 	if e.Source, err = content.ParseSource(*source); err != nil {
 		return err
 	}
@@ -180,17 +193,28 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		e.PublishedAt = &t
 	}
 	if nums.Len() == 0 {
-		return errors.New("give at least one number, for example --views 1234")
+		return fmt.Errorf("give at least one number, for example --views 1234\n%s", metricFlags())
 	}
 
 	set, err := raw.Load(*data)
 	if err != nil {
 		return err
 	}
+	if e.Piece, err = resolvePiece(set.Posts, pos[0]); err != nil {
+		return err
+	}
 	post := e.Piece.Post(platform)
 	p, ok := findPost(set.Posts, post)
 	if !ok {
-		return fmt.Errorf("no Post %s; known pieces: %s", post, knownPieces(set.Posts))
+		return fmt.Errorf("no Post %s in any imported sheet", post)
+	}
+	if e.Replaces != "" {
+		if err := checkReplaces(set.Reads, e.Replaces, post); err != nil {
+			return err
+		}
+	}
+	if err := checkAfterPublish(p, e); err != nil {
+		return err
 	}
 	for m := range nums.All() {
 		if !platform.Has(m) {
@@ -206,7 +230,44 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if err := rebuild(out, *data); err != nil {
 		return err
 	}
+	if err := warnAlreadyServed(out, *data, rel, nums); err != nil {
+		return err
+	}
 	return show(out, *data, string(post), now)
+}
+
+func metricFlags() string {
+	var b strings.Builder
+	b.WriteString("numbers (leave out any you did not read):\n")
+	for _, m := range content.Metrics() {
+		var on []string
+		for _, p := range m.On {
+			on = append(on, string(p))
+		}
+		fmt.Fprintf(&b, "  --%-46s %-8s %s\n", strings.ReplaceAll(string(m.Name), "_", "-"), m.Unit, strings.Join(on, " "))
+	}
+	b.WriteString("other flags: --at TIME, --through YYYY-MM-DD (daily bucket), --source manual|studio_export|api, --published-at TIME, --replaces RAW-PATH")
+	return b.String()
+}
+
+// resolvePiece accepts a Piece id (sc01-D5) or, when only one Piece has it,
+// a Piece name (D5), in any case.
+func resolvePiece(posts []content.Post, arg string) (content.PieceID, error) {
+	var byName []content.PieceID
+	seen := map[content.PieceID]bool{}
+	for _, p := range posts {
+		if strings.EqualFold(string(p.Piece), arg) {
+			return p.Piece, nil
+		}
+		if strings.EqualFold(p.PieceName, arg) && !seen[p.Piece] {
+			seen[p.Piece] = true
+			byName = append(byName, p.Piece)
+		}
+	}
+	if len(byName) == 1 {
+		return byName[0], nil
+	}
+	return "", fmt.Errorf("no single Piece %q; known pieces: %s", arg, knownPieces(posts))
 }
 
 func findPost(posts []content.Post, id content.PostID) (content.Post, bool) {
@@ -216,6 +277,64 @@ func findPost(posts []content.Post, id content.PostID) (content.Post, bool) {
 		}
 	}
 	return content.Post{}, false
+}
+
+func checkReplaces(reads []raw.Read, path string, post content.PostID) error {
+	if !strings.HasPrefix(path, "raw/manual/") {
+		return fmt.Errorf("--replaces %s: only a manual Raw read (raw/manual/...) can be replaced", path)
+	}
+	for _, r := range reads {
+		if r.Path == path {
+			if r.Post != post {
+				return fmt.Errorf("--replaces %s is a read of %s, not %s", path, r.Post, post)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("--replaces %s: no such Raw read (or it was already replaced)", path)
+}
+
+func checkAfterPublish(p content.Post, e raw.Entry) error {
+	if e.PublishedAt != nil {
+		p.Published = e.PublishedAt
+	}
+	origin, basis := p.AgeOrigin()
+	if origin != nil && e.ReadAt.Before(*origin) {
+		return fmt.Errorf("read time %s is before the %s publish time %s; check --at, or give --published-at if it went out early",
+			clock(&e.ReadAt), basis, clock(origin))
+	}
+	return nil
+}
+
+// warnAlreadyServed points out a number that arrived after an earlier read
+// already filled its Check-in, which is what a re-typed correction looks like.
+func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) error {
+	db, err := store.Open(data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.Query(`
+		SELECT o.check_in, o.metric, o.value, o.raw_path
+		FROM observations o JOIN numbers n
+		  ON n.post_id = o.post_id AND n.metric = o.metric AND n.raw_path = ?
+		WHERE o.status = 'read' AND o.raw_path <> ? AND n.as_of >= o.due_at`, rel, rel)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var checkIn, metric, path string
+		var value float64
+		if err := rows.Scan(&checkIn, &metric, &value, &path); err != nil {
+			return err
+		}
+		if _, ok := nums.Get(content.Metric(metric)); ok {
+			out.printf("note: %s %s stays %s from the earlier %s; if that was a typo, enter the number again with --replaces %s\n",
+				checkIn, metric, strconv.FormatFloat(value, 'f', -1, 64), path, path)
+		}
+	}
+	return rows.Err()
 }
 
 // warnJustBeforeDue flags a read taken shortly before a Check-in's age: it

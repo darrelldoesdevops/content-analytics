@@ -49,7 +49,7 @@ func TestImportReadAndShow(t *testing.T) {
 	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
 
 	out := mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
-	if !strings.Contains(out, "copied raw/sheet/2026-01-07/t01.csv") || !strings.Contains(out, "6 posts, 17 numbers") {
+	if !strings.Contains(out, "copied raw/sheet/2026-01-07/t01-172000.csv") || !strings.Contains(out, "6 posts, 17 numbers") {
 		t.Fatalf("import said:\n%s", out)
 	}
 
@@ -101,6 +101,11 @@ func TestReadRefusesMistakes(t *testing.T) {
 		{"read", "t01-A1", "tiktok", "--views", "lots"},
 		{"read", "t01-A1", "tiktok", "--views", "5", "--at", "2026-01-09 17:00"},
 		{"read", "t01-A1", "tiktok", "--viewz", "5"},
+		{"read", "t01-A1", "tiktok", "--views", "NaN"},
+		{"read", "t01-A1", "tiktok", "--views", "12.5"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--at", "2025-01-07 17:00"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--replaces", "raw/manual/2026-01-07/nothing.json"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--replaces", "raw/sheet/2026-01-07/t01-172000.csv"},
 	} {
 		if out, err := ca(t, day, append(args, "--data", data)...); err == nil {
 			t.Errorf("ca %s was accepted:\n%s", strings.Join(args, " "), out)
@@ -110,6 +115,36 @@ func TestReadRefusesMistakes(t *testing.T) {
 
 func TestShowNeedsAStore(t *testing.T) {
 	if _, err := ca(t, time.Now(), "show", "--data", t.TempDir()); err == nil || !strings.Contains(err.Error(), "ca rebuild") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRetypingANumberPointsToReplaces(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "t01-A2", "youtube", "--views", "12340", "--at", "2026-01-07 17:10", "--data", data)
+	typo := strings.Fields(strings.TrimPrefix(lineWith(t, out, "wrote"), "wrote "))[0]
+
+	out = mustCa(t, day.Add(2*time.Minute), "read", "t01-A2", "youtube", "--views", "1234", "--data", data)
+	if !strings.Contains(out, "24h views stays 12340 from the earlier "+typo+"; if that was a typo, enter the number again with --replaces "+typo) {
+		t.Fatalf("no hint to replace:\n%s", out)
+	}
+
+	out = mustCa(t, day.Add(3*time.Minute), "read", "a2", "youtube", "--views", "1234", "--at", "2026-01-07 17:10", "--replaces", typo, "--data", data)
+	lineWith(t, out, "t01-A2-youtube", "24h", "read", "1234")
+}
+
+func TestReadHelpListsEveryNumber(t *testing.T) {
+	_, err := ca(t, time.Now(), "read", "-h")
+	if err == nil || !strings.Contains(err.Error(), "--stayed-to-watch-percent") || !strings.Contains(err.Error(), "--profile-visits-attributed") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAnUnquotedTimeGetsAHint(t *testing.T) {
+	_, err := ca(t, time.Now(), "read", "t01-A1", "tiktok", "--views", "5", "--at", "2026-01-07", "17:05", "--data", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "quote a time") {
 		t.Fatalf("got %v", err)
 	}
 }
