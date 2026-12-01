@@ -2,6 +2,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -449,6 +450,13 @@ func show(out *printer, data, filter string, now time.Time) error {
 		return err
 	}
 	if len(posts) > len(content.Platforms) {
+		out.printf("%s", baselineNote)
+		for _, p := range posts {
+			out.printf("\n%s multiples\n", p.ID)
+			if err := multiplesTable(out, db, p.ID); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 
@@ -479,8 +487,65 @@ func show(out *printer, data, filter string, now time.Time) error {
 		if err := flush(tw, table); err != nil {
 			return err
 		}
+		if read > 0 {
+			out.printf("%s", baselineNote)
+			if err := multiplesTable(out, db, p.ID); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+const baselineNote = "\n  Multiples: each number against its Baseline, the median of up to 30 Posts published before it on the same Platform at the same Check-in, leaving out its Batch\n"
+
+func multiplesTable(out *printer, db *sql.DB, post string) error {
+	rows, err := store.Multiples(db, post)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(out.w, 0, 0, 2, ' ', 0)
+	table := &printer{w: tw}
+	if len(rows) == 0 {
+		table.printf("  (nothing read yet)\n")
+	} else {
+		table.printf("  CHECK-IN\tMETRIC\tVALUE\tBASELINE\tMULTIPLE\n")
+	}
+	for _, r := range rows {
+		unit := ""
+		if r.PerView {
+			unit = "%"
+		}
+		baseline := "—"
+		if r.Baseline != nil {
+			noun := "posts"
+			if r.BaselinePosts == 1 {
+				noun = "post"
+			}
+			baseline = fmt.Sprintf("%s%s (%d %s)", decimal(*r.Baseline), unit, r.BaselinePosts, noun)
+		}
+		multiple := "no baseline yet"
+		if r.Multiple != nil {
+			multiple = times(*r.Multiple)
+		}
+		table.printf("  %s\t%s\t%s%s\t%s\t%s\n", r.CheckIn, r.Metric, decimal(r.Value), unit, baseline, multiple)
+	}
+	return flush(tw, table)
+}
+
+func decimal(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
+}
+
+func times(m float64) string {
+	digits := 1
+	switch {
+	case m >= 10:
+		digits = 0
+	case m > 0 && m < 0.1:
+		digits = 2
+	}
+	return strconv.FormatFloat(m, 'f', digits, 64) + "×"
 }
 
 func flush(tw *tabwriter.Writer, p *printer) error {
