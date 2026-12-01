@@ -1,0 +1,85 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/raw"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
+)
+
+func register(fs *flag.FlagSet, data *string, args []string, out *printer, now time.Time) error {
+	labels := fs.String("labels", "", "the content creation repo's labels.yaml (default: the nearest one above the Batch folder)")
+	noPush := fs.Bool("no-push", false, noPushUsage)
+	pos, err := parse(fs, args, 1)
+	if err != nil {
+		return err
+	}
+	pieces := pos[0]
+	if info, err := os.Stat(pieces); err == nil && info.IsDir() {
+		pieces = filepath.Join(pieces, "pieces.json")
+	}
+	if *labels == "" {
+		if *labels, err = findLabels(filepath.Dir(pieces)); err != nil {
+			return err
+		}
+	}
+	r, err := raw.Register(*data, pieces, *labels, now)
+	if err != nil {
+		return err
+	}
+	if r.Copied {
+		out.printf("registered %d Pieces of %s: copied %s and %s\n", r.Pieces, r.Batch, r.PiecesPath, r.LabelsPath)
+	} else {
+		out.printf("%s is already registered as %s and %s, with these %d Pieces\n", r.Batch, r.PiecesPath, r.LabelsPath, r.Pieces)
+	}
+	if err := rebuild(out, *data); err != nil {
+		return err
+	}
+	return save(out, *data, !*noPush, "register "+r.Batch, r.LabelsPath, r.PiecesPath)
+}
+
+func findLabels(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for d := abs; ; d = filepath.Dir(d) {
+		path := filepath.Join(d, "labels.yaml")
+		if _, err := os.Stat(path); err == nil {
+			return path, nil
+		}
+		if filepath.Dir(d) == d {
+			return "", fmt.Errorf("no labels.yaml in %s or any folder above it; give --labels", dir)
+		}
+	}
+}
+
+func showLabels(out *printer, l store.LabelRow) error {
+	if !l.Registered {
+		out.printf("\n%s  no Labels registered (run ca register on its Batch)\n", l.Piece)
+		return nil
+	}
+	out.printf("\n%s Labels\n", l.Piece)
+	tw := tabwriter.NewWriter(out.w, 0, 0, 2, ' ', 0)
+	table := &printer{w: tw}
+	for _, d := range content.Dimensions {
+		value, ok := l.Labels[d]
+		if !ok {
+			value = "unlabelled"
+		}
+		table.printf("  %s\t%s\n", strings.ReplaceAll(string(d), "_", " "), value)
+	}
+	tactic := l.Tactic
+	if tactic == "" {
+		tactic = "—"
+	}
+	table.printf("  tactic\t%s\n", tactic)
+	return flush(tw, table)
+}

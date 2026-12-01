@@ -30,11 +30,12 @@ func main() {
 const usage = `usage:
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
   ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
+  ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
   ca rebuild
   ca show [batch|piece|post]
   ca jev [--diff FILE | --base REF] [--comment FILE]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
-when DIR is a git clone, import-sheet and read commit the new Raw read there and push it; --no-push only commits`
+when DIR is a git clone, import-sheet, read and register commit the new Raw read there and push it; --no-push only commits`
 
 const noPushUsage = "commit the new Raw read in --data but do not push it"
 
@@ -64,6 +65,8 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		err = importSheet(fs, data, args, out, now())
 	case "read":
 		err = read(fs, data, args, out, now())
+	case "register":
+		err = register(fs, data, args, out, now())
 	case "rebuild":
 		if _, err = parse(fs, args, 0); err == nil {
 			err = rebuild(out, *data)
@@ -433,8 +436,20 @@ func show(out *printer, data, filter string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if len(posts) == 0 {
+	labels, err := store.Labels(db, filter)
+	if err != nil {
+		return err
+	}
+	if len(posts) == 0 && len(labels) == 0 {
 		return fmt.Errorf("no posts match %q", filter)
+	}
+	if len(labels) == 1 {
+		if err := showLabels(out, labels[0]); err != nil {
+			return err
+		}
+	}
+	if len(posts) == 0 {
+		return nil
 	}
 
 	tw := tabwriter.NewWriter(out.w, 0, 0, 2, ' ', 0)

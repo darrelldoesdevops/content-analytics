@@ -105,6 +105,17 @@ CREATE TABLE benchmarks (
 	reference  TEXT,
 	CHECK ((relation = 'between') = (high IS NOT NULL))
 );
+CREATE TABLE piece_labels (
+	piece_id       TEXT PRIMARY KEY REFERENCES pieces(id),
+	job            TEXT CHECK (job <> ''),
+	topic          TEXT CHECK (topic <> ''),
+	format         TEXT CHECK (format <> ''),
+	look           TEXT CHECK (look <> ''),
+	opening        TEXT CHECK (opening <> ''),
+	call_to_action TEXT CHECK (call_to_action <> ''),
+	tactic         TEXT CHECK (tactic <> ''),
+	raw_path       TEXT NOT NULL
+);
 `
 
 type tableDoc struct {
@@ -211,5 +222,16 @@ var contract = []tableDoc{
 		{"as_written", "The value as the teacher gave it.", ""},
 		{"source", "Maria Wendt or Lana Kearney.", ""},
 		{"reference", "Where in the source material, when known.", ""},
+	}},
+	{"piece_labels", "One row per Piece in a registered Batch: its six Labels and its Tactic, from the Batch's latest registered pieces.json. An alias is stored as its value; a Label left out is NULL (unlabelled), never an empty string. A Piece with no row here was never registered.", []columnDoc{
+		{"piece_id", "pieces.id.", ""},
+		{"job", "Job: what the Piece is meant to do. A value from labels.yaml, for example growth, trust or sales; NULL when unlabelled.", ""},
+		{"topic", "Topic Label, a value from labels.yaml; NULL when unlabelled.", ""},
+		{"format", "Format Label, a value from labels.yaml; NULL when unlabelled.", ""},
+		{"look", "Look Label: how Darrell's own cut looks on screen, a value from labels.yaml; NULL when unlabelled.", ""},
+		{"opening", "Opening Label, a value from labels.yaml; NULL when unlabelled.", ""},
+		{"call_to_action", "Call to action Label, a value from labels.yaml; NULL when unlabelled.", ""},
+		{"tactic", "Tactic: the one thing the Piece tries on purpose, in Darrell's words; NULL when none was given.", ""},
+		{"raw_path", "The registered pieces.json it came from, relative to data/. The labels.yaml it was checked against sits beside it.", ""},
 	}},
 }
