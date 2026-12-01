@@ -1,0 +1,161 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+)
+
+func ca(t *testing.T, now time.Time, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := run(args, &out, func() time.Time { return now })
+	return out.String(), err
+}
+
+func mustCa(t *testing.T, now time.Time, args ...string) string {
+	t.Helper()
+	out, err := ca(t, now, args...)
+	if err != nil {
+		t.Fatalf("ca %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+func lineWith(t *testing.T, out string, parts ...string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		match := true
+		for _, p := range parts {
+			if !strings.Contains(" "+strings.Join(fields, " ")+" ", " "+p+" ") {
+				match = false
+				break
+			}
+		}
+		if match {
+			return line
+		}
+	}
+	t.Fatalf("no line with %q in:\n%s", parts, out)
+	return ""
+}
+
+func TestImportReadAndShow(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+
+	out := mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	if !strings.Contains(out, "copied raw/sheet/2026-01-07/t01-172000.csv") || !strings.Contains(out, "6 posts, 17 numbers") {
+		t.Fatalf("import said:\n%s", out)
+	}
+
+	out = mustCa(t, day, "read", "t01-A2", "tiktok", "--views", "1,250", "--likes", "60", "--at", "2026-01-07 17:05", "--data", data)
+	if !strings.Contains(out, "wrote raw/manual/2026-01-07/") {
+		t.Fatalf("read said:\n%s", out)
+	}
+	lineWith(t, out, "t01-A2-tiktok", "24h", "Wed", "Jan", "7", "17:04", "read", "1250", "24.0h", "1/1")
+	lineWith(t, out, "24h", "views", "1250", "24.0h", "poll", "manual")
+	lineWith(t, out, "t01-A2-tiktok", "https://example.com/tiktok/a2", "published", "Tue", "Jan", "6", "17:04", "PST")
+
+	out = mustCa(t, day, "show", "t01", "--data", data)
+	lineWith(t, out, "t01-A1-youtube", "24h", "read", "2200", "73.0h")
+	lineWith(t, out, "t01-A2-youtube", "24h", "due", "—")
+	lineWith(t, out, "t01-A1-tiktok", "7d", "partial", "9000", "168.5h", "8/11")
+	lineWith(t, out, "t01-A2-instagram", "28d", "upcoming")
+	if strings.Contains(out, "READ AT") {
+		t.Fatal("a whole batch should print only the summary")
+	}
+}
+
+func TestReadEntersADailyBucket(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 20, 9, 0, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "t01-A1", "youtube", "--shares", "9", "--through", "2026-01-12", "--source", "studio_export", "--data", data)
+	lineWith(t, out, "7d", "shares", "9", "175.0h", "daily", "studio_export")
+}
+
+func TestReadWarnsWhenTakenJustBeforeACheckIn(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "t01-A2", "youtube", "--views", "700", "--at", "2026-01-07 16:55", "--data", data)
+	if !strings.Contains(out, "is 5m before the 24h Check-in") {
+		t.Fatalf("no warning:\n%s", out)
+	}
+	lineWith(t, out, "t01-A2-youtube", "24h", "due", "—")
+}
+
+func TestReadRefusesMistakes(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	for _, args := range [][]string{
+		{"read", "t01-A9", "tiktok", "--views", "5"},
+		{"read", "t01-A1", "myspace", "--views", "5"},
+		{"read", "t01-A1", "tiktok"},
+		{"read", "t01-A1", "tiktok", "--views", "lots"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--at", "2026-01-09 17:00"},
+		{"read", "t01-A1", "tiktok", "--viewz", "5"},
+		{"read", "t01-A1", "tiktok", "--views", "NaN"},
+		{"read", "t01-A1", "tiktok", "--views", "12.5"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--at", "2025-01-07 17:00"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--replaces", "raw/manual/2026-01-07/nothing.json"},
+		{"read", "t01-A1", "tiktok", "--views", "5", "--replaces", "raw/sheet/2026-01-07/t01-172000.csv"},
+	} {
+		if out, err := ca(t, day, append(args, "--data", data)...); err == nil {
+			t.Errorf("ca %s was accepted:\n%s", strings.Join(args, " "), out)
+		}
+	}
+}
+
+func TestShowNeedsAStore(t *testing.T) {
+	if _, err := ca(t, time.Now(), "show", "--data", t.TempDir()); err == nil || !strings.Contains(err.Error(), "ca rebuild") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRetypingANumberPointsToReplaces(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "t01-A2", "youtube", "--views", "12340", "--at", "2026-01-07 17:10", "--data", data)
+	typo := strings.Fields(strings.TrimPrefix(lineWith(t, out, "wrote"), "wrote "))[0]
+
+	out = mustCa(t, day.Add(2*time.Minute), "read", "t01-A2", "youtube", "--views", "1234", "--data", data)
+	if !strings.Contains(out, "24h views stays 12340 from the earlier "+typo+"; if that was a typo, enter the number again with --replaces "+typo) {
+		t.Fatalf("no hint to replace:\n%s", out)
+	}
+
+	out = mustCa(t, day.Add(3*time.Minute), "read", "a2", "youtube", "--views", "1234", "--at", "2026-01-07 17:10", "--replaces", typo, "--data", data)
+	lineWith(t, out, "t01-A2-youtube", "24h", "read", "1234")
+}
+
+func TestACorrectionKeepsThePublishTimeOfTheReadItReplaces(t *testing.T) {
+	data := t.TempDir()
+	day := time.Date(2026, 1, 7, 17, 20, 0, 0, content.Pacific)
+	mustCa(t, day, "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "t01", "--data", data)
+	out := mustCa(t, day, "read", "A2", "youtube", "--views", "12340", "--at", "2026-01-07 17:10", "--published-at", "2026-01-06 17:04", "--data", data)
+	typo := strings.Fields(strings.TrimPrefix(lineWith(t, out, "wrote"), "wrote "))[0]
+	mustCa(t, day.Add(time.Minute), "read", "A2", "youtube", "--views", "1234", "--at", "2026-01-07 17:10", "--replaces", typo, "--data", data)
+	out = mustCa(t, day.Add(time.Minute), "show", "a2", "--data", data)
+	lineWith(t, out, "t01-A2-youtube", "https://example.com/youtube/a2", "published", "17:04")
+}
+
+func TestReadHelpListsEveryNumber(t *testing.T) {
+	_, err := ca(t, time.Now(), "read", "-h")
+	if err == nil || !strings.Contains(err.Error(), "--stayed-to-watch-percent") || !strings.Contains(err.Error(), "--profile-visits-attributed") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAnUnquotedTimeGetsAHint(t *testing.T) {
+	_, err := ca(t, time.Now(), "read", "t01-A1", "tiktok", "--views", "5", "--at", "2026-01-07", "17:05", "--data", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "quote a time") {
+		t.Fatalf("got %v", err)
+	}
+}
