@@ -1,6 +1,7 @@
 // Package raw reads and writes Raw reads under data/raw/<source>/<YYYY-MM-DD>/:
-// batch sheets in sheet/ as <batch>-<HHMMSS>.csv, and numbers typed by hand in
-// manual/ as one JSON file per entry.
+// batch sheets in sheet/ as <batch>-<HHMMSS>.csv, numbers typed by hand in
+// manual/ as one JSON file per entry, and each registered Batch's pieces.json
+// with the labels.yaml it was checked against in labels/.
 package raw
 
 import (
@@ -32,8 +33,9 @@ type Read struct {
 }
 
 type Set struct {
-	Posts []content.Post
-	Reads []Read
+	Posts  []content.Post
+	Reads  []Read
+	Labels []PieceLabels
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -57,6 +59,8 @@ func Load(dataDir string) (Set, error) {
 		return Set{}, err
 	}
 	var set Set
+	var registered [][]PieceLabels
+	latest := map[string]int{}
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
 		if err != nil {
@@ -77,14 +81,27 @@ func Load(dataDir string) (Set, error) {
 				return Set{}, err
 			}
 			set.Reads = append(set.Reads, r)
+		case f.source == "labels" && strings.HasSuffix(f.rel, labelsSuffix):
+		case f.source == "labels" && strings.HasSuffix(f.rel, piecesSuffix):
+			pieces, err := loadPieces(dataDir, f, b)
+			if err != nil {
+				return Set{}, err
+			}
+			latest[pieces[0].Batch] = len(registered)
+			registered = append(registered, pieces)
 		default:
 			return Set{}, fmt.Errorf("%s: no reader for this Raw read", f.rel)
 		}
 	}
+	for _, i := range latest {
+		set.Labels = append(set.Labels, registered[i]...)
+	}
+	sortPieces(set.Labels)
 	if set.Reads, err = dropReplaced(set.Reads); err != nil {
 		return Set{}, err
 	}
-	set.Posts = mergePosts(set.Posts, set.Reads)
+	posts, links := piecePosts(registered)
+	set.Posts = mergePosts(append(set.Posts, posts...), set.Reads, links...)
 	return set, nil
 }
 
@@ -158,7 +175,14 @@ func dropReplaced(reads []Read) ([]Read, error) {
 	return kept, nil
 }
 
-func mergePosts(posts []content.Post, reads []Read) []content.Post {
+type entered struct {
+	at        time.Time
+	post      content.PostID
+	url       string
+	published *time.Time
+}
+
+func mergePosts(posts []content.Post, reads []Read, links ...entered) []content.Post {
 	byID := map[content.PostID]*content.Post{}
 	var order []content.PostID
 	for _, p := range posts {
@@ -178,23 +202,24 @@ func mergePosts(posts []content.Post, reads []Read) []content.Post {
 			cur.Published = p.Published
 		}
 	}
-	var entered []Read
+	var updates []entered
 	for _, r := range reads {
 		if r.EnteredAt != nil {
-			entered = append(entered, r)
+			updates = append(updates, entered{at: *r.EnteredAt, post: r.Post, url: r.URL, published: r.PublishedAt})
 		}
 	}
-	sort.SliceStable(entered, func(i, j int) bool { return entered[i].EnteredAt.Before(*entered[j].EnteredAt) })
-	for _, r := range entered {
-		p, ok := byID[r.Post]
+	updates = append(updates, links...)
+	sort.SliceStable(updates, func(i, j int) bool { return updates[i].at.Before(updates[j].at) })
+	for _, u := range updates {
+		p, ok := byID[u.post]
 		if !ok {
 			continue
 		}
-		if r.PublishedAt != nil {
-			p.Published = r.PublishedAt
+		if u.published != nil {
+			p.Published = u.published
 		}
-		if r.URL != "" {
-			p.URL = r.URL
+		if u.url != "" {
+			p.URL = u.url
 		}
 	}
 	sort.Slice(order, func(i, j int) bool { return order[i] < order[j] })

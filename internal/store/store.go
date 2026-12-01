@@ -94,6 +94,9 @@ func Build(db *sql.DB, set raw.Set) (Summary, error) {
 			return Summary{}, err
 		}
 	}
+	if err := loadLabels(tx, set.Labels, pieces); err != nil {
+		return Summary{}, err
+	}
 
 	numbers, err := collectNumbers(set.Reads, posts)
 	if err != nil {

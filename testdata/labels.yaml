@@ -1,0 +1,36 @@
+# Made-up copy of the content creation repo's labels.yaml, for tests.
+# Each dimension lists its values; each value lists the aliases it maps from.
+# Renaming a value keeps the old name as an alias.
+job:
+  growth: []
+  trust: []
+  sales: []
+topic:
+  help-desk-to-devops: [Help desk to DevOps]
+  projects-and-home-labs: [Projects and home labs]
+  containers-kubernetes-linux: ["Containers, Kubernetes, Linux"]
+  ci-cd-and-git: [CI/CD and Git]
+  learning-with-and-without-ai: ["Learning, with and without AI"]
+  interviews: [Interviews]
+format:
+  explain-one-example: [breakdown_explainer]
+  this-vs-that: [a_vs_b_comparison]
+  what-i-got-wrong: [common_trap_mistake, personal_learning_epiphany]
+  rapid-fire-list: [listicle, ranking_rating_tier_list]
+  story-from-the-job: [case_study]
+look:
+  talking-head: [talking_head]
+  same-creator-skit: [same_creator_skit]
+  whiteboard: []
+  screen: []
+  list-video-carousel: [carousel_slideshow]
+opening:
+  as-is: []
+  question: []
+  teaser: []
+call_to_action:
+  curiosity: []
+  objection-handling: []
+  micro-commitment: []
+  direct-destination: []
+  none: []

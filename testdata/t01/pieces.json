@@ -1,0 +1,38 @@
+{
+  "batch": "t01",
+  "pieces": [
+    {
+      "name": "A1",
+      "job": "growth",
+      "topic": "containers-kubernetes-linux",
+      "format": "a_vs_b_comparison",
+      "look": "talking_head",
+      "opening": "question",
+      "call_to_action": "curiosity",
+      "tactic": "Name the error message before showing the fix",
+      "posts": {
+        "tiktok": "https://example.com/tiktok/a1-pieces"
+      }
+    },
+    {
+      "name": "A2",
+      "job": "trust",
+      "topic": "Help desk to DevOps",
+      "format": "what-i-got-wrong",
+      "look": "whiteboard",
+      "opening": "teaser",
+      "call_to_action": "none",
+      "tactic": "Draw the ticket queue on the whiteboard"
+    },
+    {
+      "name": "A3",
+      "job": "sales",
+      "format": null,
+      "look": "",
+      "call_to_action": "direct-destination",
+      "posts": {
+        "youtube": "https://example.com/youtube/a3"
+      }
+    }
+  ]
+}
