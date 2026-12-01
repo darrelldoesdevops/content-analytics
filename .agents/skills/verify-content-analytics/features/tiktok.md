@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `tiktok-list` lists every Post Studio shows; each unknown one becomes its own Piece outside any Batch.
+- `tiktok-list` lists every Post Studio shows, page by page (`cursor`, `has_more`), skipping Posts in review or scheduled ahead; links are `https://www.tiktok.com/@<TIKTOK_HANDLE>/video/<item_id>` and the publish time is `post_time` (else `create_time`). Each unknown Post becomes its own Piece outside any Batch.
 - `tiktok-insight` reads only due Posts: views, likes, comments, shares, saves, average watch, completion, new followers, 3-second hold (per-second retention at second 3), For You and search share. A field absent from the insight JSON stays missing.
 - `tiktok-24h` derives 24h views from the hourly views: the hours from publishing through the hour holding the 24-hour mark, as of that hour's end (`kind = 'daily'`).
 - `tiktok-zip` downloads the Studio ZIP at most once per 7 days into `account_totals` (`studio_export`), LIVE days as `live_*` metrics; a ZIP dropped by hand into `raw/tiktokexport/<YYYY-MM-DD>/` counts the same.
@@ -13,7 +13,7 @@
 
 ## How to get to it (user POV)
 
-- Once: `ca login tiktok` opens Chrome on `.chrome-profile/` beside `data/`; Darrell logs in. From then on the LaunchAgent's `ca pass` includes TikTok. Never run `ca login` while verifying.
+- Once: put `TIKTOK_HANDLE` (the handle in every Post link) in `.env`, then `ca login tiktok` opens Chrome on `.chrome-profile/` beside `data/`; Darrell logs in. From then on the LaunchAgent's `ca pass` includes TikTok. Never run `ca login` while verifying.
 - When the page says `log in to TikTok again`, Darrell runs `ca login tiktok` again.
 
 ## Driving it with the ca CLI

@@ -1,0 +1,137 @@
+{
+  "cursor": 5,
+  "has_more": false,
+  "is_limited": false,
+  "extra": {
+    "now": 1768356000000,
+    "logid": "made-up-logid-5"
+  },
+  "status_code": 0,
+  "status_msg": "",
+  "item_list": [
+    {
+      "item_id": "7450000000000000006",
+      "vid": "v0made0up0006",
+      "create_time": "1768236600",
+      "post_time": "1768237200",
+      "schedule_time": "1769965200",
+      "desc": "Made-up post 6",
+      "duration": 31,
+      "item_type": 0,
+      "status": 1,
+      "visibility": 0,
+      "in_review": false,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-6.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-6.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
+    },
+    {
+      "item_id": "7450000000000000005",
+      "vid": "v0made0up0005",
+      "create_time": "1768150200",
+      "post_time": "1768150800",
+      "schedule_time": "0",
+      "desc": "Made-up post 5",
+      "duration": 31,
+      "item_type": 0,
+      "status": 1,
+      "visibility": 0,
+      "in_review": true,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-5.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-5.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
+    },
+    {
+      "item_id": "7450000000000000002",
+      "vid": "v0made0up0002",
+      "create_time": "1767747000",
+      "post_time": "1767747600",
+      "schedule_time": "0",
+      "desc": "Made-up post 2",
+      "duration": 31,
+      "item_type": 0,
+      "status": 1,
+      "visibility": 0,
+      "in_review": false,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-2.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-2.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
+    },
+    {
+      "item_id": "7450000000000000001",
+      "vid": "v0made0up0001",
+      "create_time": "1767661800",
+      "post_time": "1767662400",
+      "schedule_time": "0",
+      "desc": "Made-up post 1",
+      "duration": 31,
+      "item_type": 0,
+      "status": 1,
+      "visibility": 0,
+      "in_review": false,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-1.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-1.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
+    }
+  ]
+}

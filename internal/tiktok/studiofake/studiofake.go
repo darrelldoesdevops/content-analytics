@@ -4,8 +4,9 @@
 // header. Only tests and the verification build (ca pass --tiktok-fake DIR)
 // use it.
 //
-// The folder holds studio.json, list.json, insight/<id>.json and
-// studio.zip. studio.json sets session_cookie_expires (RFC 3339; empty means
+// The folder holds studio.json, list.json (and list-<cursor>.json for later
+// pages), insight/<id>.json and studio.zip. studio.json sets handle (the
+// TIKTOK_HANDLE the collectors get), session_cookie_expires (RFC 3339; empty means
 // no session cookie), logged_out ("redirect" sends every page to /login,
 // "api" answers status_code 8) and download ("broken" serves an error page
 // instead of the ZIP).
@@ -43,11 +44,13 @@ type fixture struct {
 	SessionExpires string `json:"session_cookie_expires"`
 	LoggedOut      string `json:"logged_out"`
 	Download       string `json:"download"`
+	Handle         string `json:"handle"`
 }
 
 // Studio is a running fake: URL is its base address, and Browser reaches it.
 type Studio struct {
 	URL     string
+	Handle  string
 	Browser *Browser
 	server  *httptest.Server
 }
@@ -84,7 +87,7 @@ func Start(dir string) (*Studio, error) {
 	if !expires.IsZero() {
 		jar.SetCookies(u, []*http.Cookie{{Name: tiktok.SessionCookie, Value: SessionValue, Path: "/"}})
 	}
-	return &Studio{URL: srv.URL, server: srv, Browser: &Browser{client: &http.Client{Jar: jar}, expires: expires}}, nil
+	return &Studio{URL: srv.URL, Handle: f.Handle, server: srv, Browser: &Browser{client: &http.Client{Jar: jar}, expires: expires}}, nil
 }
 
 func (s *Studio) Close() { s.server.Close() }
@@ -110,7 +113,13 @@ func handler(dir string, f fixture) http.Handler {
 	mux.HandleFunc("GET "+tiktok.LoginPage, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "<html><body>Log in to TikTok</body></html>")
 	})
-	mux.HandleFunc("GET "+tiktok.ListPage, serve("list.json", "application/json"))
+	mux.HandleFunc("GET "+tiktok.ListPage, func(w http.ResponseWriter, r *http.Request) {
+		name := "list.json"
+		if c := r.URL.Query().Get("cursor"); c != "" && c != "0" {
+			name = "list-" + filepath.Base(c) + ".json"
+		}
+		serve(name, "application/json")(w, r)
+	})
 	mux.HandleFunc("GET "+tiktok.PostPage+"{id}", func(w http.ResponseWriter, r *http.Request) {
 		serve("insight/"+filepath.Base(r.PathValue("id"))+".json", "application/json")(w, r)
 	})
@@ -148,6 +157,8 @@ type Browser struct {
 
 func (b *Browser) Open(page, _ string) (chrome.Page, error) { return b.get(page) }
 
+func (b *Browser) Fetch(url string) (chrome.Page, error) { return b.get(url) }
+
 func (b *Browser) Download(page string) (chrome.Page, error) { return b.get(page) }
 
 func (b *Browser) Cookies(string) ([]chrome.Cookie, error) {
@@ -178,5 +189,5 @@ func (b *Browser) get(page string) (chrome.Page, error) {
 	if resp.Header.Get(TokenHeader) == TokenValue && strings.Contains(strings.Join(resp.Header.Values("Set-Cookie"), ";"), SessionValue) {
 		b.SecretsReturned++
 	}
-	return chrome.Page{URL: resp.Request.URL.String(), Status: resp.StatusCode, Body: body}, nil
+	return chrome.Page{URL: resp.Request.URL.String(), From: resp.Request.URL.String(), Status: resp.StatusCode, Body: body}, nil
 }

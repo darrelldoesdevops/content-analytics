@@ -1,31 +1,75 @@
 {
+  "cursor": 2,
+  "has_more": true,
+  "is_limited": false,
+  "extra": {
+    "now": 1768356000000,
+    "logid": "made-up-logid-2"
+  },
   "status_code": 0,
   "status_msg": "",
-  "user": {
-    "unique_id": "made.up.creator",
-    "nickname": "Made Up Creator"
-  },
   "item_list": [
     {
-      "item_id": "7450000000000000001",
-      "create_time": 1767662400,
-      "desc": "Made-up post 1"
-    },
-    {
-      "item_id": "7450000000000000002",
-      "create_time": 1767747600,
-      "desc": "Made-up post 2"
+      "item_id": "7450000000000000004",
+      "vid": "v0made0up0004",
+      "create_time": "1768354500",
+      "post_time": "1768355100",
+      "schedule_time": "0",
+      "desc": "Made-up post 4",
+      "duration": 31,
+      "item_type": 0,
+      "status": 1,
+      "visibility": 0,
+      "in_review": false,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-4.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-4.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
     },
     {
       "item_id": "7450000000000000003",
-      "create_time": 1768266000,
-      "desc": "Made-up post 3"
-    },
-    {
-      "item_id": "7450000000000000004",
-      "create_time": 1768355100,
-      "desc": "Made-up post 4"
+      "vid": "v0made0up0003",
+      "create_time": "1768265400",
+      "post_time": "1768266000",
+      "schedule_time": "0",
+      "desc": "Made-up post 3",
+      "duration": 31,
+      "item_type": 0,
+      "status": 1,
+      "visibility": 0,
+      "in_review": false,
+      "is_pinned": false,
+      "play_count": "100",
+      "like_count": "10",
+      "comment_count": "1",
+      "share_count": "0",
+      "favorite_count": "2",
+      "cover_url": [
+        "https://example.com/made-up/cover-3.jpeg"
+      ],
+      "play_addr": [
+        "https://example.com/made-up/play-3.mp4"
+      ],
+      "permissions": {
+        "can_delete": true
+      },
+      "download_info": {
+        "can_download": false
+      }
     }
-  ],
-  "has_more": false
+  ]
 }

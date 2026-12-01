@@ -44,10 +44,10 @@ func TestExportWeekly(t *testing.T) {
 
 func TestExportByHand(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"list.json", "studio.zip", "insight/7450000000000000001.json"} {
+	for _, name := range []string{"list.json", "list-2.json", "studio.zip", "insight/7450000000000000001.json"} {
 		copyFile(t, filepath.Join(studioDir, name), filepath.Join(dir, name))
 	}
-	if err := os.WriteFile(filepath.Join(dir, "studio.json"), []byte(`{"session_cookie_expires": "2026-07-01T00:00:00Z", "download": "broken"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "studio.json"), []byte(`{"session_cookie_expires": "2026-07-01T00:00:00Z", "download": "broken", "handle": "made.up.creator"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s := startStudio(t, dir)

@@ -155,6 +155,6 @@ func TikTokFakeFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 		if f := fs.Lookup("data"); f != nil {
 			data = f.Value.String()
 		}
-		return []pass.Collector{tiktok.New(s.Browser, s.URL), tiktok.NewExport(s.Browser, s.URL, data)}, nil
+		return []pass.Collector{tiktok.New(s.Browser, s.URL, s.Handle), tiktok.NewExport(s.Browser, s.URL, data)}, nil
 	}
 }

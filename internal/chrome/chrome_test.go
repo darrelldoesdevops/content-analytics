@@ -63,8 +63,15 @@ func TestChrome(t *testing.T) {
 
 	t.Run("Open keeps the response the page loads", func(t *testing.T) {
 		p, err := c.Open(site.URL+"/page", "/api/insight/")
-		if err != nil || p.Status != 200 || string(p.Body) != `{"status_code": 0, "views": 7}` || p.URL != site.URL+"/page" {
+		if err != nil || p.Status != 200 || string(p.Body) != `{"status_code": 0, "views": 7}` || p.URL != site.URL+"/page" || p.From != site.URL+"/api/insight/?id=1" {
 			t.Fatalf("Open = %+v, %v", p, err)
+		}
+	})
+
+	t.Run("Fetch requests from the page with its cookies", func(t *testing.T) {
+		p, err := c.Fetch(site.URL + "/api/insight/?id=2")
+		if err != nil || p.Status != 200 || string(p.Body) != `{"status_code": 0, "views": 7}` || p.From != site.URL+"/api/insight/?id=2" || p.URL != site.URL+"/page" {
+			t.Fatalf("Fetch = %+v, %v", p, err)
 		}
 	})
 

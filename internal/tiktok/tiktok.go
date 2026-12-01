@@ -61,11 +61,13 @@ func init() {
 
 // Browser is the logged-in Chrome profile (chrome.Chrome), or a fake of it.
 // Open loads page in a tab and returns where the tab landed and the first
-// response whose URL contains match. Download loads page and returns the
-// file it downloads. Cookies lists the cookies the browser would send to
-// url, without values.
+// response whose URL contains match. Fetch requests url from the page the
+// tab is on, as its scripts would. Download loads page and returns the file
+// it downloads. Cookies lists the cookies the browser would send to url,
+// without values.
 type Browser interface {
 	Open(page, match string) (chrome.Page, error)
+	Fetch(url string) (chrome.Page, error)
 	Download(page string) (chrome.Page, error)
 	Cookies(url string) ([]chrome.Cookie, error)
 }

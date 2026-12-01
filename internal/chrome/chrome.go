@@ -12,6 +12,7 @@ package chrome
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -29,10 +30,11 @@ import (
 const ProfileDir = ".chrome-profile"
 
 // Page is what a tab loaded: the URL it landed on after any redirect, and the
-// status and body of the response asked for. Status 0 means no such response
-// arrived.
+// URL, status and body of the response asked for. Status 0 means no such
+// response arrived.
 type Page struct {
 	URL    string
+	From   string
 	Status int
 	Body   []byte
 }
@@ -87,6 +89,7 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 	type response struct {
 		id       network.RequestID
 		loader   cdp.LoaderID
+		url      string
 		status   int
 		finished bool
 	}
@@ -99,7 +102,7 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 		switch e := ev.(type) {
 		case *network.EventResponseReceived:
 			if e.Response != nil && strings.Contains(e.Response.URL, match) {
-				seen = append(seen, &response{id: e.RequestID, loader: e.LoaderID, status: int(e.Response.Status)})
+				seen = append(seen, &response{id: e.RequestID, loader: e.LoaderID, url: e.Response.URL, status: int(e.Response.Status)})
 			}
 		case *network.EventLoadingFinished:
 			for _, r := range seen {
@@ -140,7 +143,7 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 			if err != nil {
 				return Page{}, fmt.Errorf("%s: read the %s response: %w", pageURL, match, err)
 			}
-			return c.landed(Page{Status: got.status, Body: body})
+			return c.landed(Page{Status: got.status, Body: body, From: got.url})
 		}
 		select {
 		case <-changed:
@@ -148,6 +151,30 @@ func (c *Chrome) Open(pageURL, match string) (Page, error) {
 			return c.landed(Page{})
 		}
 	}
+}
+
+// Fetch requests url from the page the tab is on, as the page's own scripts
+// would, with the browser's cookies, and returns the response with the URL
+// the tab is on.
+func (c *Chrome) Fetch(url string) (Page, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.Wait)
+	defer cancel()
+	quoted, err := json.Marshal(url)
+	if err != nil {
+		return Page{}, err
+	}
+	type fetched struct {
+		Status int    `json:"status"`
+		URL    string `json:"url"`
+		Body   string `json:"body"`
+	}
+	r, err := chromedp.Run(ctx, chromedp.Evaluate[fetched](
+		`fetch(`+string(quoted)+`, {credentials: "include"}).then(async r => ({status: r.status, url: r.url, body: await r.text()}))`,
+		chromedp.EvalAwaitPromise))
+	if err != nil {
+		return Page{}, fmt.Errorf("fetch %s: %w", url, err)
+	}
+	return c.landed(Page{Status: r.Status, Body: []byte(r.Body), From: r.URL})
 }
 
 func (c *Chrome) body(id network.RequestID) ([]byte, error) {
@@ -215,6 +242,14 @@ func (o *OnDemand) Open(page, match string) (Page, error) {
 		return Page{}, err
 	}
 	return c.Open(page, match)
+}
+
+func (o *OnDemand) Fetch(url string) (Page, error) {
+	c, err := o.chrome()
+	if err != nil {
+		return Page{}, err
+	}
+	return c.Fetch(url)
 }
 
 func (o *OnDemand) Download(page string) (Page, error) {

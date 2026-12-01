@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
 	"github.com/darrelldoesdevops/content-analytics/internal/chrome"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/tiktok"
@@ -34,7 +35,7 @@ func tiktokCollectors(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 			return nil, nil
 		}
 		b := chrome.NewOnDemand(profile)
-		return []pass.Collector{tiktok.New(b, tiktok.Home), tiktok.NewExport(b, tiktok.Home, data)}, nil
+		return []pass.Collector{tiktok.New(b, tiktok.Home, tiktok.HandleFrom(checkout.EnvFile)), tiktok.NewExport(b, tiktok.Home, data)}, nil
 	}
 }
 

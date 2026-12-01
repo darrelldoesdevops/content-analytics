@@ -24,6 +24,7 @@ const (
 	post1     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000001"
 	post2     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000002"
 	post3     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000003"
+	post4     = "https://www.tiktok.com/@made.up.creator/video/7450000000000000004"
 )
 
 var passTime = time.Date(2026, 1, 13, 18, 0, 0, 0, content.Pacific)
@@ -41,7 +42,7 @@ func startStudio(t *testing.T, dir string) *studiofake.Studio {
 }
 
 func collectors(s *studiofake.Studio, data string) []pass.Collector {
-	return []pass.Collector{tiktok.New(s.Browser, s.URL), tiktok.NewExport(s.Browser, s.URL, data)}
+	return []pass.Collector{tiktok.New(s.Browser, s.URL, s.Handle), tiktok.NewExport(s.Browser, s.URL, data)}
 }
 
 func runPass(t *testing.T, data string, cs []pass.Collector, now time.Time) pass.Result {
@@ -212,10 +213,10 @@ func TestLoggedOut(t *testing.T) {
 	for _, c := range []struct {
 		name, fixture, why string
 	}{
-		{"a login redirect", `{"session_cookie_expires": "2026-07-01T00:00:00Z", "logged_out": "redirect"}`, "Studio sent the browser to its login page"},
-		{"a logged-out API answer", `{"session_cookie_expires": "2026-07-01T00:00:00Z", "logged_out": "api"}`, "Studio answered that nobody is logged in"},
-		{"an expired session cookie", `{"session_cookie_expires": "2026-01-10T08:00:00Z"}`, "the session cookie expired on 2026-01-10"},
-		{"no session cookie", `{}`, "the browser has no TikTok session cookie"},
+		{"a login redirect", `{"session_cookie_expires": "2026-07-01T00:00:00Z", "logged_out": "redirect", "handle": "made.up.creator"}`, "Studio sent the browser to its login page"},
+		{"a logged-out API answer", `{"session_cookie_expires": "2026-07-01T00:00:00Z", "logged_out": "api", "handle": "made.up.creator"}`, "Studio answered that nobody is logged in"},
+		{"an expired session cookie", `{"session_cookie_expires": "2026-01-10T08:00:00Z", "handle": "made.up.creator"}`, "the session cookie expired on 2026-01-10"},
+		{"no session cookie", `{"handle": "made.up.creator"}`, "the browser has no TikTok session cookie"},
 	} {
 		t.Run(c.name+" skips TikTok with log in to TikTok again", func(t *testing.T) {
 			dir := t.TempDir()
@@ -240,7 +241,7 @@ func TestLoggedOut(t *testing.T) {
 	t.Run("the testdata fixtures skip the same way", func(t *testing.T) {
 		for dir, why := range map[string]string{"../../testdata/tiktok/logged-out": "login page", "../../testdata/tiktok/expired": "expired"} {
 			s := startStudio(t, dir)
-			_, err := tiktok.New(s.Browser, s.URL).List(passTime)
+			_, err := tiktok.New(s.Browser, s.URL, s.Handle).List(passTime)
 			var skip *pass.SkipError
 			if !errors.As(err, &skip) || !strings.HasPrefix(skip.Reason, tiktok.LoginAgain) || !strings.Contains(skip.Reason, why) {
 				t.Errorf("%s: %v", dir, err)
@@ -252,7 +253,7 @@ func TestLoggedOut(t *testing.T) {
 func TestReadsOnlyStudioLinks(t *testing.T) {
 	s := startStudio(t, studioDir)
 	published := passTime.AddDate(0, 0, -8)
-	res, err := tiktok.New(s.Browser, s.URL).Read(passTime, []pass.Due{
+	res, err := tiktok.New(s.Browser, s.URL, s.Handle).Read(passTime, []pass.Due{
 		{Post: content.Post{ID: "t01-A1-tiktok", Platform: content.TikTok, URL: "https://example.com/tiktok/a1", Published: &published}},
 	})
 	if err != nil || len(res.Body) != 0 {
@@ -280,7 +281,7 @@ func TestParseRejects(t *testing.T) {
 
 func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"studio.json", "list.json", "insight/7450000000000000001.json"} {
+	for _, name := range []string{"studio.json", "list.json", "list-2.json", "insight/7450000000000000001.json"} {
 		copyFile(t, filepath.Join(studioDir, name), filepath.Join(dir, name))
 	}
 	bad := map[string]string{
@@ -294,7 +295,7 @@ func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 	}
 	s := startStudio(t, dir)
 	data := t.TempDir()
-	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL, s.Handle)}, passTime).Record.Sources[0]
 	if src.Status != "read" || src.Reads != 2 || len(src.Archived) != 2 {
 		t.Fatalf("tiktok %+v; want post 1 read and the two bad insights passed over", src)
 	}
@@ -307,7 +308,7 @@ func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 		if err := os.Remove(filepath.Join(dir, "insight", "7450000000000000001.json")); err != nil {
 			t.Fatal(err)
 		}
-		src := runPass(t, t.TempDir(), []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+		src := runPass(t, t.TempDir(), []pass.Collector{tiktok.New(s.Browser, s.URL, s.Handle)}, passTime).Record.Sources[0]
 		if src.Status != "skipped" || !strings.Contains(src.Reason, "no Post's insight could be read") || !strings.Contains(src.Reason, "the insight is for video 7450000000000000001, not this Post") {
 			t.Fatalf("tiktok %+v", src)
 		}
@@ -317,7 +318,7 @@ func TestOneBadPostDoesNotBlockTheRest(t *testing.T) {
 func writeStudio(t *testing.T, files map[string]string) *studiofake.Studio {
 	t.Helper()
 	dir := t.TempDir()
-	files["studio.json"] = `{"session_cookie_expires": "2026-07-01T00:00:00Z"}`
+	files["studio.json"] = `{"session_cookie_expires": "2026-07-01T00:00:00Z", "handle": "made.up.creator"}`
 	for name, body := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
@@ -331,8 +332,8 @@ func writeStudio(t *testing.T, files map[string]string) *studiofake.Studio {
 
 func TestStringsOrNumbers(t *testing.T) {
 	s := writeStudio(t, map[string]string{
-		"list.json": `{"status_code": "0", "user": {"unique_id": "made.up.creator"}, "item_list": [
-			{"item_id": "7450000000000000001", "create_time": "1767662400"},
+		"list.json": `{"status_code": "0", "cursor": "4", "has_more": false, "item_list": [
+			{"item_id": "7450000000000000001", "create_time": "1767662000", "post_time": "1767662400"},
 			{"item_id": 7450000000000000002, "create_time": 1767748800},
 			{"item_id": {"nested": true}, "create_time": "1767748800"},
 			{"item_id": "7450000000000000009", "create_time": "yesterday"}]}`,
@@ -340,7 +341,7 @@ func TestStringsOrNumbers(t *testing.T) {
 			"video_finish_rate": {"value": "0.214"}, "video_retention": {"value": [{"second": "3", "rate": "0.62"}]}}`,
 	})
 	data := t.TempDir()
-	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL, s.Handle)}, passTime).Record.Sources[0]
 	if src.Status != "read" || src.Listed != 3 || src.Reads != 1 {
 		t.Fatalf("tiktok %+v; want 3 Posts listed (the item with no usable id passed over) and post 1 read", src)
 	}
@@ -366,12 +367,12 @@ func TestStringsOrNumbers(t *testing.T) {
 }
 
 func TestUnreadableResponseIsKept(t *testing.T) {
-	list := `{"status_code": 0, "item_list": [{"item_id": "7450000000000000001"}]}`
+	list := `{"status_code": 0, "cursor": 1, "has_more": false, "item_list": {"item_id": "7450000000000000001"}}`
 	s := writeStudio(t, map[string]string{"list.json": list})
 	data := t.TempDir()
-	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL)}, passTime).Record.Sources[0]
+	src := runPass(t, data, []pass.Collector{tiktok.New(s.Browser, s.URL, s.Handle)}, passTime).Record.Sources[0]
 	kept := "_damaged/raw/tiktok/2026-01-13/180000-list.json"
-	if src.Status != "skipped" || !strings.Contains(src.Reason, "no user.unique_id") || !strings.Contains(src.Reason, "kept, unread, in "+kept) {
+	if src.Status != "skipped" || !strings.Contains(src.Reason, "cannot unmarshal object") || !strings.Contains(src.Reason, "kept, unread, in "+kept) {
 		t.Fatalf("tiktok %+v", src)
 	}
 	b, err := os.ReadFile(filepath.Join(data, kept))
@@ -380,5 +381,37 @@ func TestUnreadableResponseIsKept(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(data, "raw", "tiktok")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("an unreadable response landed in raw/, which the rebuild reads: %v", err)
+	}
+}
+
+func TestNoHandle(t *testing.T) {
+	s := startStudio(t, studioDir)
+	_, err := tiktok.New(s.Browser, s.URL, "").List(passTime)
+	var skip *pass.SkipError
+	if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "set TIKTOK_HANDLE in .env") {
+		t.Fatalf("List with no handle: %v", err)
+	}
+}
+
+func TestListPages(t *testing.T) {
+	s := startStudio(t, studioDir)
+	r, err := tiktok.New(s.Browser, s.URL, "@made.up.creator").List(passTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := raw.Parse(tiktok.Source, r.Body, "raw/tiktok/2026-01-13/180000-list.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range c.Listed {
+		got = append(got, l.URL+" "+l.PublishedAt.Format(time.RFC3339))
+	}
+	want := []string{
+		post4 + " 2026-01-14T01:45:00Z", post3 + " 2026-01-13T01:00:00Z",
+		post2 + " 2026-01-07T01:00:00Z", post1 + " 2026-01-06T01:20:00Z",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("listed (both pages, post_time, nothing in review or scheduled ahead):\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
