@@ -1,0 +1,16 @@
+//go:build verify
+
+package main
+
+import (
+	"os"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/verify"
+)
+
+func init() {
+	usage += verify.Usage
+	passFlags = append(passFlags, verify.FakeFlag)
+	startClock = func() (func() time.Time, error) { return verify.Clock(os.Getenv("CA_NOW"), parseTime) }
+}

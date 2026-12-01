@@ -67,10 +67,10 @@ func TestSave(t *testing.T) {
 			t.Fatalf("remote log:\n%s", got)
 		}
 		wrote := strings.Fields(strings.TrimPrefix(lineWith(t, out, "wrote"), "wrote "))[0]
-		if got := gitOut(t, bare, "show", "--name-only", "--format=", "main"); got != wrote {
-			t.Fatalf("the read commit holds %q, want %q", got, wrote)
+		if got := gitOut(t, bare, "show", "--name-only", "--format=", "main"); got != wrote+"\nstore.sql" {
+			t.Fatalf("the read commit holds %q, want %q", got, wrote+"\nstore.sql")
 		}
-		if got := gitOut(t, bare, "show", "--name-only", "--format=", "main~1"); got != "raw/sheet/2026-01-07/t01-172000.csv" {
+		if got := gitOut(t, bare, "show", "--name-only", "--format=", "main~1"); got != "raw/sheet/2026-01-07/t01-172000.csv\nstore.sql" {
 			t.Fatalf("the import commit holds %q", got)
 		}
 		if got := gitOut(t, data, "status", "--porcelain", "--ignored"); got != "!! store.sqlite" {

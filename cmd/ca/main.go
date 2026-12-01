@@ -1,7 +1,9 @@
-// Command ca records the channel's numbers and rebuilds the store from Raw reads.
+// Command ca records the channel's numbers in the store, the record, and
+// works out what is derived from them.
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"flag"
@@ -9,6 +11,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -16,28 +19,57 @@ import (
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/datarepo"
+	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+var startClock = func() (func() time.Time, error) { return time.Now, nil }
+
+var passFlags []func(fs *flag.FlagSet) func() ([]pass.Collector, error)
+
 func main() {
-	if err := run(os.Args[1:], os.Stdout, time.Now); err != nil {
+	now, err := startClock()
+	if err == nil {
+		err = run(os.Args[1:], os.Stdout, now)
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprintln(os.Stdout, strings.TrimPrefix(err.Error(), flag.ErrHelp.Error()+"\n"))
+		return
+	}
+	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "ca:", err)
 		os.Exit(1)
 	}
 }
 
-const usage = `usage:
+var usage = `usage:
+  ca pass [--no-push]
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
   ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
   ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
-  ca rebuild
+  ca recompute [--no-push]
+  ca restore [--force]
+  ca rebuild [--force] [--no-push]
   ca show [batch|piece|post]
   ca jev [--diff FILE | --base REF] [--comment FILE]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
-when DIR is a git clone, import-sheet, read and register commit the new Raw read there and push it; --no-push only commits`
+store.sqlite is the record: pass, import-sheet, read and register insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
+recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
+restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
+pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
+launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
 
-const noPushUsage = "commit the new Raw read in --data but do not push it"
+func locked(data, command string, f func() error) error {
+	unlock, err := datarepo.Lock(data, "ca "+command)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return f()
+}
+
+const noPushUsage = "commit store.sql and the archived response in --data but do not push it"
 
 type printer struct {
 	w   io.Writer
@@ -56,20 +88,38 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 	}
 	out := &printer{w: w}
 	cmd, args := args[0], args[1:]
+	if cmd == "-h" || cmd == "--help" || cmd == "help" {
+		out.printf("%s\n", usage)
+		return out.err
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	data := fs.String("data", "data", "data directory")
 	var err error
 	switch cmd {
+	case "pass":
+		err = runPass(fs, data, args, out, now)
 	case "import-sheet":
 		err = importSheet(fs, data, args, out, now())
 	case "read":
 		err = read(fs, data, args, out, now())
 	case "register":
 		err = register(fs, data, args, out, now())
-	case "rebuild":
+	case "recompute":
+		noPush := fs.Bool("no-push", false, "commit store.sql in --data but do not push it")
 		if _, err = parse(fs, args, 0); err == nil {
-			err = rebuild(out, *data)
+			err = locked(*data, "recompute", func() error { return recompute(out, *data, !*noPush, now()) })
+		}
+	case "restore":
+		force := fs.Bool("force", false, "restore even when store.sqlite holds rows store.sql lacks")
+		if _, err = parse(fs, args, 0); err == nil {
+			err = locked(*data, "restore", func() error { return restore(out, *data, *force) })
+		}
+	case "rebuild":
+		force := fs.Bool("force", false, "replace a store that already holds the record")
+		noPush := fs.Bool("no-push", false, "commit store.sql in --data but do not push it")
+		if _, err = parse(fs, args, 0); err == nil {
+			err = locked(*data, "rebuild", func() error { return rebuildFromArchive(out, *data, *force, !*noPush, now()) })
 		}
 	case "show":
 		var pos []string
@@ -128,19 +178,22 @@ func importSheet(fs *flag.FlagSet, data *string, args []string, out *printer, no
 	if *batch == "" {
 		return errors.New("import-sheet needs --batch")
 	}
-	rel, copied, err := raw.ImportSheet(*data, pos[0], *batch, now)
+	return locked(*data, "import-sheet", func() error { return importSheetLocked(*data, pos[0], *batch, !*noPush, out, now) })
+}
+
+func importSheetLocked(data, sheet, batch string, push bool, out *printer, now time.Time) error {
+	rel, copied, err := raw.ImportSheet(data, sheet, batch, now)
 	if err != nil {
 		return err
 	}
+	var archived []string
 	if copied {
 		out.printf("copied %s\n", rel)
+		archived = append(archived, rel)
 	} else {
 		out.printf("already imported as %s\n", rel)
 	}
-	if err := rebuild(out, *data); err != nil {
-		return err
-	}
-	return save(out, *data, !*noPush, "import-sheet "+*batch, rel)
+	return record(out, data, push, "import-sheet "+batch, now, archived...)
 }
 
 func save(out *printer, data string, push bool, message string, paths ...string) error {
@@ -160,7 +213,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	source := fs.String("source", string(content.Manual), "manual, studio_export or api")
 	published := fs.String("published-at", "", "the Post's actual publish time, if known")
 	link := fs.String("url", "", "the Post's current link, for example after a re-upload")
-	replaces := fs.String("replaces", "", "path of an earlier manual Raw read this one corrects")
+	replaces := fs.String("replaces", "", "archived path (raw/manual/...) of an earlier typed Raw read this one replaces")
 	noPush := fs.Bool("no-push", false, noPushUsage)
 	var nums content.Numbers
 	for _, m := range content.Metrics() {
@@ -219,12 +272,17 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 	if nums.Len() == 0 {
 		return fmt.Errorf("give at least one number, for example --views 1234\n%s", metricFlags())
 	}
+	return locked(*data, "read", func() error { return readLocked(*data, pos[0], e, nums, !*noPush, out, now) })
+}
 
-	set, err := raw.Load(*data)
+func readLocked(data, piece string, e raw.Entry, nums content.Numbers, push bool, out *printer, now time.Time) error {
+	platform := e.Platform
+
+	set, err := loadRecord(data)
 	if err != nil {
 		return err
 	}
-	if e.Piece, err = resolvePiece(set.Posts, pos[0]); err != nil {
+	if e.Piece, err = resolvePiece(set.Posts, piece); err != nil {
 		return err
 	}
 	post := e.Piece.Post(platform)
@@ -253,21 +311,18 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 		}
 	}
 	warnJustBeforeDue(out, p, e)
-	rel, err := raw.WriteManual(*data, e, now)
+	rel, err := raw.WriteManual(data, e, now)
 	if err != nil {
 		return err
 	}
 	out.printf("wrote %s with %d number(s); any that serve no Check-in stay in the numbers table\n", rel, nums.Len())
-	if err := rebuild(out, *data); err != nil {
+	if err := record(out, data, push, "read "+string(post), now, rel); err != nil {
 		return err
 	}
-	if err := save(out, *data, !*noPush, "read "+string(post), rel); err != nil {
+	if err := warnAlreadyServed(out, data, rel, nums); err != nil {
 		return err
 	}
-	if err := warnAlreadyServed(out, *data, rel, nums); err != nil {
-		return err
-	}
-	return show(out, *data, string(post), now)
+	return show(out, data, string(post), now)
 }
 
 func metricFlags() string {
@@ -417,14 +472,124 @@ func parseTime(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q: want RFC 3339 or YYYY-MM-DD HH:MM (Pacific)", s)
 }
 
-func rebuild(out *printer, data string) error {
+func summary(out *printer, verb string, sum store.Summary) {
+	out.printf("%s the store: %d posts, %d numbers, %d observations read\n", verb, sum.Posts, sum.Numbers, sum.Observed)
+}
+
+func loadRecord(data string) (raw.Set, error) {
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		return raw.Set{}, err
+	}
+	defer func() { _ = db.Close() }()
+	return store.LoadSet(db)
+}
+
+func record(out *printer, data string, push bool, message string, at time.Time, archived ...string) error {
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	parts, err := raw.ArchivedParts(data, archived...)
+	if err == nil {
+		var sum store.Summary
+		if sum, err = store.Write(db, store.Change{Parts: parts}, at); err == nil {
+			summary(out, "recomputed", sum)
+		}
+	}
+	if err != nil {
+		for _, rel := range archived {
+			_ = os.Remove(filepath.Join(data, filepath.FromSlash(rel)))
+		}
+		return fmt.Errorf("nothing was recorded: %w", err)
+	}
+	return dumpAndSave(out, db, data, push, false, message, archived...)
+}
+
+func dumpAndSave(out *printer, db *sql.DB, data string, push, shrink bool, message string, paths ...string) error {
+	dump, err := store.WriteDump(db, data, shrink)
+	if err != nil {
+		return err
+	}
+	return save(out, data, push, message, append(paths, dump)...)
+}
+
+func recompute(out *printer, data string, push bool, at time.Time) error {
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	sum, err := store.Recompute(db)
+	if err != nil {
+		return err
+	}
+	summary(out, "recomputed", sum)
+	return dumpAndSave(out, db, data, push, false, "recompute "+at.In(content.Pacific).Format("2006-01-02 15:04"))
+}
+
+func restore(out *printer, data string, force bool) error {
+	if !force {
+		if differs, err := storeDiffersFromDump(data); err != nil || differs {
+			if err == nil {
+				err = fmt.Errorf("%s holds rows %s lacks; restoring would drop them. Commit them first (any ca write dumps the store), or pass --force", store.File, store.DumpFile)
+			}
+			return err
+		}
+	}
+	sum, err := store.Restore(data)
+	if err != nil {
+		return err
+	}
+	summary(out, "restored "+store.File+" from "+store.DumpFile+" and recomputed", sum)
+	return nil
+}
+
+func storeDiffersFromDump(data string) (bool, error) {
+	if _, err := os.Stat(filepath.Join(data, store.File)); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	db, err := store.OpenRecord(data)
+	if errors.Is(err, store.ErrFileBuilt) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = db.Close() }()
+	now, err := store.Dump(db)
+	if err != nil {
+		return false, err
+	}
+	saved, err := os.ReadFile(filepath.Join(data, store.DumpFile))
+	if err != nil {
+		return false, err
+	}
+	return !bytes.Equal(now, saved), nil
+}
+
+func rebuildFromArchive(out *printer, data string, force, push bool, at time.Time) error {
+	if held, err := store.HoldsRecord(data); err != nil || (held && !force) {
+		if err == nil {
+			err = fmt.Errorf("%s already holds the record; ca restore makes it again from %s. ca rebuild --force imports %s/raw/ into a new store and drops what only the store holds (run records, Calls, reads added by SQL)", store.File, store.DumpFile, data)
+		}
+		return err
+	}
 	sum, err := store.Rebuild(data)
 	if err != nil {
 		return err
 	}
-	out.printf("rebuilt store: %d posts, %d numbers, %d observations read\n", sum.Posts, sum.Numbers, sum.Observed)
-	return nil
+	summary(out, "imported "+data+"/raw/ into", sum)
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	return dumpAndSave(out, db, data, push, force, "import data/raw/ into the store, "+runsDay(at))
 }
+
+func runsDay(t time.Time) string { return t.In(content.Pacific).Format(time.DateOnly) }
 
 func show(out *printer, data, filter string, now time.Time) error {
 	db, err := store.Open(data)

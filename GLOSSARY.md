@@ -29,11 +29,11 @@ One **Post**'s numbers at one **Check-in**, taken from the first read after the 
 _Avoid_: Reading, measurement, data point
 
 **Raw read**:
-What a **Platform** or the checkout returned when its numbers were read, kept exactly as it arrived and never edited. **Observations** are derived from Raw reads, so a wrong number is fixed by re-deriving, not by editing.
+One reading of a **Post**'s numbers from a **Platform**, the checkout or Darrell's typing: a row in the store's insert-only `raw_reads` table, which is the record. A wrong read is never edited; a later read replaces it. The response it came from is archived under `data/raw/` exactly as it arrived. **Observations** are worked out from Raw reads.
 _Avoid_: Raw file, export, dump, snapshot
 
 **Daily pass**:
-The once-a-day run that lists new **Posts**, takes the **Raw reads** that are due and rebuilds what is derived from them.
+The once-a-day run that lists new **Posts**, takes the **Raw reads** that are due, inserts them into the store and recomputes what is worked out from them. Later runs the same day only retry skipped sources and catch Check-ins that would close first.
 _Avoid_: Sync, refresh, pull
 
 **Job**:

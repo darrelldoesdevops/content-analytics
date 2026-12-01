@@ -3,9 +3,12 @@ package raw
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
@@ -68,13 +71,40 @@ func WriteManual(dataDir string, e Entry, entered time.Time) (string, error) {
 	}
 	b = append(b, '\n')
 	post := e.Piece.Post(e.Platform)
-	rel := filepath.ToSlash(filepath.Join("raw", "manual",
+	return writeUnique(dataDir, filepath.ToSlash(filepath.Join("raw", "manual",
 		e.ReadAt.In(content.Pacific).Format(time.DateOnly),
-		entered.UTC().Format("20060102T150405.000Z")+"-"+string(post)+".json"))
-	if _, err := ParseManual(b, rel); err != nil {
-		return "", err
+		entered.UTC().Format("20060102T150405.000Z")+"-"+string(post)+".json")), b,
+		func(rel string) error {
+			if rel == e.Replaces {
+				return errNameTaken
+			}
+			_, err := ParseManual(b, rel)
+			return err
+		})
+}
+
+var errNameTaken = errors.New("name taken")
+
+func writeUnique(dataDir, rel string, b []byte, check func(rel string) error) (string, error) {
+	ext := filepath.Ext(rel)
+	base := strings.TrimSuffix(rel, ext)
+	for n := 1; ; n++ {
+		name := rel
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d%s", base, n, ext)
+		}
+		if err := check(name); errors.Is(err, errNameTaken) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		path := filepath.Join(dataDir, filepath.FromSlash(name))
+		err := writeNew(path, b)
+		if errors.Is(err, os.ErrExist) && n < 1000 && !same(path, b) {
+			continue
+		}
+		return name, err
 	}
-	return rel, writeNew(filepath.Join(dataDir, rel), b)
 }
 
 func CheckURL(s string) error {

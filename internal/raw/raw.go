@@ -1,7 +1,10 @@
-// Package raw reads and writes Raw reads under data/raw/<source>/<YYYY-MM-DD>/:
+// Package raw reads and writes the response archive under
+// data/raw/<source>/<YYYY-MM-DD>/, the responses Raw reads come from:
 // batch sheets in sheet/ as <batch>-<HHMMSS>.csv, numbers typed by hand in
 // manual/ as one JSON file per entry, and each registered Batch's pieces.json
-// with the labels.yaml it was checked against in labels/.
+// with the labels.yaml it was checked against in labels/, and what a collector
+// returned in the folder named after its source, read by the Parser
+// registered for it.
 package raw
 
 import (
@@ -16,6 +19,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/runs"
 )
 
 type Read struct {
@@ -36,6 +40,8 @@ type Set struct {
 	Posts  []content.Post
 	Reads  []Read
 	Labels []PieceLabels
+	Totals []AccountTotal
+	Runs   []runs.Record
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -53,55 +59,154 @@ type rawFile struct {
 	date   string
 }
 
+// SheetPost is one row of a batch sheet as a Post, with the sheet it came
+// from and its row.
+type SheetPost struct {
+	content.Post
+	Path string
+	Row  int
+}
+
+// Parts are the facts the archived responses hold, before they are put together:
+// what the store keeps as its record tables, and what LoadParts reads from
+// the archive under data/raw/. Reads with no Post are a collector's, found by
+// their URL. Registrations are in the order they were made.
+type Parts struct {
+	Sheets        []SheetPost
+	Reads         []Read
+	Registrations [][]PieceLabels
+	Listed        []Listed
+	Totals        []AccountTotal
+}
+
 func Load(dataDir string) (Set, error) {
-	files, err := list(dataDir)
+	p, err := LoadParts(dataDir)
 	if err != nil {
 		return Set{}, err
 	}
-	var set Set
-	var registered [][]PieceLabels
-	latest := map[string]int{}
+	return Assemble(p)
+}
+
+func LoadParts(dataDir string) (Parts, error) {
+	files, err := list(dataDir)
+	if err != nil {
+		return Parts{}, err
+	}
+	var p Parts
 	for _, f := range files {
-		b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
-		if err != nil {
-			return Set{}, err
+		if err := p.addFile(dataDir, f); err != nil {
+			return Parts{}, err
 		}
-		switch {
-		case f.source == "sheet" && strings.HasSuffix(f.rel, ".csv"):
-			batch, _, _ := strings.Cut(strings.TrimSuffix(filepath.Base(f.rel), ".csv"), "-")
-			s, err := ParseSheet(b, batch, f.rel)
-			if err != nil {
-				return Set{}, err
-			}
-			set.Posts = append(set.Posts, s.Posts...)
-			set.Reads = append(set.Reads, s.Reads...)
-		case f.source == "manual" && strings.HasSuffix(f.rel, ".json"):
-			r, err := ParseManual(b, f.rel)
-			if err != nil {
-				return Set{}, err
-			}
+	}
+	return p, nil
+}
+
+// ArchivedParts is what the given archived files hold, each named relative to
+// dataDir as raw/<source>/<YYYY-MM-DD>/<file>.
+func ArchivedParts(dataDir string, rels ...string) (Parts, error) {
+	var p Parts
+	for _, rel := range rels {
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(parts) != 4 || parts[0] != "raw" {
+			return Parts{}, fmt.Errorf("%s: want raw/<source>/<YYYY-MM-DD>/<file>", rel)
+		}
+		if err := p.addFile(dataDir, rawFile{rel: filepath.ToSlash(rel), source: parts[1], date: parts[2]}); err != nil {
+			return Parts{}, err
+		}
+	}
+	return p, nil
+}
+
+func (p *Parts) addFile(dataDir string, f rawFile) error {
+	b, err := os.ReadFile(filepath.Join(dataDir, f.rel))
+	if err != nil {
+		return err
+	}
+	switch {
+	case f.source == "sheet" && strings.HasSuffix(f.rel, ".csv"):
+		batch, _, _ := strings.Cut(strings.TrimSuffix(filepath.Base(f.rel), ".csv"), "-")
+		s, err := ParseSheet(b, batch, f.rel)
+		if err != nil {
+			return err
+		}
+		for i, post := range s.Posts {
+			p.Sheets = append(p.Sheets, SheetPost{Post: post, Path: f.rel, Row: i + 1})
+		}
+		p.Reads = append(p.Reads, s.Reads...)
+	case f.source == "manual" && strings.HasSuffix(f.rel, ".json"):
+		r, err := ParseManual(b, f.rel)
+		if err != nil {
+			return err
+		}
+		p.Reads = append(p.Reads, r)
+	case f.source == "labels" && strings.HasSuffix(f.rel, labelsSuffix):
+	case f.source == "labels" && strings.HasSuffix(f.rel, piecesSuffix):
+		pieces, err := loadPieces(dataDir, f, b)
+		if err != nil {
+			return err
+		}
+		p.Registrations = append(p.Registrations, pieces)
+	case f.source == "sheet" || f.source == "manual" || f.source == "labels":
+		return fmt.Errorf("%s: no reader for this archived response", f.rel)
+	default:
+		c, err := Parse(f.source, b, f.rel)
+		if err != nil {
+			return err
+		}
+		p.Add(c, f.rel)
+	}
+	return nil
+}
+
+// Add adds what a collector's archived response at path holds.
+func (p *Parts) Add(c Collected, path string) {
+	for _, l := range c.Listed {
+		l.Path = path
+		p.Listed = append(p.Listed, l)
+	}
+	p.Reads = append(p.Reads, c.Reads...)
+	p.Totals = append(p.Totals, c.Totals...)
+}
+
+// Assemble puts the facts together: Posts from sheets, registrations,
+// listings and the links and publish times typed with reads; each read on
+// its Post, a replaced read left out; and each Batch's latest Labels.
+func Assemble(p Parts) (Set, error) {
+	var set Set
+	for _, s := range p.Sheets {
+		set.Posts = append(set.Posts, s.Post)
+	}
+	var collected Collected
+	for _, r := range p.Reads {
+		if r.Post == "" {
+			collected.Reads = append(collected.Reads, r)
+		} else {
 			set.Reads = append(set.Reads, r)
-		case f.source == "labels" && strings.HasSuffix(f.rel, labelsSuffix):
-		case f.source == "labels" && strings.HasSuffix(f.rel, piecesSuffix):
-			pieces, err := loadPieces(dataDir, f, b)
-			if err != nil {
-				return Set{}, err
-			}
-			latest[pieces[0].Batch] = len(registered)
-			registered = append(registered, pieces)
-		default:
-			return Set{}, fmt.Errorf("%s: no reader for this Raw read", f.rel)
+		}
+	}
+	collected.Listed = p.Listed
+	set.Totals = p.Totals
+	latest := map[string]int{}
+	for i, pieces := range p.Registrations {
+		if len(pieces) > 0 {
+			latest[pieces[0].Batch] = i
 		}
 	}
 	for _, i := range latest {
-		set.Labels = append(set.Labels, registered[i]...)
+		set.Labels = append(set.Labels, p.Registrations[i]...)
 	}
 	sortPieces(set.Labels)
+	var err error
 	if set.Reads, err = dropReplaced(set.Reads); err != nil {
 		return Set{}, err
 	}
-	posts, links := piecePosts(registered)
+	posts, links := piecePosts(p.Registrations)
 	set.Posts = mergePosts(append(set.Posts, posts...), set.Reads, links...)
+	posts, linked, err := attach(set.Posts, collected)
+	if err != nil {
+		return Set{}, err
+	}
+	set.Posts, set.Reads = posts, append(set.Reads, linked...)
 	return set, nil
 }
 
