@@ -10,48 +10,45 @@ import (
 	"testing"
 )
 
-// TestNoMetricCanDefaultToZero is a lint over every Go file in the module. A
-// metric must never live in a plain number struct field (Views int64) or in a
-// map from a Metric to a number or from a string to a float (m["views"] gives 0 when
-// unread). Use Numbers, whose Get says whether the number was read, or a pointer.
-func TestNoMetricCanDefaultToZero(t *testing.T) {
-	root := filepath.Join("..", "..")
-	fset := token.NewFileSet()
-	checked := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "data") {
-				return filepath.SkipDir
+func TestZeroDefaults(t *testing.T) {
+	t.Run("no metric in the module can default to zero", func(t *testing.T) {
+		root := filepath.Join("..", "..")
+		fset := token.NewFileSet()
+		checked := 0
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "data") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			checked++
+			for _, finding := range zeroDefaults(fset, f) {
+				t.Error(finding)
 			}
 			return nil
-		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, 0)
+		})
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		checked++
-		for _, finding := range zeroDefaults(fset, f) {
-			t.Error(finding)
+		if checked < 5 {
+			t.Fatalf("checked only %d Go files; the walk is not reaching the module", checked)
 		}
-		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked < 5 {
-		t.Fatalf("checked only %d Go files; the walk is not reaching the module", checked)
-	}
-}
 
-func TestTheZeroDefaultLintCatchesBothShapes(t *testing.T) {
-	src := `package bad
+	t.Run("catches both shapes", func(t *testing.T) {
+		src := `package bad
 type Row struct {
 	Views int64
 	AverageWatchSeconds float64
@@ -62,14 +59,15 @@ var byName = map[string]float64{}
 var columns = map[string]int{}
 func ok(views float64) {}
 `
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "bad.go", src, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := zeroDefaults(fset, f); len(got) != 4 {
-		t.Fatalf("want 4 findings (Views, AverageWatchSeconds, both maps), got %d: %v", len(got), got)
-	}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "bad.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := zeroDefaults(fset, f); len(got) != 4 {
+			t.Fatalf("want 4 findings (Views, AverageWatchSeconds, both maps), got %d: %v", len(got), got)
+		}
+	})
 }
 
 func zeroDefaults(fset *token.FileSet, f *ast.File) []string {
