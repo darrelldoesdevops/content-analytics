@@ -3,13 +3,19 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/jev"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func fakeJEV(t *testing.T, status int) (*httptest.Server, *atomic.Int32) {
@@ -48,6 +54,24 @@ func jevArgs(t *testing.T, srv *httptest.Server, diff string, extra ...string) [
 		"--api", srv.URL}, extra...)
 }
 
+func pageBankFile(t *testing.T) string {
+	t.Helper()
+	bank, err := jev.LoadBank(filepath.Join("..", "..", "docs", "jev", "questions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank = slices.DeleteFunc(bank, func(q jev.Question) bool { return !strings.HasPrefix(q.ID, "PAGE-") })
+	b, err := json.Marshal(bank)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "questions.json")
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func runJEV(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
@@ -68,7 +92,7 @@ func TestJEV(t *testing.T) {
 	t.Run("a diff matching no question sends nothing and writes no comment", func(t *testing.T) {
 		srv, hits := fakeJEV(t, http.StatusOK)
 		comment := filepath.Join(t.TempDir(), "comment.md")
-		out := mustJEV(t, jevArgs(t, srv, "no-page.diff", "--comment", comment)...)
+		out := mustJEV(t, jevArgs(t, srv, "no-page.diff", "--comment", comment, "--bank", pageBankFile(t))...)
 		if hits.Load() != 0 || !strings.Contains(out, "nothing sent") {
 			t.Errorf("%d calls, output:\n%s", hits.Load(), out)
 		}
@@ -80,7 +104,7 @@ func TestJEV(t *testing.T) {
 	t.Run("writes one collapsed comment and succeeds whatever the answers", func(t *testing.T) {
 		srv, hits := fakeJEV(t, http.StatusOK)
 		comment := filepath.Join(t.TempDir(), "comment.md")
-		mustJEV(t, jevArgs(t, srv, "page-text.diff", "--comment", comment)...)
+		mustJEV(t, jevArgs(t, srv, "page-text.diff", "--comment", comment, "--bank", pageBankFile(t))...)
 		body, err := os.ReadFile(comment)
 		if err != nil {
 			t.Fatal(err)
@@ -119,4 +143,208 @@ func TestJEV(t *testing.T) {
 			t.Error("a refused request succeeded without --comment")
 		}
 	})
+}
+
+type fakeBlocking struct {
+	srv  *httptest.Server
+	hits atomic.Int32
+	runs atomic.Int32
+}
+
+func fakeRuns(t *testing.T, status int, runs ...string) *fakeBlocking {
+	t.Helper()
+	f := &fakeBlocking{}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.hits.Add(1)
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		var req struct {
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		answers := map[string]any{}
+		model := "jev-1.14.0"
+		for id := range req.Questions {
+			choice, confidence := "conforms", 0.9
+			if id == "PR-001" {
+				n := int(f.runs.Add(1))
+				choice, confidence = runs[(n-1)%len(runs)], 0.5+0.1*float64((n-1)%3+1)
+				model = fmt.Sprintf("jev-1.14.%d", (n-1)%3+1)
+			}
+			answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": confidence}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": model, "answers": answers})
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func commentFiles(t *testing.T) (comment, blocked string) {
+	t.Helper()
+	dir := t.TempDir()
+	return filepath.Join(dir, "comment.md"), filepath.Join(dir, "blocked")
+}
+
+func readComment(t *testing.T, file string) string {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestOneThing(t *testing.T) {
+	for _, fixture := range []string{"two-features.diff", "rename.diff"} {
+		t.Run(fixture+" asks PR-001 in 3 separate requests and comments each answer", func(t *testing.T) {
+			f := fakeRuns(t, http.StatusOK, "conforms")
+			comment, _ := commentFiles(t)
+			out := mustJEV(t, jevArgs(t, f.srv, fixture, "--comment", comment)...)
+			body := readComment(t, comment)
+			if f.hits.Load() != 3 || !strings.Contains(out, "asking jev-latest: PR-001\n") {
+				t.Errorf("%d calls, output:\n%s", f.hits.Load(), out)
+			}
+			for _, want := range []string{"| PR-001 v1 |", "`conforms` 0.60 jev-1.14.1", "`conforms` 0.70 jev-1.14.2", "`conforms` 0.80 jev-1.14.3"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("comment is missing %q:\n%s", want, body)
+				}
+			}
+		})
+	}
+
+	t.Run("the blocking requests skip the cache", func(t *testing.T) {
+		f := fakeRuns(t, http.StatusOK, "conforms")
+		args := jevArgs(t, f.srv, "page-text.diff")
+		mustJEV(t, args...)
+		mustJEV(t, args...)
+		if f.hits.Load() != 1+3+3 {
+			t.Errorf("%d calls, want the page questions once (then cached) and PR-001 3 times per run", f.hits.Load())
+		}
+	})
+}
+
+func TestBlocking(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		status   int
+		runs     []string
+		override bool
+		blocks   bool
+		comment  string
+	}{
+		{"3 of 3 violations block", http.StatusOK, []string{"violation", "violation", "violation"}, false, true, "**PR-001 blocks**"},
+		{"2 of 3 violations block", http.StatusOK, []string{"violation", "conforms", "violation"}, false, true, "`violation` 0.60 jev-1.14.1; `conforms` 0.70 jev-1.14.2; `violation` 0.80 jev-1.14.3"},
+		{"1 of 3 violations does not block", http.StatusOK, []string{"violation", "not_applicable", "insufficient_context"}, false, false, "JEV answers, advisory"},
+		{"insufficient context never blocks", http.StatusOK, []string{"insufficient_context", "insufficient_context", "violation"}, false, false, "JEV answers, advisory"},
+		{"jev-override passes a block and says so", http.StatusOK, []string{"violation", "violation", "violation"}, true, false, "**PR-001 overridden**"},
+		{"an API error reports and does not block", http.StatusUnauthorized, nil, false, false, "HTTP 401"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := fakeRuns(t, c.status, c.runs...)
+			comment, blocked := commentFiles(t)
+			args := jevArgs(t, f.srv, "two-features.diff", "--comment", comment, "--blocked", blocked)
+			if c.override {
+				args = append(args, "--override")
+			}
+			out := mustJEV(t, args...)
+			if body := readComment(t, comment); !strings.Contains(body, c.comment) {
+				t.Errorf("comment is missing %q:\n%s", c.comment, body)
+			}
+			ids, err := os.ReadFile(blocked)
+			if c.blocks && string(ids) != "PR-001\n" {
+				t.Errorf("blocked file %q, %v; want PR-001\noutput:\n%s", ids, err, out)
+			}
+			if !c.blocks && !os.IsNotExist(err) {
+				t.Errorf("wrote a blocked file %q for a pull request that does not block", ids)
+			}
+		})
+	}
+
+	t.Run("a missing key reports and does not block", func(t *testing.T) {
+		f := fakeRuns(t, http.StatusOK, "violation")
+		comment, blocked := commentFiles(t)
+		args := jevArgs(t, f.srv, "two-features.diff", "--comment", comment, "--blocked", blocked, "--env", filepath.Join(ignoringRepo(t), ".env"))
+		t.Setenv("TYPESAFE_API_KEY", "")
+		mustJEV(t, args...)
+		if body := readComment(t, comment); !strings.Contains(body, "no answers") || !strings.Contains(body, "never fails the check") {
+			t.Errorf("comment:\n%s", body)
+		}
+		if _, err := os.Stat(blocked); !os.IsNotExist(err) || f.hits.Load() != 0 {
+			t.Errorf("wrote a blocked file or made %d calls without a key", f.hits.Load())
+		}
+	})
+
+	t.Run("new commits removing the override say so in the comment", func(t *testing.T) {
+		f := fakeRuns(t, http.StatusOK, "violation")
+		comment, blocked := commentFiles(t)
+		mustJEV(t, jevArgs(t, f.srv, "two-features.diff", "--comment", comment, "--blocked", blocked, "--override-removed")...)
+		if body := readComment(t, comment); !strings.Contains(body, "`jev-override` label was removed. Set it again") || !strings.Contains(body, "**PR-001 blocks**") {
+			t.Errorf("comment:\n%s", body)
+		}
+	})
+
+	t.Run("without --comment a block fails the command for the writing agent", func(t *testing.T) {
+		f := fakeRuns(t, http.StatusOK, "violation", "violation", "conforms")
+		if _, err := runJEV(t, jevArgs(t, f.srv, "two-features.diff")...); err == nil || !strings.Contains(err.Error(), "PR-001 blocks") {
+			t.Errorf("err = %v, want PR-001 blocks", err)
+		}
+	})
+}
+
+func TestFailsLoudly(t *testing.T) {
+	t.Run("a possible secret fails with its file, line and pattern, never the text", func(t *testing.T) {
+		f := fakeRuns(t, http.StatusOK, "conforms")
+		fakeAWS := "AKIA" + strings.Repeat("Q", 16)
+		diff := filepath.Join(t.TempDir(), "secret.diff")
+		text := "diff --git a/internal/x/x.go b/internal/x/x.go\n--- a/internal/x/x.go\n+++ b/internal/x/x.go\n@@ -10,2 +10,3 @@\n package x\n+var id = \"" + fakeAWS + "\"\n"
+		if err := os.WriteFile(diff, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		comment, blocked := commentFiles(t)
+		args := jevArgs(t, f.srv, "two-features.diff", "--comment", comment, "--blocked", blocked)
+		args = append(args, "--diff", diff)
+		out, err := runJEV(t, args...)
+		want := "possible secret in the diff: internal/x/x.go:11 (AWS access key ID)"
+		if err == nil || err.Error() != want {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+		body := readComment(t, comment)
+		if !strings.Contains(body, want) || !strings.Contains(body, "This fails the check.") {
+			t.Errorf("comment:\n%s", body)
+		}
+		if strings.Contains(out+body, fakeAWS) || f.hits.Load() != 0 {
+			t.Errorf("printed the matched text or made %d calls", f.hits.Load())
+		}
+	})
+
+	t.Run("a broken question bank fails, not just warns", func(t *testing.T) {
+		f := fakeRuns(t, http.StatusOK, "conforms")
+		comment, _ := commentFiles(t)
+		args := append(jevArgs(t, f.srv, "two-features.diff", "--comment", comment), "--bank", filepath.Join(t.TempDir(), "missing.json"))
+		if _, err := runJEV(t, args...); err == nil {
+			t.Error("a missing question bank succeeded")
+		}
+	})
+}
+
+func ignoringRepo(t *testing.T) string {
+	t.Helper()
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	if out, err := testexec.Command(t, "git", "-C", dir, "init", "--quiet").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

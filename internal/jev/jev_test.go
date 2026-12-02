@@ -1,6 +1,7 @@
 package jev_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,11 @@ func bank(t *testing.T) []jev.Question {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func pageBank(t *testing.T) []jev.Question {
+	t.Helper()
+	return slices.DeleteFunc(bank(t), func(q jev.Question) bool { return !strings.HasPrefix(q.ID, "PAGE-") })
 }
 
 func TestBank(t *testing.T) {
@@ -92,7 +98,7 @@ func TestBuild(t *testing.T) {
 	t.Run("a diff touching the page's text asks only the questions whose paths match", func(t *testing.T) {
 		other := jev.Question{ID: "STORE-001", Version: 1, Property: "p", Paths: []string{"internal/store/schema.go"}, Instructions: "i",
 			Criteria: map[string]string{"conforms": "a", "violation": "b", "not_applicable": "c", "insufficient_context": "d"}}
-		b := append(bank(t), other)
+		b := append(pageBank(t), other)
 		req, err := jev.Build(b, readFile(t, filepath.Join("..", "..", "testdata", "jev", "page-text.diff")), glossary)
 		if err != nil {
 			t.Fatal(err)
@@ -126,7 +132,7 @@ func TestBuild(t *testing.T) {
 	})
 
 	t.Run("a diff matching no question sends nothing", func(t *testing.T) {
-		req, err := jev.Build(bank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "no-page.diff")), glossary)
+		req, err := jev.Build(pageBank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "no-page.diff")), glossary)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,4 +140,87 @@ func TestBuild(t *testing.T) {
 			t.Fatalf("built a request with %d questions", len(req.Questions))
 		}
 	})
+}
+
+func TestOneThing(t *testing.T) {
+	glossary := readFile(t, filepath.Join("..", "..", "GLOSSARY.md"))
+	var pr *jev.Question
+	for _, q := range bank(t) {
+		if q.ID == "PR-001" {
+			pr = &q
+		}
+	}
+	if pr == nil || !slices.Equal(pr.Paths, []string{"**"}) || !pr.Blocking {
+		t.Fatalf("PR-001 = %+v, want a blocking question on every path", pr)
+	}
+	for _, q := range bank(t) {
+		if q.ID != "PR-001" && q.Blocking {
+			t.Errorf("%s is blocking; only PR-001 may block before it meets #17's bar", q.ID)
+		}
+	}
+
+	for _, fixture := range []string{"two-features.diff", "rename.diff", "no-page.diff"} {
+		t.Run(fixture+" is asked PR-001 with every file as state", func(t *testing.T) {
+			diff := readFile(t, filepath.Join("..", "..", "testdata", "jev", fixture))
+			req, err := jev.Build(bank(t), diff, glossary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if req == nil {
+				t.Fatal("no request")
+			}
+			if _, ok := req.Questions["PR-001"]; !ok {
+				t.Errorf("asked %v, want PR-001", req.Questions)
+			}
+			if _, ok := req.Questions["PAGE-001"]; ok {
+				t.Error("asked PAGE-001 of a diff that does not touch internal/page")
+			}
+			if strings.TrimSpace(req.State.Diff) != strings.TrimSpace(diff) || req.Summarized {
+				t.Errorf("state is not the whole diff:\n%s", req.State.Diff)
+			}
+		})
+	}
+
+	t.Run("an empty diff sends nothing", func(t *testing.T) {
+		req, err := jev.Build(bank(t), "", glossary)
+		if err != nil || req != nil {
+			t.Fatalf("Build(empty) = %v, %v", req, err)
+		}
+	})
+}
+
+func TestSummary(t *testing.T) {
+	glossary := readFile(t, filepath.Join("..", "..", "GLOSSARY.md"))
+	var diff strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&diff, "diff --git a/internal/f%02d.go b/internal/f%02d.go\n--- a/internal/f%02d.go\n+++ b/internal/f%02d.go\n@@ -1,3 +1,3 @@\n", i, i, i, i)
+		for j := range 300 {
+			fmt.Fprintf(&diff, "-\told%d := %d\n+\tnew%d := %d\n", j, j, j, j)
+		}
+		diff.WriteString("+\tadded := true\n")
+	}
+	if diff.Len() <= jev.MaxDiff {
+		t.Fatalf("test diff is %d bytes, want over %d", diff.Len(), jev.MaxDiff)
+	}
+	req, err := jev.Build(bank(t), diff.String(), glossary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !req.Summarized || len(req.State.Diff) > jev.MaxDiff {
+		t.Fatalf("summarized %v, state %d bytes, want a summary of at most %d", req.Summarized, len(req.State.Diff), jev.MaxDiff)
+	}
+	for i := range 40 {
+		if want := fmt.Sprintf("internal/f%02d.go +301 -300", i); !strings.Contains(req.State.Diff, want) {
+			t.Errorf("summary is missing %q", want)
+		}
+	}
+	if !strings.Contains(req.State.Diff, "+\tnew0 := 0") || !strings.Contains(req.State.Diff, "lines cut") {
+		t.Errorf("summary does not keep the start of each file's hunks and mark the cut:\n%.600s", req.State.Diff)
+	}
+	if !strings.Contains(req.State.Instruction, "summary") {
+		t.Error("the instruction does not say the state may be a summary")
+	}
+	if c := jev.Comment(&jev.Result{Model: "jev-1.14.0", Summarized: true}, nil); !strings.Contains(c, "judged a summary") {
+		t.Errorf("the comment does not say JEV judged a summary:\n%s", c)
+	}
 }

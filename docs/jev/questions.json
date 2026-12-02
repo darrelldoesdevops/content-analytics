@@ -2,6 +2,7 @@
   {
     "id": "PAGE-001",
     "version": 1,
+    "blocking": false,
     "property": "Text shown on the decision page uses the glossary's terms, not their Avoid words",
     "paths": ["internal/page/**"],
     "instructions": "Look only at text the diff adds or changes that Darrell reads on the decision page: headings, labels, column names, help text, empty-state text and strings rendered into the page. Ignore code identifiers, comments and styling. Does that text name each idea from the glossary in state.glossary by its glossary term, rather than by a word the glossary lists under Avoid for that term?",
@@ -15,6 +16,7 @@
   {
     "id": "PAGE-002",
     "version": 1,
+    "blocking": false,
     "property": "The page asks for and shows a Call as what worked, what didn't and what to repeat",
     "paths": ["internal/page/**"],
     "instructions": "Look only at text the diff adds or changes on the decision page where Darrell writes a Call or reads one back. Is the Call laid out as three parts, what worked, what didn't and what to repeat?",
@@ -28,6 +30,7 @@
   {
     "id": "PAGE-003",
     "version": 1,
+    "blocking": false,
     "property": "A Benchmark is never presented as a target",
     "paths": ["internal/page/**"],
     "instructions": "Look only at text the diff adds or changes on the decision page that shows or describes a Benchmark. Does that text present the Benchmark only as an outside reference shown beside a Multiple, never as a target, goal, pass mark or the basis for judging a Post or Piece?",
@@ -41,6 +44,7 @@
   {
     "id": "PAGE-004",
     "version": 1,
+    "blocking": false,
     "property": "A Readout is never shown or counted as a Call",
     "paths": ["internal/page/**"],
     "instructions": "Look only at text the diff adds or changes on the decision page that shows a Readout or a Call. Does that text keep a Readout apart from Calls, never naming it a Call or counting it among them?",
@@ -49,6 +53,20 @@
       "violation": "The text names a Readout as a Call, lists it among Calls, or counts it in a number of Calls.",
       "not_applicable": "The diff adds or changes no text that shows a Readout or a Call.",
       "insufficient_context": "The diff touches Readout or Call text but does not show enough of it to tell whether they are kept apart."
+    }
+  },
+  {
+    "id": "PR-001",
+    "version": 1,
+    "blocking": true,
+    "property": "The pull request does one thing: every change in the diff serves one purpose",
+    "paths": ["**"],
+    "instructions": "Look at the whole diff, every file. Group its changes by the purpose each serves. Could the diff be split into separate pull requests that each ship on their own, without leaving any of them incomplete? Judge purpose, not size: a large diff is not a violation by itself, and a cross-cutting refactor or rename that must land together is one purpose.",
+    "criteria": {
+      "conforms": "Every change serves one purpose; splitting the diff would leave a part incomplete, unused or broken, for example a feature with its tests and docs, or a rename applied at every call site.",
+      "violation": "The diff holds two or more changes that could each ship alone, for example a new collector plus an unrelated or unused parser, a refactor plus a feature, or two collectors' unrelated fixes.",
+      "not_applicable": "The diff changes nothing that ships, for example it is empty.",
+      "insufficient_context": "The diff, or its summary when it is too large to send whole, does not show enough to tell whether its changes serve one purpose."
     }
   }
 ]
