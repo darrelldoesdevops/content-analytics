@@ -1,0 +1,106 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "etag": "madeUpEtagUploads",
+  "pageInfo": {
+    "totalResults": 8,
+    "resultsPerPage": 50
+  },
+  "items": [
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem8",
+      "id": "VVVtYWRlVXBMaXZlMDAwMDAwOA",
+      "contentDetails": {
+        "videoId": "Live0000008",
+        "videoPublishedAt": "2026-01-03T04:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem7",
+      "id": "VVVtYWRlVXBVbmtuMDAwMDAwNw",
+      "contentDetails": {
+        "videoId": "Unkn0000007",
+        "videoPublishedAt": "2026-01-03T00:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem6",
+      "id": "VVVtYWRlVXBTaHJ0MDAwMDAwNg",
+      "contentDetails": {
+        "videoId": "Shrt0000006",
+        "videoPublishedAt": "2026-01-02T20:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem5",
+      "id": "VVVtYWRlVXBMaXZlMDAwMDAwNQ",
+      "contentDetails": {
+        "videoId": "Live0000005",
+        "videoPublishedAt": "2026-01-02T16:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem4",
+      "id": "VVVtYWRlVXBMaXZlMDAwMDAwNA",
+      "contentDetails": {
+        "videoId": "Live0000004",
+        "videoPublishedAt": "2026-01-02T12:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem3",
+      "id": "VVVtYWRlVXBMaXZlMDAwMDAwMw",
+      "contentDetails": {
+        "videoId": "Live0000003",
+        "videoPublishedAt": "2026-01-02T08:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem2",
+      "id": "VVVtYWRlVXBMaXZlMDAwMDAwMg",
+      "contentDetails": {
+        "videoId": "Live0000002",
+        "videoPublishedAt": "2026-01-02T04:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "madeUpEtagItem1",
+      "id": "VVVtYWRlVXBMaXZlMDAwMDAwMQ",
+      "contentDetails": {
+        "videoId": "Live0000001",
+        "videoPublishedAt": "2026-01-02T00:00:00Z"
+      },
+      "status": {
+        "privacyStatus": "public"
+      }
+    }
+  ]
+}

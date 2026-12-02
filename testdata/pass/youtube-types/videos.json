@@ -1,0 +1,130 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "madeUpEtagVideos",
+  "pageInfo": {
+    "totalResults": 8,
+    "resultsPerPage": 8
+  },
+  "items": [
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo1",
+      "id": "Live0000001",
+      "snippet": {
+        "publishedAt": "2026-01-02T00:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 1",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "100",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo2",
+      "id": "Live0000002",
+      "snippet": {
+        "publishedAt": "2026-01-02T04:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 2",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "200",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo3",
+      "id": "Live0000003",
+      "snippet": {
+        "publishedAt": "2026-01-02T08:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 3",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "300",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo4",
+      "id": "Live0000004",
+      "snippet": {
+        "publishedAt": "2026-01-02T12:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 4",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "400",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo5",
+      "id": "Live0000005",
+      "snippet": {
+        "publishedAt": "2026-01-02T16:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 5",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "500",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo6",
+      "id": "Shrt0000006",
+      "snippet": {
+        "publishedAt": "2026-01-02T20:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 6",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "3000",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo7",
+      "id": "Unkn0000007",
+      "snippet": {
+        "publishedAt": "2026-01-03T00:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 7",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "600",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "madeUpEtagVideo8",
+      "id": "Live0000008",
+      "snippet": {
+        "publishedAt": "2026-01-03T04:00:00Z",
+        "channelId": "UCmadeUpChannel00000001",
+        "title": "Made-up video 8",
+        "liveBroadcastContent": "none"
+      },
+      "statistics": {
+        "viewCount": "900",
+        "favoriteCount": "0"
+      }
+    }
+  ]
+}

@@ -38,7 +38,7 @@ const File = "store.sqlite"
 // The migrations a store has had are in schema_migrations.
 const ContractVersion = 1
 
-var migrations = []string{schema, checkoutSchema, postTypes}
+var migrations = []string{schema, checkoutSchema, postTypes, baselineTypes}
 
 const busy = "_pragma=busy_timeout(5000)"
 
@@ -344,8 +344,8 @@ func insertMultiples(tx *sql.Tx, judged []content.Judged) error {
 		if j.Multiple != nil {
 			status, multiple = "multiple", *j.Multiple
 		}
-		if _, err := tx.Exec(`INSERT INTO multiples (post_id, check_in, metric, value, baseline, baseline_posts, multiple, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			string(j.Post), j.CheckIn, string(j.Metric), j.Value, baseline, j.BaselinePosts, multiple, status); err != nil {
+		if _, err := tx.Exec(`INSERT INTO multiples (post_id, check_in, metric, value, baseline, baseline_posts, multiple, status, baseline_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(j.Post), j.CheckIn, string(j.Metric), j.Value, baseline, j.BaselinePosts, multiple, status, nullable(string(j.Type))); err != nil {
 			return err
 		}
 	}

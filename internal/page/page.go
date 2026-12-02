@@ -10,6 +10,10 @@
 // "no baseline yet", "no publish time" (the Post's age is unknown), "views is
 // 0" (a per-view rate with nothing to divide by) or "not registered" (a Piece
 // with no Labels). A missing number is never 0.
+//
+// A judged number's baseline_type names the Posts its Baseline takes: short,
+// long_form or live, or "type unknown" for a Post whose type is unknown,
+// whose Baseline takes every Post on the Platform.
 package page
 
 import (

@@ -56,6 +56,7 @@ type number struct {
 	Source          string   `json:"source,omitempty"`
 	Baseline        *float64 `json:"baseline"`
 	BaselinePosts   int      `json:"baseline_posts"`
+	BaselineType    string   `json:"baseline_type,omitempty"`
 	Multiple        *float64 `json:"multiple"`
 	MultipleMissing string   `json:"multiple_missing,omitempty"`
 }
@@ -208,7 +209,7 @@ func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
 }
 
 func judge(n *number, m store.MultipleRow) {
-	n.Baseline, n.BaselinePosts = m.Baseline, m.BaselinePosts
+	n.Baseline, n.BaselinePosts, n.BaselineType = m.Baseline, m.BaselinePosts, content.BaselineOf(content.PostType(m.BaselineType))
 	if m.Multiple == nil {
 		n.MultipleMissing = noBaseline
 		return

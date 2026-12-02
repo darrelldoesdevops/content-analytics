@@ -681,7 +681,7 @@ func show(out *printer, data, filter string, now time.Time) error {
 	return nil
 }
 
-const baselineNote = "\n  Multiples: each number against its Baseline, the median of up to 30 Posts published before it on the same Platform at the same Check-in, leaving out its Batch\n"
+const baselineNote = "\n  Multiples: each number against its Baseline, the median of up to 30 Posts of the same TYPE published before it on the same Platform at the same Check-in, leaving out its Batch; type unknown takes Posts of every type\n"
 
 func multiplesTable(out *printer, db *sql.DB, post string) error {
 	rows, err := store.Multiples(db, post)
@@ -693,7 +693,7 @@ func multiplesTable(out *printer, db *sql.DB, post string) error {
 	if len(rows) == 0 {
 		table.printf("  (nothing read yet)\n")
 	} else {
-		table.printf("  CHECK-IN\tMETRIC\tVALUE\tBASELINE\tMULTIPLE\n")
+		table.printf("  CHECK-IN\tMETRIC\tVALUE\tBASELINE\tTYPE\tMULTIPLE\n")
 	}
 	for _, r := range rows {
 		unit := ""
@@ -712,7 +712,7 @@ func multiplesTable(out *printer, db *sql.DB, post string) error {
 		if r.Multiple != nil {
 			multiple = times(*r.Multiple)
 		}
-		table.printf("  %s\t%s\t%s%s\t%s\t%s\n", r.CheckIn, r.Metric, decimal(r.Value), unit, baseline, multiple)
+		table.printf("  %s\t%s\t%s%s\t%s\t%s\t%s\n", r.CheckIn, r.Metric, decimal(r.Value), unit, baseline, content.BaselineOf(content.PostType(r.BaselineType)), multiple)
 	}
 	return flush(tw, table)
 }

@@ -1,0 +1,57 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [
+    {
+      "name": "video",
+      "columnType": "DIMENSION",
+      "dataType": "STRING"
+    },
+    {
+      "name": "creatorContentType",
+      "columnType": "DIMENSION",
+      "dataType": "STRING"
+    },
+    {
+      "name": "views",
+      "columnType": "METRIC",
+      "dataType": "INTEGER"
+    }
+  ],
+  "rows": [
+    [
+      "Live0000001",
+      "liveStream",
+      100
+    ],
+    [
+      "Live0000002",
+      "liveStream",
+      200
+    ],
+    [
+      "Live0000003",
+      "liveStream",
+      300
+    ],
+    [
+      "Live0000004",
+      "liveStream",
+      400
+    ],
+    [
+      "Live0000005",
+      "liveStream",
+      500
+    ],
+    [
+      "Shrt0000006",
+      "shorts",
+      3000
+    ],
+    [
+      "Live0000008",
+      "liveStream",
+      900
+    ]
+  ]
+}
