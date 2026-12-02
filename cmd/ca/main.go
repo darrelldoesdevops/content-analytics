@@ -61,7 +61,8 @@ recompute works out observations, Baselines, Multiples and Check-in status again
 restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
 pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
 link gives a Post its link with no number; a listed Post with that link is then that Post, and a Piece an earlier pass made of it is merged in. A pass links a listed Post with no known link to the one Piece on its Platform planned within 15 minutes of its publish time; link overrides that
-due --browser lists, read-only, each Check-in due now whose numbers only a signed-in browser shows (TikTok; Instagram profile activity and watch time), with its link, limit and the ca read command to fill inserve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}
+due --browser lists, read-only, each Check-in due now whose numbers only a signed-in browser shows (TikTok; Instagram profile activity and watch time), with its link, limit and the ca read command to fill in
+serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}
 launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
 
 func locked(data, command string, f func() error) error {

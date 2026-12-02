@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 )
 
 func dueData(t *testing.T) (string, time.Time) {
@@ -119,6 +120,15 @@ func TestDueBrowser(t *testing.T) {
 		out = mustCa(t, time.Date(2026, 3, 1, 9, 0, 0, 0, content.Pacific), "due", "--browser", "--json", "--data", data)
 		if strings.TrimSpace(out) != "[]" {
 			t.Fatalf("got:\n%s", out)
+		}
+	})
+
+	t.Run("a TikTok link without a video id is opened as it is", func(t *testing.T) {
+		published := time.Date(2026, 1, 11, 17, 0, 0, 0, content.Pacific)
+		post := content.Post{ID: "d01-D6-tiktok", Piece: "d01-D6", Platform: content.TikTok, URL: "https://vm.tiktok.com/EXAMPLE6/", Published: &published}
+		r := toBrowserRead(pass.Wanted{Due: pass.Due{Post: post, CheckIn: content.CheckIns[0]}, Numbers: []content.Metric{"views"}})
+		if r.Link != "https://vm.tiktok.com/EXAMPLE6/" {
+			t.Fatalf("link = %q, want the Post's own link", r.Link)
 		}
 	})
 

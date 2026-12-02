@@ -39,7 +39,7 @@ Load the Chrome tools in one call: `ToolSearch` with `select:mcp__claude-in-chro
 | Profile views | `--profile-visits-attributed` | whole number, only if shown |
 | Reached audience | `--accounts-reached` | whole number, only if shown |
 
-**Instagram** (the Reel's link): click "View insights" (`find` it, then `computer` to click), then `get_page_text`. Average watch time is `--average-watch-seconds` (seconds). Under "Profile activity": Profile visits is `--profile-visits-attributed` and Follows is `--follows-attributed`.
+**Instagram** (the Reel's link): click "View insights" (`find` it, then `computer` to click), then `get_page_text`. Average watch time is `--average-watch-seconds` (seconds). "Profile activity" is `--profile-visits-attributed`; if it is broken down, use its Profile visits and say so in the report. Follows is `--follows-attributed`.
 
 A number shown rounded (`1.2K`) is not exact: hover or open its detail for the exact value; if there is none, leave it out and say so.
 
