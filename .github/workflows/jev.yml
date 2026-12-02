@@ -14,7 +14,6 @@ concurrency:
 jobs:
   answer:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,14 +21,28 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Read the jev-override label now, so a re-run sees a label set after the push
+        id: label
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -qx jev-override; then
+            echo "override=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Ask JEV the questions whose paths the diff touches
+        continue-on-error: true
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          OVERRIDE: ${{ steps.label.outputs.override }}
         run: |
           git diff --no-color --no-ext-diff "$BASE...HEAD" > "$RUNNER_TEMP/pr.diff"
-          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --comment "$RUNNER_TEMP/jev.md"
+          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" ${OVERRIDE:+--override}
       - name: Post one collapsed comment
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -49,4 +62,13 @@ jobs:
             gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@"$file" --silent
           else
             gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$file" --silent
+          fi
+      - name: Fail only when a blocking question blocks
+        run: |
+          if [ -s "$RUNNER_TEMP/jev-blocked" ]; then
+            echo "::error::JEV blocks: $(paste -sd, "$RUNNER_TEMP/jev-blocked"). Most answers are violation; see the JEV comment. Darrell can set jev-override and re-run this check."
+            exit 1
+          fi
+          if [ -f "$RUNNER_TEMP/jev.md" ] && grep -q "no answers this run" "$RUNNER_TEMP/jev.md"; then
+            echo "::warning::JEV gave no answers (missing key or API error); this never fails the check."
           fi

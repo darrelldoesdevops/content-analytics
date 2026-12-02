@@ -1,6 +1,7 @@
 // Command jev asks JEV the docs/jev questions whose paths a pull request's
 // diff touches and prints the answers, or writes them as one collapsed
-// comment with --comment.
+// comment with --comment. A blocking question that blocks fails the command,
+// or with --comment is written to --blocked, unless --override is set.
 package main
 
 import (
@@ -15,7 +16,7 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
-const usage = "usage: jev --diff FILE [--comment FILE]"
+const usage = "usage: jev --diff FILE [--comment FILE [--blocked FILE]] [--override]"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -36,7 +37,8 @@ func (p *printer) printf(format string, args ...any) {
 }
 
 type jevFlags struct {
-	diff, bank, glossary, env, cache, api, comment *string
+	diff, bank, glossary, env, cache, api, comment, blocked *string
+	override                                                *bool
 }
 
 func run(args []string, w io.Writer) error {
@@ -58,6 +60,8 @@ func jevCommand(args []string, out *printer) error {
 		cache:    fs.String("cache", "_work/jev", "answer cache"),
 		api:      fs.String("api", jev.DefaultURL, "JEV API base URL"),
 		comment:  fs.String("comment", "", "write one collapsed pull request comment to FILE and never fail"),
+		blocked:  fs.String("blocked", "", "with --comment, write the IDs of blocking questions that block to FILE"),
+		override: fs.Bool("override", false, "the jev-override label is set: report a block but do not fail"),
 	}
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w\n%s", err, usage)
@@ -85,8 +89,19 @@ func jevCommand(args []string, out *printer) error {
 		out.printf("asking %s: %s\n", jev.Model, strings.Join(ids, ", "))
 		res, err = jevAsk(f, req)
 		if res != nil {
-			res.Summarized = req.Summarized
+			res.Summarized, res.Overridden = req.Summarized, *f.override
 		}
+	}
+	blocked := jev.Blocked(res)
+	if len(blocked) > 0 {
+		verb := "blocks"
+		if *f.override {
+			verb = "would block; overridden by jev-override"
+		}
+		out.printf("%s %s: most answers are violation\n", strings.Join(blocked, ", "), verb)
+	}
+	if *f.override {
+		blocked = nil
 	}
 	if res != nil {
 		tw := tabwriter.NewWriter(out.w, 0, 4, 2, ' ', 0)
@@ -96,10 +111,18 @@ func jevCommand(args []string, out *printer) error {
 		_ = tw.Flush()
 	}
 	if *f.comment == "" {
+		if err == nil && len(blocked) > 0 {
+			err = fmt.Errorf("%s blocks", strings.Join(blocked, ", "))
+		}
 		return err
 	}
 	if werr := os.WriteFile(*f.comment, []byte(jev.Comment(res, err)), 0o644); werr != nil {
 		return werr
+	}
+	if *f.blocked != "" && len(blocked) > 0 {
+		if werr := os.WriteFile(*f.blocked, []byte(strings.Join(blocked, "\n")+"\n"), 0o644); werr != nil {
+			return werr
+		}
 	}
 	if err != nil {
 		out.printf("no answers: %v\n", err)

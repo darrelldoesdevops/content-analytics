@@ -1,7 +1,8 @@
 // Package jev asks JEV the docs/jev questions whose paths a pull request's
 // diff touches, in one request, and renders the answers as one collapsed
-// comment. A diff over MaxDiff bytes is sent as a summary. Answers are
-// advisory: nothing here fails a build.
+// comment. A diff over MaxDiff bytes is sent as a summary. A blocking
+// question is asked Runs times; it blocks when most answers are violation.
+// Every other answer, and any error, is advisory.
 package jev
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -28,6 +30,23 @@ type Question struct {
 	Paths        []string          `json:"paths"`
 	Instructions string            `json:"instructions"`
 	Criteria     map[string]string `json:"criteria"`
+	Blocking     bool              `json:"blocking"`
+}
+
+// Runs is how many times one request asks a blocking question.
+const Runs = 3
+
+// Keys are the request keys a question is asked under: its ID, or ID#1 to
+// ID#Runs for a blocking question.
+func (q Question) Keys() []string {
+	if !q.Blocking {
+		return []string{q.ID}
+	}
+	keys := make([]string, Runs)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%s#%d", q.ID, i+1)
+	}
+	return keys
 }
 
 type APIQuestion struct {
@@ -149,8 +168,10 @@ func Build(bank []Question, diff, glossary string) (*Request, error) {
 		for _, q := range bank {
 			if applies(q, f.path) {
 				ok = true
-				if _, ok := req.Questions[q.ID]; !ok {
-					req.Questions[q.ID] = APIQuestion{Type: "choice", Instructions: q.Instructions, Criteria: q.Criteria}
+				if !slices.ContainsFunc(req.Asked, func(a Question) bool { return a.ID == q.ID }) {
+					for _, k := range q.Keys() {
+						req.Questions[k] = APIQuestion{Type: "choice", Instructions: q.Instructions, Criteria: q.Criteria}
+					}
 					req.Asked = append(req.Asked, q)
 				}
 			}
@@ -230,6 +251,31 @@ func cut(text string, limit int) string {
 	return b.String()
 }
 
+// Blocked lists the blocking questions most of whose answers are violation.
+// not_applicable and insufficient_context never block.
+func Blocked(res *Result) []string {
+	if res == nil {
+		return nil
+	}
+	var ids []string
+	for _, a := range res.Answers {
+		if a.Blocking && 2*violations(a) > len(a.Runs) {
+			ids = append(ids, a.ID)
+		}
+	}
+	return ids
+}
+
+func violations(a Answer) int {
+	n := 0
+	for _, c := range a.Runs {
+		if c == "violation" {
+			n++
+		}
+	}
+	return n
+}
+
 func Comment(res *Result, failure error) string {
 	var b strings.Builder
 	b.WriteString(Marker + "\n<details>\n")
@@ -239,13 +285,32 @@ func Comment(res *Result, failure error) string {
 			reason = failure.Error()
 		}
 		b.WriteString("<summary>JEV: no answers this run</summary>\n\n")
-		b.WriteString(reason + "\n\nThis never fails the build.\n</details>\n")
+		b.WriteString(reason + "\n\nNo answers never fails the check.\n</details>\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "<summary>JEV answers, advisory (%d questions, %s)</summary>\n\n", len(res.Answers), res.Model)
+	blocked := Blocked(res)
+	status := "advisory"
+	switch {
+	case len(blocked) > 0 && res.Overridden:
+		status = "overridden"
+	case len(blocked) > 0:
+		status = "blocks"
+	}
+	fmt.Fprintf(&b, "<summary>JEV answers, %s (%d questions, %s)</summary>\n\n", status, len(res.Answers), res.Model)
 	b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
 	for _, a := range res.Answers {
-		fmt.Fprintf(&b, "| %s v%d | %s | `%s` | %.2f | %s |\n", a.ID, a.Version, a.Property, a.Choice, a.Confidence, a.Model)
+		choice := "`" + a.Choice + "`"
+		if a.Blocking {
+			choice = "blocking, " + strconv.Itoa(len(a.Runs)) + " runs: `" + strings.Join(a.Runs, "`, `") + "`"
+		}
+		fmt.Fprintf(&b, "| %s v%d | %s | %s | %.2f | %s |\n", a.ID, a.Version, a.Property, choice, a.Confidence, a.Model)
+	}
+	for _, id := range blocked {
+		if res.Overridden {
+			fmt.Fprintf(&b, "\n**%s overridden** by the `jev-override` label: most answers are `violation`, but the check passes. Count it as a possible false block.\n", id)
+		} else {
+			fmt.Fprintf(&b, "\n**%s blocks**: most answers are `violation`, so the `jev` check fails. Darrell can set the `jev-override` label and re-run the check.\n", id)
+		}
 	}
 	if res.Cached {
 		b.WriteString("\nServed from the cache.\n")

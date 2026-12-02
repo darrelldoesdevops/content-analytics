@@ -150,8 +150,13 @@ func TestOneThing(t *testing.T) {
 			pr = &q
 		}
 	}
-	if pr == nil || !slices.Equal(pr.Paths, []string{"**"}) {
-		t.Fatalf("PR-001 = %+v, want a question on every path", pr)
+	if pr == nil || !slices.Equal(pr.Paths, []string{"**"}) || !pr.Blocking {
+		t.Fatalf("PR-001 = %+v, want a blocking question on every path", pr)
+	}
+	for _, q := range bank(t) {
+		if q.ID != "PR-001" && q.Blocking {
+			t.Errorf("%s is blocking; only PR-001 may block before it meets #17's bar", q.ID)
+		}
 	}
 
 	for _, fixture := range []string{"two-features.diff", "rename.diff", "no-page.diff"} {
@@ -164,8 +169,10 @@ func TestOneThing(t *testing.T) {
 			if req == nil {
 				t.Fatal("no request")
 			}
-			if _, ok := req.Questions["PR-001"]; !ok {
-				t.Errorf("asked %v, want PR-001", req.Questions)
+			for _, k := range []string{"PR-001#1", "PR-001#2", "PR-001#3"} {
+				if _, ok := req.Questions[k]; !ok {
+					t.Errorf("did not ask %s; a blocking question is asked %d times", k, jev.Runs)
+				}
 			}
 			if _, ok := req.Questions["PAGE-001"]; ok {
 				t.Error("asked PAGE-001 of a diff that does not touch internal/page")

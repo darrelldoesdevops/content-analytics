@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -157,4 +158,96 @@ func TestOneThing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func fakeRuns(t *testing.T, status int, runs ...string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		var req struct {
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		answers := map[string]any{}
+		for key := range req.Questions {
+			choice := "conforms"
+			if _, run, ok := strings.Cut(key, "#"); ok {
+				n, _ := strconv.Atoi(run)
+				choice = runs[n-1]
+			}
+			answers[key] = map[string]any{"type": "choice", "choice": choice, "confidence": 0.9}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestBlocking(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		status   int
+		runs     []string
+		override bool
+		blocks   bool
+		comment  string
+	}{
+		{"3 of 3 violations block", http.StatusOK, []string{"violation", "violation", "violation"}, false, true, "**PR-001 blocks**"},
+		{"2 of 3 violations block", http.StatusOK, []string{"violation", "conforms", "violation"}, false, true, "`violation`, `conforms`, `violation`"},
+		{"1 of 3 violations does not block", http.StatusOK, []string{"violation", "not_applicable", "insufficient_context"}, false, false, "JEV answers, advisory"},
+		{"insufficient context never blocks", http.StatusOK, []string{"insufficient_context", "insufficient_context", "violation"}, false, false, "JEV answers, advisory"},
+		{"jev-override passes a block and says so", http.StatusOK, []string{"violation", "violation", "violation"}, true, false, "**PR-001 overridden**"},
+		{"an API error reports and does not block", http.StatusUnauthorized, nil, false, false, "HTTP 401"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := fakeRuns(t, c.status, c.runs...)
+			dir := t.TempDir()
+			comment, blocked := filepath.Join(dir, "comment.md"), filepath.Join(dir, "blocked")
+			args := jevArgs(t, srv, "two-features.diff", "--comment", comment, "--blocked", blocked)
+			if c.override {
+				args = append(args, "--override")
+			}
+			out := mustJEV(t, args...)
+			body, err := os.ReadFile(comment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), c.comment) {
+				t.Errorf("comment is missing %q:\n%s", c.comment, body)
+			}
+			ids, err := os.ReadFile(blocked)
+			if c.blocks && string(ids) != "PR-001\n" {
+				t.Errorf("blocked file %q, %v; want PR-001\noutput:\n%s", ids, err, out)
+			}
+			if !c.blocks && !os.IsNotExist(err) {
+				t.Errorf("wrote a blocked file %q for a pull request that does not block", ids)
+			}
+		})
+	}
+
+	t.Run("a missing key reports and does not block", func(t *testing.T) {
+		srv := fakeRuns(t, http.StatusOK, "violation", "violation", "violation")
+		dir := t.TempDir()
+		comment, blocked := filepath.Join(dir, "comment.md"), filepath.Join(dir, "blocked")
+		args := jevArgs(t, srv, "two-features.diff", "--comment", comment, "--blocked", blocked, "--env", filepath.Join(dir, ".env"))
+		t.Setenv("TYPESAFE_API_KEY", "")
+		mustJEV(t, args...)
+		body, _ := os.ReadFile(comment)
+		if !strings.Contains(string(body), "no answers") {
+			t.Errorf("comment:\n%s", body)
+		}
+		if _, err := os.Stat(blocked); !os.IsNotExist(err) {
+			t.Error("wrote a blocked file without answers")
+		}
+	})
+
+	t.Run("without --comment a block fails the command for the writing agent", func(t *testing.T) {
+		srv := fakeRuns(t, http.StatusOK, "violation", "violation", "conforms")
+		if _, err := runJEV(t, jevArgs(t, srv, "two-features.diff")...); err == nil || !strings.Contains(err.Error(), "PR-001 blocks") {
+			t.Errorf("err = %v, want PR-001 blocks", err)
+		}
+	})
 }

@@ -64,6 +64,8 @@ type Answer struct {
 	Confidence    float64         `json:"confidence"`
 	Probabilities json.RawMessage `json:"probabilities"`
 	Model         string          `json:"model"`
+	Blocking      bool            `json:"blocking,omitempty"`
+	Runs          []string        `json:"runs,omitempty"`
 }
 
 type Result struct {
@@ -73,6 +75,7 @@ type Result struct {
 	AskedAt     string   `json:"asked_at"`
 	Cached      bool     `json:"-"`
 	Summarized  bool     `json:"-"`
+	Overridden  bool     `json:"-"`
 }
 
 type apiResponse struct {
@@ -188,12 +191,25 @@ func parse(raw []byte, req *Request) (*Result, error) {
 	}
 	res := &Result{Model: r.Model, InputTokens: r.Usage.InputTokens}
 	for _, q := range req.Asked {
-		a, ok := r.Answers[q.ID]
-		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
-			return nil, fmt.Errorf("JEV answer for %s is missing or not one of %v", q.ID, Choices)
+		var answer *Answer
+		var runs []string
+		counts := map[string]int{}
+		for _, k := range q.Keys() {
+			a, ok := r.Answers[k]
+			if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
+				return nil, fmt.Errorf("JEV answer for %s is missing or not one of %v", k, Choices)
+			}
+			counts[a.Choice]++
+			if answer == nil || counts[a.Choice] > counts[answer.Choice] {
+				answer = &Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
+					Confidence: a.Confidence, Probabilities: a.Probabilities, Model: r.Model, Blocking: q.Blocking}
+			}
+			runs = append(runs, a.Choice)
 		}
-		res.Answers = append(res.Answers, Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
-			Confidence: a.Confidence, Probabilities: a.Probabilities, Model: r.Model})
+		if q.Blocking {
+			answer.Runs = runs
+		}
+		res.Answers = append(res.Answers, *answer)
 	}
 	return res, nil
 }
