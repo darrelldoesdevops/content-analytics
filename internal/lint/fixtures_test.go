@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 const (
@@ -27,7 +28,7 @@ func TestFixtureSize(t *testing.T) {
 			t.Error(b)
 		}
 		root := filepath.Join("..", "..")
-		out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--", ":(glob)**/testdata/**").Output()
+		out, err := testexec.Command(t, "git", "-C", root, "ls-files", "-z", "--", ":(glob)**/testdata/**").Output()
 		if err != nil {
 			t.Fatal(err)
 		}
