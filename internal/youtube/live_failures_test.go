@@ -68,7 +68,7 @@ func TestNullConcurrentLeavesOnlyItselfMissing(t *testing.T) {
 }
 
 func TestRefusedHistoryKeepsConcurrents(t *testing.T) {
-	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": ["day"]}`}))
+	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"fail": ["video-days-Live0000003.json"]}`}))
 	w.pass(t, firstPass)
 	w.pass(t, secondPass)
 	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-01-15T08:00:00Z") {

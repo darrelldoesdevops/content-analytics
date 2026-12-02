@@ -21,7 +21,9 @@
 //     per-minute averages, each minute weighted the same. It is not YouTube's
 //     own whole-stream average, which the API does not return. A minute that
 //     lacks a number leaves that number missing, and no minutes leave both
-//     missing; Log and the archived response say why.
+//     missing; Log and the archived response say why. They join the
+//     Check-in's daily read, or, when its history report failed, wait until
+//     that day has arrived, so they never stand in for the Check-in's poll.
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google
