@@ -62,11 +62,11 @@ func storeWithEveryRecordTable(t *testing.T) *sql.DB {
 	return db
 }
 
-func insertOnlyTables(t *testing.T, db *sql.DB) []string {
+func insertOnlyTables(t *testing.T, db *sql.DB, atLeast int) []string {
 	t.Helper()
 	rows, err := db.Query(`SELECT tbl_name FROM sqlite_master WHERE type = 'trigger'
 		AND name IN (tbl_name || '_no_update', tbl_name || '_no_delete', tbl_name || '_no_overwrite')
-		GROUP BY tbl_name HAVING count(*) = 3 ORDER BY tbl_name`)
+		GROUP BY tbl_name HAVING count(*) >= ? ORDER BY tbl_name`, atLeast)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +101,12 @@ func TestRecordTablesFollowTheContract(t *testing.T) {
 	if got := sorted(recordTables); !slices.Equal(got, said) {
 		t.Errorf("recordTables is %v; the contract says the record is %v", got, said)
 	}
-	guarded := insertOnlyTables(t, db)
+	guarded := insertOnlyTables(t, db, 1)
 	if !slices.Equal(guarded, said) {
-		t.Errorf("tables with _no_update, _no_delete and _no_overwrite triggers are %v; the contract says the record is %v", guarded, said)
+		t.Errorf("tables with any insert-only trigger are %v; the contract says the record is %v", guarded, said)
+	}
+	if full := insertOnlyTables(t, db, 3); !slices.Equal(full, said) {
+		t.Errorf("tables with _no_update, _no_delete and _no_overwrite triggers are %v; the contract says the record is %v", full, said)
 	}
 	for _, table := range append(guarded, said...) {
 		var n int
