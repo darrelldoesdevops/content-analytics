@@ -1,12 +1,15 @@
 name: protected
 
+# pull_request_target runs main's copy of this file and of .github/scripts/protected.py,
+# so a pull request cannot switch its own labelling off. Never check out or run the
+# pull request's code here: its files and patches come only from the GitHub API.
 on:
-  pull_request:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
   pull-requests: write
-  issues: write
 
 concurrency:
   group: protected-${{ github.event.pull_request.number }}
@@ -18,26 +21,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - name: Label protected paths by category for Darrell
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          list=.github/protected-paths.txt
-          script=.github/scripts/protected.py
           marker='<!-- protected-paths -->'
           tmp=$RUNNER_TEMP
 
-          # The base's list and script count too, so a pull request can't drop a pattern or weaken the script to dodge it.
-          git show "$BASE:$list" > "$tmp/base-list" 2>/dev/null || : > "$tmp/base-list"
-          git show "$BASE:$script" > "$tmp/protected.py" 2>/dev/null || cp "$script" "$tmp/protected.py"
-          git diff --no-renames -W "$BASE...$HEAD" > "$tmp/pr.diff"
-          want=$(python3 "$tmp/protected.py" --comment "$tmp/comment.md" "$tmp/pr.diff" "$tmp/base-list" "$list")
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[]' > "$tmp/files.ndjson"
+          git ls-files > "$tmp/base-files"
+          want=$(python3 .github/scripts/protected.py --comment "$tmp/comment.md" --base-files "$tmp/base-files" \
+            "$tmp/files.ndjson" .github/protected-paths.txt)
           echo "Labels: ${want:-none}"
 
           have=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -E '^(darrell:|contract-additive$|needs-darrell$)' || true)

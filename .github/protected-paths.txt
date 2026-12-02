@@ -1,11 +1,14 @@
 # Paths only Darrell approves, one label per section. A pull request that changes
 # one gets that section's label, the needs-darrell summary label, and a comment
-# listing the files. Read by .github/scripts/protected.py from .github/workflows/protected.yml.
+# listing the files. Read by .github/scripts/protected.py from main's .github/workflows/protected.yml.
 #
-# One git glob pathspec per line: * stays inside one folder, **/ crosses folders.
+# One glob per line, matched against each changed file's name and its name before a
+# rename: * stays inside one folder, **/ crosses folders.
 # "existing:" matches only files already on the base branch, so adding one is fine.
-# "assertions:" matches existing files only when a removed or changed line holds an
-#   assertion (t.Error*, t.Fatal* outside an err != nil check, want or got).
+# "tests:" matches an existing test file when any line is removed or changed, code is
+#   added inside an existing function, or the file is deleted or renamed away. Whole new
+#   functions are fine, and so is a pure rename. Any test file in an existing test package
+#   that adds TestMain, init, a Skip or an exit also matches.
 # "additive:" gives contract-additive instead of the section's label while the file
 #   only gains lines (decision #78); contract-additive alone does not add needs-darrell.
 
@@ -18,9 +21,10 @@ justfile
 .github/pull_request_template.md
 internal/lint/big-fixtures.txt
 testdata/protected/**
+**/.gitattributes
 
 [darrell:test-assertion]
-assertions:**/*_test.go
+tests:**/*_test.go
 
 [darrell:rules]
 AGENTS.md

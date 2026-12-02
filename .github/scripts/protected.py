@@ -1,22 +1,25 @@
 """Print the labels a pull request earns from .github/protected-paths.txt, one per line.
 
-Usage: protected.py [--comment FILE] DIFF LIST...
-DIFF is `git diff --no-renames -W BASE...HEAD` output (or - for stdin). Each LIST is a
-protected-paths file; patterns from all of them count, so a pull request can't drop one
-to dodge it. --comment writes the comment body for Darrell, empty when nothing matched.
+Usage: protected.py [--comment FILE] [--base-files FILE] FILES LIST...
+FILES is GitHub's changed-file list for the pull request (`gh api --paginate
+repos/O/R/pulls/N/files --jq '.[]'`, or - for stdin): raw file names and patches that
+.gitattributes cannot hide. --base-files lists the base branch's files, one per line, to
+tell an existing test package from a new one; without it every package counts as existing.
+--comment writes the comment body for Darrell, empty when nothing matched.
 """
 import argparse
+import json
+import os
 import re
 import sys
-from collections import Counter
 
 SUMMARY = "needs-darrell"
 ADDITIVE = "contract-additive"
 MARKER = "<!-- protected-paths -->"
-FAIL = re.compile(r"\b[tb]\.(Error|Errorf|Fatal|Fatalf|Fail|FailNow)\(")
-WANT_GOT = re.compile(r"\b(want|got)\w*\b", re.I)
-IF = re.compile(r"^\s*(?:\}\s*else\s+)?if\s+(.*?)\s*\{\s*$")
-ERR_ONLY = re.compile(r"\w*err\w*\s*!=\s*nil", re.I)
+PACKAGE_WIDE = re.compile(r"\bfunc\s+(init|TestMain)\s*\(|\.Skip(Now|f)?\(|\b(os|syscall)\.Exit\(|\bruntime\.Goexit\(")
+DECL_START = re.compile(r"(func|type|const)\s")
+IMPORT_SPEC = re.compile(r'\s+(\w+\s+)?"[^"]+"')
+QUOTED = 8
 
 
 def glob(pattern):
@@ -32,92 +35,98 @@ def glob(pattern):
     return re.compile(out + r"\Z")
 
 
-def read_lists(paths):
-    rules = set()
-    for path in paths:
-        label = SUMMARY
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.split("#", 1)[0].strip()
-                if line.startswith("[") and line.endswith("]"):
-                    label = line[1:-1].strip()
-                elif line:
-                    kind, _, pattern = line.partition(":") if re.match(r"(existing|assertions|additive):", line) else ("", "", line)
-                    rules.add((label, kind, pattern))
-    return sorted(rules)
+def read_list(path):
+    rules, label = [], SUMMARY
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line.startswith("[") and line.endswith("]"):
+                label = line[1:-1].strip()
+            elif line:
+                kind, _, pattern = line.partition(":") if re.match(r"(existing|tests|additive):", line) else ("", "", line)
+                rules.append((label, kind, glob(pattern)))
+    return rules
 
 
-def parse_diff(text):
-    files, cur, old = {}, None, 0
-    for line in text.splitlines():
-        if line.startswith("diff --git "):
-            s = line[len("diff --git "):]
-            cur = {"new": False, "deleted": False, "hunks": []}
-            files[s[2:(len(s) - 1) // 2]] = cur
-        elif cur is None:
-            continue
-        elif line.startswith("new file mode"):
-            cur["new"] = True
-        elif line.startswith("deleted file mode"):
-            cur["deleted"] = True
-        elif line.startswith("@@"):
+def read_files(text):
+    files, decoder, i = [], json.JSONDecoder(), 0
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i == len(text):
+            return files
+        value, i = decoder.raw_decode(text, i)
+        files += value if isinstance(value, list) else [value]
+
+
+def hunks(patch):
+    out, old = [], 0
+    for line in patch.split("\n"):
+        if line.startswith("@@"):
             old = int(re.match(r"@@ -(\d+)", line)[1])
-            cur["hunks"].append([])
-        elif cur["hunks"] and line[:1] in (" ", "-", "+", ""):
-            tag, body = (line[:1] or " "), line[1:]
-            cur["hunks"][-1].append((tag, body, old if tag != "+" else None))
-            old += tag != "+"
-    return files
+            out.append([])
+        elif out and line[:1] in ("+", "-", " "):
+            out[-1].append((line[0], line[1:], old))
+            old += line[0] != "+"
+    return out
 
 
-def indent(s):
-    return len(s) - len(s.lstrip("\t "))
+def new_declarations(run):
+    body = [b for b in run if b.strip()]
+    return bool(body) and bool(DECL_START.match(body[0])) and body[-1].rstrip()[-1:] in ("}", ")")
 
 
-def guards_only_err(if_line):
-    cond = IF.match(if_line)[1].rsplit(";", 1)[-1].strip()
-    return bool(ERR_ONLY.fullmatch(cond))
-
-
-def assertion_lines(hunks, moved):
+def test_changes(f):
+    """The lines that change what an existing test file checks; empty for added test functions only."""
+    if f.get("status") == "removed":
+        return ["the file is deleted"]
+    if f.get("status") == "renamed" and not f.get("changes"):
+        return [] if f["filename"].endswith("_test.go") else ["renamed so it is no longer a test file"]
+    if f.get("patch") is None:
+        return ["GitHub shows no patch (binary or too large), so every line counts as changed"]
     found = []
-    for hunk in hunks:
-        old = [(body, n, tag) for tag, body, n in hunk if tag != "+"]
-        for i, (body, n, tag) in enumerate(old):
-            if tag != "-" or not body.strip():
+    for hunk in hunks(f["patch"]):
+        run = []
+        for tag, body, n in hunk + [(" ", "", 0)]:
+            if tag == "+":
+                run.append(body)
                 continue
-            if moved[body.strip()]:
-                moved[body.strip()] -= 1
-                continue
-            if WANT_GOT.search(body):
-                found.append((n, body))
-            elif IF.match(body):
-                block = [b for b, _, _ in old[i + 1:] if b.strip()]
-                end = next((k for k, b in enumerate(block) if indent(b) <= indent(body)), len(block))
-                if not guards_only_err(body) and any(FAIL.search(b) for b in block[:end]):
-                    found.append((n, body))
-            elif FAIL.search(body):
-                outer = next((b for b, _, _ in reversed(old[:i]) if b.strip() and indent(b) < indent(body)), "")
-                if not (IF.match(outer) and guards_only_err(outer)):
-                    found.append((n, body))
+            if run and not new_declarations(run):
+                found += [f"added inside existing code: {code(b.strip())}" for b in run
+                          if b.strip() and not IMPORT_SPEC.fullmatch(b)]
+            run = []
+            if tag == "-":
+                found.append(f"line {n} removed: {code(body.strip())}")
     return found
 
 
-def judge(files, rules):
-    added = Counter(b.strip() for f in files.values() for h in f["hunks"] for t, b, _ in h if t == "+")
+def package_wide(f):
+    return [f"added: {code(body.strip())}" for h in hunks(f.get("patch") or "") for tag, body, _ in h
+            if tag == "+" and PACKAGE_WIDE.search(body)]
+
+
+def judge(files, rules, test_dirs):
     hits = {}
-    for path, f in sorted(files.items()):
+    for f in files:
+        status = f.get("status")
+        new = status in ("added", "copied")
+        names = [f["filename"]] + ([f["previous_filename"]] if f.get("previous_filename") else [])
         for label, kind, pattern in rules:
-            if not glob(pattern).match(path) or (kind in ("existing", "assertions") and f["new"]):
+            if not any(pattern.match(n) for n in names) or (kind == "existing" and new):
                 continue
             note = []
-            if kind == "assertions":
-                note = assertion_lines(f["hunks"], added)
+            if kind == "tests":
+                if new:
+                    existing_package = test_dirs is None or os.path.dirname(f["filename"]) in test_dirs
+                    note = package_wide(f) if existing_package else []
+                else:
+                    note = test_changes(f) + package_wide(f)
                 if not note:
                     continue
-            if kind == "additive" and not f["deleted"] and not any(t == "-" for h in f["hunks"] for t, _, _ in h):
+            if kind == "additive" and status in ("added", "modified", "changed") and f.get("patch") is not None \
+                    and not any(t == "-" for h in hunks(f["patch"]) for t, _, _ in h):
                 label = ADDITIVE
-            hits.setdefault(label, {}).setdefault(path, note)
+            hits.setdefault(label, {}).setdefault(f["filename"], note)
     labels = set(hits)
     if labels - {ADDITIVE}:
         labels.add(SUMMARY)
@@ -135,20 +144,27 @@ def comment(hits):
     for label, paths in sorted(hits.items()):
         out += ["", f"**{label}**" + (": only gains lines, so decision #78 lets it through" if label == ADDITIVE else "")]
         for path, note in paths.items():
-            out.append(f"- `{path}`")
-            out += [f"  - line {n}: {code(body.strip())}" for n, body in note]
+            out.append(f"- {code(path)}")
+            out += [f"  - {n}" for n in note[:QUOTED]]
+            if len(note) > QUOTED:
+                out.append(f"  - and {len(note) - QUOTED} more")
     return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--comment")
-    ap.add_argument("diff")
+    ap.add_argument("--base-files")
+    ap.add_argument("files")
     ap.add_argument("lists", nargs="+")
     args = ap.parse_args()
-    with (sys.stdin if args.diff == "-" else open(args.diff, encoding="utf-8")) as f:
-        files = parse_diff(f.read())
-    labels, hits = judge(files, read_lists(args.lists))
+    raw = sys.stdin.buffer.read() if args.files == "-" else open(args.files, "rb").read()
+    files = read_files(raw.decode("utf-8", errors="replace"))
+    test_dirs = None
+    if args.base_files:
+        with open(args.base_files, encoding="utf-8", errors="replace") as f:
+            test_dirs = {os.path.dirname(p.rstrip("\n")) for p in f if p.rstrip("\n").endswith("_test.go")}
+    labels, hits = judge(files, [r for path in args.lists for r in read_list(path)], test_dirs)
     if args.comment:
         with open(args.comment, "w", encoding="utf-8") as f:
             f.write(comment(hits))
