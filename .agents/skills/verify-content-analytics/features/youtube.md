@@ -7,7 +7,7 @@
 - `youtube-list` lists the uploads (an upload that is not public is left out) as new Posts with their link, publish time and `post_type`.
 - `youtube-poll` reads views, likes and comments for Posts with a due 7d or 28d Check-in; a hidden like count stays missing.
 - `youtube-daily` keeps a Check-in's daily total only once every day from the publish day through the Check-in's day has arrived; a later pass fills it in. A day has arrived once the same pass's account report has it; a video's day with no row then counts as 0 (Analytics leaves out zero-view days), and a day past the account report stays missing, never 0.
-- `youtube-live` reads a live Post's peak and average concurrent viewers with its 7d or 28d daily totals; every other type has them as `not_on_platform`, never 0.
+- `youtube-live` reads a live Post's peak and average concurrent viewers as of its 7d or 28d Check-in's day; every other type has them as `not_on_platform`, never 0. They do not wait for daily history: a refused history report leaves only its own numbers missing. A concurrent number Google sends as null stays missing, and stderr says which.
 - `youtube-account` loads one-day `views`, `watch_minutes` and `net_follows` rows into `account_totals`.
 - `youtube-skip` skips YouTube with `log in to YouTube again` when Google refuses the refresh token.
 - `youtube-credentials` reads `client_secret*.json` and `.yt-token.json` from the `--credentials` folder, never from beside `--data`; a `--credentials` that is not a folder stops the pass before it writes. The folder name is never a pattern (`creds[1]` is just that folder), and a folder `ca` cannot list skips YouTube with `failed: open DIR: permission denied`.
