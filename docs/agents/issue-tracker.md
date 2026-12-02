@@ -14,8 +14,4 @@ Issues and specs for this repo live in `darrelldoesdevops/content-analytics`. Us
 
 ## Build work
 
-- Build issues carry `ready-for-agent` and are not Wayfinder tickets.
-- Each stage from issue to merge, and the skill that runs it: [factory.md](factory.md).
-- Inside a session Darrell has open, the agent starts every unblocked `ready-for-agent` issue without asking: at most 4 at a time, each in its own worktree. It starts newly unblocked issues as Darrell merges.
-- Nothing picks up work on a schedule: no launchd job, `/loop` or headless `claude -p` or `codex exec` starts build work until Darrell decides to allow it.
-- Darrell approves every merge. Issues that need his judgment (the page's look, Label approval, JEV wording) come to him as questions, not as approvals to start.
+Build issues, when agents pick them up, and each stage from issue to merge: [factory.md](factory.md).

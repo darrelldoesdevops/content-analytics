@@ -9,35 +9,24 @@ Routing only. Words follow `GLOSSARY.md`. Rules and what enforces each are in `d
 | `CONTEXT.md` | The Daily pass on one screen: stages and each stage's check |
 | `GLOSSARY.md` | Domain words, and the words to avoid |
 | `justfile` | `just check` and `just setup` |
-| `cmd/ca/` | The one binary: `pass`, `rebuild`, `serve` |
-| `internal/` | One package per source (youtube, tiktok, instagram, checkout), plus store and page |
+| `cmd/ca/` | The one binary; `ca help` lists its commands |
+| `internal/` | The packages; the layer table in `internal/lint/layers_test.go` names each and what it may import |
 | `testdata/` | Made-up data and fixtures; never real tokens or numbers |
 | `data/` | Clone of the private `content-analytics-data` repo, made by `just setup`; its `CONTEXT.md` says who writes each folder |
-| `docs/rules.md` | The rule-to-enforcer table |
+| `docs/rules.md` | The rule-to-enforcer table, and what only Darrell approves |
 | `docs/agents/issue-tracker.md` | Issues, the map and research branches on GitHub |
 | `docs/agents/factory.md` | Build work from issue to merge: each stage, the pstack skill that runs it, its check |
-| `docs/decisions-so-far.md` | Seed decisions carried over from the content creation repo |
+| [Map issue #1](https://github.com/darrelldoesdevops/content-analytics/issues/1) | Every decision so far, one line each, linked to its ticket |
 | `.agents/skills/` | Skills; `.claude/skills/` symlinks to them |
 
 ## Checks
 
-- `just check` is the one check command. CI runs the same command on every pull request and push to `main`.
-- Run `just check` before every commit. Put its one-line result under `## Verification` in the pull request.
-- Agent worktrees have no `data/`. Work and show evidence against `testdata/`, never real numbers.
+`just check` is the one check command. When to run it: `docs/agents/factory.md`. What it enforces: `docs/rules.md`.
 
 ## Never change without Darrell
 
-`.github/protected-paths.txt` maps these to paths. A pull request touching one gets the `needs-darrell` label.
-
-- The checks: lint config, the `justfile` check recipe, `.github/workflows/`, `.github/protected-paths.txt`, and assertions in existing tests. New tests are fine.
-- `AGENTS.md`, `CLAUDE.md` and `docs/rules.md`.
-- Credentials and browser-session handling, including the credential lines in `.gitignore`.
-- The decision page's look.
-- Removing or redefining a contract table.
-- The JEV question bank.
+The list and how a pull request gets flagged: `docs/rules.md`, under "What only Darrell approves".
 
 ## Never
 
-- Merge a pull request or push to `main`. Darrell merges.
-- Start build work from a schedule. Pick up `ready-for-agent` issues only in a session Darrell has open; see `docs/agents/issue-tracker.md`.
-- Commit credentials, the Chrome profile or `data/`.
+What agents never do (merge, start work on a schedule, commit secrets): `docs/agents/factory.md`, under "Never".

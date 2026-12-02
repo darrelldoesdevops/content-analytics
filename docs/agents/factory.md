@@ -2,6 +2,22 @@
 
 How build work goes from an issue to a merge, and which pstack skill runs each stage. `CONTEXT.md` is the product (the Daily pass). This file is the factory that builds it. Rules and their enforcers stay in [`docs/rules.md`](../rules.md); this file links to them.
 
+The loop's status lives in GitHub issues, labels and checks, not in files. This breaks ICM's "status lives on disk" on purpose. Up to 4 worktrees run at once, and a file in one is invisible to the others. GitHub is one view that every agent and Darrell share.
+
+## Picking up work
+
+- Build issues carry `ready-for-agent` and are not Wayfinder tickets.
+- Inside a session Darrell has open, the agent starts every unblocked `ready-for-agent` issue without asking: at most 4 at a time, each in its own worktree. It starts newly unblocked issues as Darrell merges.
+- Nothing picks up work on a schedule: no launchd job, `/loop` or headless `claude -p` or `codex exec` starts build work until Darrell decides to allow it.
+- Darrell approves every merge. Issues that need his judgment (the page's look, Label approval, JEV wording) come to him as questions, not as approvals to start.
+- Agent worktrees have no `data/`. Work and show evidence against `testdata/`, never real numbers.
+
+## Never
+
+- Merge a pull request or push to `main`. Darrell merges.
+- Start build work from a schedule (see Picking up work).
+- Commit credentials, the Chrome profile or `data/` (the first row of [`docs/rules.md`](../rules.md)).
+
 ## Who can run a skill
 
 Most pstack skills are user-invoked only (`disable-model-invocation: true`). An agent can't call those itself. For each one, Darrell types the command, or the lead agent briefs a fresh agent with the skill's `SKILL.md` path.
@@ -17,8 +33,8 @@ One issue runs the stages in order. Nothing moves on until the stage's check pas
 | # | Stage | Run by (skill or command) | Reads | Writes | Check |
 |---|---|---|---|---|---|
 | 1 | Queue | Darrell, or an agent drafting for him; Wayfinder answers go through the map first | The map issue, [`issue-tracker.md`](issue-tracker.md) | An issue labelled `ready-for-agent` | The issue asks for one thing. If it could ship as two pull requests, split it ([JEV `PR-001`](../rules.md)). |
-| 2 | Claim | The lead agent, inside a session Darrell has open ([Build work](issue-tracker.md#build-work)) | The issue, `AGENTS.md`, `GLOSSARY.md` | Issue assigned to `DarrellTang`; a worktree branched from `origin/main` | `gh auth status` shows `DarrellTang` active. At most 4 issues run at once. |
-| 3 | Build | The lead agent follows `.agents/skills/poteto-mode/playbooks/feature.md` or `bug-fix.md`. Test first per `.agents/skills/tdd/SKILL.md`. Competing shapes: brief agents with `.agents/skills/arena/SKILL.md`. Parallel slices: `.agents/skills/swarm/SKILL.md`. Unattended runs keep a trail per `.agents/skills/show-me-your-work/SKILL.md` | The issue, the code it names, `testdata/` | Small commits on the branch | `just check` passes. |
+| 2 | Claim | The lead agent, inside a session Darrell has open (see Picking up work) | The issue, `AGENTS.md`, `GLOSSARY.md` | Issue assigned to `DarrellTang`; a worktree branched from `origin/main` | `gh auth status` shows `DarrellTang` active. At most 4 issues run at once. |
+| 3 | Build | The lead agent follows `.agents/skills/poteto-mode/playbooks/feature.md` or `bug-fix.md`. Test first per `.agents/skills/tdd/SKILL.md`. Competing shapes: brief agents with `.agents/skills/arena/SKILL.md`. Parallel slices: `.agents/skills/swarm/SKILL.md`. Unattended runs keep a trail per `.agents/skills/show-me-your-work/SKILL.md` | The issue, the code it names, `testdata/` | Small commits on the branch | `just check` passes before every commit. Its one-line result goes under `## Verification`. |
 | 4 | Verify | The agent runs the `verify-content-analytics` skill. A collector also gets a real read-only run | `.agents/skills/verify-content-analytics/` and its feature map, `testdata/` | Commands and trimmed output for the pull request's `## Verification`; a feature-map update when a feature changes | The output shows the changed feature working, not only `just check`. |
 | 5 | Open | The lead agent follows `.agents/skills/poteto-mode/playbooks/opening-a-pr.md` with `.github/pull_request_template.md` | The branch, rebased on `origin/main` | One pull request with `Closes #N` | `gh pr checks` passes: `check`, `pr-body` (plain language) and JEV `answer` (one thing). |
 | 6 | Review | Darrell types `/interrogate <PR>`, or the lead agent briefs a fresh agent with `.agents/skills/interrogate/SKILL.md`. Shared code changed: add `/blast-radius` the same way | The diff, the issue, the pull request body | Verified findings as a pull request comment; fixes pushed to the branch | The review reports no verified findings that block. Fixes go back through stages 3 to 5. |
