@@ -7,14 +7,14 @@ The loop's status lives in GitHub issues, labels and checks, not in files. This 
 ## Picking up work
 
 - Build issues carry `ready-for-agent` and are not Wayfinder tickets.
-- Inside a session Darrell has open, the agent starts every unblocked `ready-for-agent` issue without asking: at most 4 at a time, each in its own worktree. It starts newly unblocked issues as Darrell merges.
+- Inside a session Darrell has open, the agent starts every unblocked `ready-for-agent` issue without asking: at most 4 at a time, each in its own worktree. It starts newly unblocked issues as pull requests merge.
 - Nothing picks up work on a schedule: no launchd job, `/loop` or headless `claude -p` or `codex exec` starts build work until Darrell decides to allow it.
-- Darrell approves every merge. Issues that need his judgment (the page's look, Label approval, JEV wording) come to him as questions, not as approvals to start.
+- Agents merge a pull request that meets the merge bar below; Darrell merges the rest. Issues that need his judgment (the page's look, Label approval, JEV wording) come to him as questions, not as approvals to start.
 - Agent worktrees have no `data/`. Work and show evidence against `testdata/`, never real numbers.
 
 ## Never
 
-- Merge a pull request or push to `main`. Darrell merges.
+- Push to `main`, or merge a pull request that misses the merge bar.
 - Start build work from a schedule (see Picking up work).
 - Commit credentials, the Chrome profile or `data/` (the first row of [`docs/rules.md`](../rules.md)).
 
@@ -38,7 +38,7 @@ One issue runs the stages in order. Nothing moves on until the stage's check pas
 | 4 | Verify | The agent runs the `verify-content-analytics` skill. A collector also gets a real read-only run | `.agents/skills/verify-content-analytics/` and its feature map, `testdata/` | Commands and trimmed output for the pull request's `## Verification`; a feature-map update when a feature changes | The output shows the changed feature working, not only `just check`. |
 | 5 | Open | The lead agent follows `.agents/skills/poteto-mode/playbooks/opening-a-pr.md` with `.github/pull_request_template.md` | The branch, rebased on `origin/main` | One pull request with `Closes #N` | `gh pr checks` passes: `check`, `pr-body` (plain language) and JEV `answer` (one thing). |
 | 6 | Review | Darrell types `/interrogate <PR>`, or the lead agent briefs a fresh agent with `.agents/skills/interrogate/SKILL.md`. Shared code changed: add `/blast-radius` the same way | The diff, the issue, the pull request body | Verified findings as a pull request comment; fixes pushed to the branch | The review reports no verified findings that block. Fixes go back through stages 3 to 5. |
-| 7 | Merge | Darrell. Agents merge only after Darrell starts [decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78) | The checks, the review, the labels | A squash merge on `main` | The merge bar below. |
+| 7 | Merge | The lead agent, when the merge bar holds ([decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78), started 2026-12-02); otherwise Darrell | The checks, the review, the labels | A squash merge on `main` | The merge bar below. |
 | 8 | Main green | The lead agent | The `check` run on the merge commit | Nothing; a red run stops the loop | `gh run list --workflow check.yml --branch main --limit 1` shows success before the next merge. |
 
 Shared code means a package other packages import, `internal/store/schema.go`, a migration, or `cmd/ca/main.go`.
@@ -47,10 +47,12 @@ Shared code means a package other packages import, `internal/store/schema.go`, a
 
 From [decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78). A pull request is ready to merge only when all of these hold:
 
-- Every check passes, JEV included, and the check on `main` once it exists.
+- Every check passes: `check`, `pr-body`, JEV `answer`, and `check-on-main` (the pull request re-tested on the latest `main`).
 - A fresh-context `/interrogate` review reports no blockers.
 - A collector change passed a real read-only run.
-- No `needs-darrell` or `darrell:*` label is on it. Those wait for Darrell.
+- No `darrell:*` label is on it (`contract-additive` alone is fine). Those wait for Darrell.
+- After each merge, the next one waits until `main`'s `check` passes. Each merge gets one line to Darrell (what changed, link).
+- Auto-merge stops when Darrell says "stop auto-merge", reverts a merged pull request, or a merge breaks the daily pass.
 
 ## Any time
 
