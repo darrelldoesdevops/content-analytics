@@ -26,6 +26,10 @@ func BaselineOf(t PostType) string {
 	return string(t)
 }
 
+// Typed reports whether the Platform says what type each Post is. Only
+// YouTube does today.
+func (p Platform) Typed() bool { return p == YouTube }
+
 type PerView struct {
 	Name    Metric
 	Of      Metric

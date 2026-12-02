@@ -8,12 +8,12 @@
 // A number that is missing is JSON null, and the field beside it named
 // <field>_missing says why, always one of: "not yet read", "past limit",
 // "no baseline yet", "no publish time" (the Post's age is unknown), "views is
-// 0" (a per-view rate with nothing to divide by) or "not registered" (a Piece
-// with no Labels). A missing number is never 0.
+// 0" (a per-view rate with nothing to divide by), "not registered" (a Piece
+// with no Labels) or "type unknown" (a Post whose type is unknown, so its
+// Baseline takes every Post on the Platform). A missing number is never 0.
 //
 // A judged number's baseline_type names the Posts its Baseline takes: short,
-// long_form or live, or "type unknown" for a Post whose type is unknown,
-// whose Baseline takes every Post on the Platform.
+// long_form or live. It is null until the number is read.
 package page
 
 import (

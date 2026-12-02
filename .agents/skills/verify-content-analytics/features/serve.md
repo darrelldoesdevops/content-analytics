@@ -1,11 +1,11 @@
 # Serve
 
-`ca serve` answers the decision page's home screen and Piece screen as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`), never `0`.
+`ca serve` answers the decision page's home screen and Piece screen as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`), never `0`.
 
 ## Sub-features
 
 - `serve-home` (`GET /api/home`): checkout pace (visitors since November 23 against 1,000, per day, Maria's `checkout views` Benchmark, each day), what is due now (Batch Check-ins whose last Post has passed the Check-in's age and that have no Call, and YouTube packaging reads while the Check-in window is open), the upcoming Batch Check-ins, the latest Batch's Posts by Check-in status, the last 10 Pieces, and each source the last pass skipped with its reason and days unread.
-- `serve-piece` (`GET /api/pieces/{piece}`): a Posts × Check-ins grid; each number with its Baseline, `baseline_type` (`short`, `long_form`, `live` or `type unknown`) and Multiple or `no baseline yet`, its read time, the age it was actually read at, and `late` once read past halfway from the Check-in's age to its limit. Beside the grid: the Piece's Batch, its Labels (or `null`, `not registered`) and its packaging numbers.
+- `serve-piece` (`GET /api/pieces/{piece}`): a Posts × Check-ins grid; each number with its Baseline, `baseline_type` (`short`, `long_form` or `live`; `null` with `type unknown` for an untyped Post) and Multiple or `no baseline yet`, its read time, the age it was actually read at, and `late` once read past halfway from the Check-in's age to its limit. Beside the grid: the Piece's Batch, its Labels (or `null`, `not registered`) and its packaging numbers.
 - `serve-local` listens on `127.0.0.1` only; `--port 0` picks a free port and the first line says which.
 
 ## How to get to it (user POV)

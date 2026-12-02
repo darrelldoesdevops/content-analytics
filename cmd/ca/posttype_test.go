@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,13 +59,28 @@ func TestBaselinesByPostType(t *testing.T) {
 		}
 		want(t, views("youtubeShrt0000006"), "baseline_type", "short", "baseline_posts", 0, "multiple_missing", "no baseline yet")
 		want(t, views("youtubeLive0000008"), "baseline_type", "live", "baseline", 300, "multiple", 3)
-		want(t, views("youtubeUnkn0000007"), "baseline_type", "type unknown", "baseline", 350, "baseline_posts", 6)
+		want(t, views("youtubeUnkn0000007"), "baseline_type", nil, "baseline_type_missing", "type unknown", "baseline", 350, "baseline_posts", 6)
 	})
 }
 
 func TestUntypedPlatformsKeepTheirBaselines(t *testing.T) {
-	s := served{t, servedData(t)}
+	data := servedData(t)
+	s := served{t, data}
 	mar28 := time.Date(2026, 3, 28, 9, 0, 0, 0, content.Pacific)
-	views := numberOf(t, cell(t, s.ok(mar28, "/api/pieces/t03-Q1"), "t03-Q1-tiktok", "7d"), "views")
-	want(t, views, "baseline", 2550, "baseline_posts", 30, "multiple", 2, "baseline_type", "type unknown")
+
+	t.Run("ca serve marks the type unknown and keeps the Baseline", func(t *testing.T) {
+		c := cell(t, s.ok(mar28, "/api/pieces/t03-Q1"), "t03-Q1-tiktok", "7d")
+		want(t, numberOf(t, c, "views"), "baseline", 2550, "baseline_posts", 30, "multiple", 2, "baseline_type", nil, "baseline_type_missing", "type unknown")
+		saves := numberOf(t, c, "saves")
+		if v, ok := saves["baseline_type"]; !ok || v != nil {
+			t.Fatalf("an unread number's baseline_type should be present and null: %v", saves)
+		}
+	})
+
+	t.Run("ca show prints no type on a Platform without types", func(t *testing.T) {
+		line := lineWith(t, mustCa(t, mar28, "show", "t03-Q1-tiktok", "--data", data), "7d", "views", "5100", "2550", "(30", "posts)", "—", "2.0×")
+		if strings.Contains(line, "unknown") {
+			t.Fatalf("TikTok has no types, so its TYPE is —: %q", line)
+		}
+	})
 }

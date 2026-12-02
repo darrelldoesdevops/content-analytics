@@ -45,20 +45,21 @@ type gridCell struct {
 }
 
 type number struct {
-	Metric          string   `json:"metric"`
-	Unit            string   `json:"unit"`
-	PerView         bool     `json:"per_view,omitempty"`
-	Value           *float64 `json:"value"`
-	ValueMissing    string   `json:"value_missing,omitempty"`
-	ReadAt          *string  `json:"read_at,omitempty"`
-	AgeReadHours    *float64 `json:"age_read_hours,omitempty"`
-	Late            *bool    `json:"late,omitempty"`
-	Source          string   `json:"source,omitempty"`
-	Baseline        *float64 `json:"baseline"`
-	BaselinePosts   int      `json:"baseline_posts"`
-	BaselineType    string   `json:"baseline_type,omitempty"`
-	Multiple        *float64 `json:"multiple"`
-	MultipleMissing string   `json:"multiple_missing,omitempty"`
+	Metric              string   `json:"metric"`
+	Unit                string   `json:"unit"`
+	PerView             bool     `json:"per_view,omitempty"`
+	Value               *float64 `json:"value"`
+	ValueMissing        string   `json:"value_missing,omitempty"`
+	ReadAt              *string  `json:"read_at,omitempty"`
+	AgeReadHours        *float64 `json:"age_read_hours,omitempty"`
+	Late                *bool    `json:"late,omitempty"`
+	Source              string   `json:"source,omitempty"`
+	Baseline            *float64 `json:"baseline"`
+	BaselinePosts       int      `json:"baseline_posts"`
+	BaselineType        *string  `json:"baseline_type"`
+	BaselineTypeMissing string   `json:"baseline_type_missing,omitempty"`
+	Multiple            *float64 `json:"multiple"`
+	MultipleMissing     string   `json:"multiple_missing,omitempty"`
 }
 
 type packagingRead struct {
@@ -209,7 +210,12 @@ func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
 }
 
 func judge(n *number, m store.MultipleRow) {
-	n.Baseline, n.BaselinePosts, n.BaselineType = m.Baseline, m.BaselinePosts, content.BaselineOf(content.PostType(m.BaselineType))
+	n.Baseline, n.BaselinePosts = m.Baseline, m.BaselinePosts
+	if m.BaselineType == "" {
+		n.BaselineTypeMissing = content.TypeUnknown
+	} else {
+		n.BaselineType = &m.BaselineType
+	}
 	if m.Multiple == nil {
 		n.MultipleMissing = noBaseline
 		return
