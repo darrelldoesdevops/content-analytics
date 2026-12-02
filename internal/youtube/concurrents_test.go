@@ -7,16 +7,17 @@ import (
 )
 
 func TestConcurrentsMissingStaysMissing(t *testing.T) {
-	headers := `"columnHeaders":[{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}]`
+	headers := `"columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}]`
 	for _, c := range []struct {
 		name, body, want, missing string
 	}{
-		{"one row", `{` + headers + `,"rows":[[31,57]]}`, "average_concurrent_viewers=31 peak_concurrent_viewers=57", ""},
-		{"no rows", `{` + headers + `,"rows":[]}`, "", ""},
-		{"no rows key", `{` + headers + `}`, "", ""},
-		{"one column", `{"columnHeaders":[{"name":"peakConcurrentViewers"}],"rows":[[57]]}`, "peak_concurrent_viewers=57", ""},
-		{"a null average", `{` + headers + `,"rows":[[null,57]]}`, "peak_concurrent_viewers=57", "averageConcurrentViewers"},
-		{"a text peak", `{` + headers + `,"rows":[[31,"many"]]}`, "average_concurrent_viewers=31", "peakConcurrentViewers"},
+		{"one minute", `{` + headers + `,"rows":[[0,31,57]]}`, "average_concurrent_viewers=31 peak_concurrent_viewers=57", ""},
+		{"the max peak and the mean of the minutes' averages, not the first minute", `{` + headers + `,"rows":[[0,1,2],[60,4,9],[120,2,5]]}`, "average_concurrent_viewers=2.33 peak_concurrent_viewers=9", ""},
+		{"no rows", `{` + headers + `,"rows":[]}`, "", "Google sent no minutes"},
+		{"no rows key", `{` + headers + `}`, "", "Google sent no minutes"},
+		{"no average column", `{"columnHeaders":[{"name":"livestreamPosition"},{"name":"peakConcurrentViewers"}],"rows":[[0,57]]}`, "peak_concurrent_viewers=57", "averageConcurrentViewers is not in the report"},
+		{"a null average in one minute", `{` + headers + `,"rows":[[0,3,5],[60,null,57]]}`, "peak_concurrent_viewers=57", "averageConcurrentViewers is not a number in every minute"},
+		{"a text peak", `{` + headers + `,"rows":[[0,31,"many"]]}`, "average_concurrent_viewers=31", "peakConcurrentViewers is not a number in every minute"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			n, missing, err := concurrents([]byte(c.body))
@@ -30,12 +31,9 @@ func TestConcurrentsMissingStaysMissing(t *testing.T) {
 			if strings.Join(got, " ") != c.want {
 				t.Fatalf("numbers %v, want %q: a missing number must have no value, never 0", got, c.want)
 			}
-			if strings.Join(missing, " ") != c.missing {
-				t.Fatalf("missing %v, want %q", missing, c.missing)
+			if strings.Join(missing, "; ") != c.missing {
+				t.Fatalf("missing %q, want %q", missing, c.missing)
 			}
 		})
-	}
-	if _, _, err := concurrents([]byte(`{` + headers + `,"rows":[[1,2],[3,4]]}`)); err == nil {
-		t.Fatal("two rows for one stream were taken")
 	}
 }

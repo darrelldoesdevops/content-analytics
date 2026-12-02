@@ -246,22 +246,39 @@ var concurrentMetrics = map[string]content.Metric{
 func concurrents(b json.RawMessage) (content.Numbers, []string, error) {
 	var n content.Numbers
 	rep, err := reportIn(b)
-	if err != nil || len(rep.Rows) == 0 {
+	if err != nil {
 		return n, nil, err
 	}
-	if len(rep.Rows) > 1 {
-		return n, nil, fmt.Errorf("%d rows, want one for the whole stream", len(rep.Rows))
+	if len(rep.Rows) == 0 {
+		return n, []string{"Google sent no minutes"}, nil
 	}
 	var missing []string
 	for _, name := range slices.Sorted(maps.Keys(concurrentMetrics)) {
 		col := rep.column(name)
 		if col < 0 {
+			missing = append(missing, name+" is not in the report")
 			continue
 		}
-		if v, err := rep.number(rep.Rows[0], col); err == nil {
-			n.Set(concurrentMetrics[name], v)
-		} else {
-			missing = append(missing, name)
+		var sum, peak float64
+		read := true
+		for i, row := range rep.Rows {
+			v, err := rep.number(row, col)
+			if err != nil {
+				read = false
+				break
+			}
+			sum += v
+			if i == 0 || v > peak {
+				peak = v
+			}
+		}
+		switch {
+		case !read:
+			missing = append(missing, name+" is not a number in every minute")
+		case name == "peakConcurrentViewers":
+			n.Set(concurrentMetrics[name], peak)
+		default:
+			n.Set(concurrentMetrics[name], math.Round(sum/float64(len(rep.Rows))*100)/100)
 		}
 	}
 	return n, missing, nil

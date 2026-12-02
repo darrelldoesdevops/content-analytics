@@ -1,9 +1,58 @@
 package fakeyoutube
 
 import (
+	"encoding/json"
+	"net/http"
 	"net/url"
 	"testing"
+	"time"
 )
+
+func TestConcurrentsFailWithoutPosition(t *testing.T) {
+	s := Start("../../testdata/pass/youtube", func() time.Time { return time.Date(2026, 1, 20, 12, 0, 0, 0, time.UTC) })
+	defer s.Close()
+	res, err := http.PostForm(s.TokenURL(), url.Values{"client_id": {ClientID}, "client_secret": {ClientSecret}, "grant_type": {"refresh_token"}, "refresh_token": {RefreshToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	err = json.NewDecoder(res.Body).Decode(&tok)
+	_ = res.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		dims   string
+		status int
+		rows   int
+	}{
+		{"", http.StatusInternalServerError, 0},
+		{"livestreamPosition", http.StatusOK, 10},
+	} {
+		q := url.Values{"ids": {"channel==MINE"}, "startDate": {"2026-01-07"}, "endDate": {"2026-01-14"},
+			"metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==Live0000003"}}
+		if c.dims != "" {
+			q.Set("dimensions", c.dims)
+		}
+		req, err := http.NewRequest(http.MethodGet, s.AnalyticsURL()+"/reports?"+q.Encode(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report struct{ Rows [][]any }
+		_ = json.NewDecoder(res.Body).Decode(&report)
+		_ = res.Body.Close()
+		if res.StatusCode != c.status || len(report.Rows) != c.rows {
+			t.Errorf("dimensions %q: HTTP %d with %d rows, want %d with %d, as Google answered on a real run", c.dims, res.StatusCode, len(report.Rows), c.status, c.rows)
+		}
+	}
+}
 
 func TestDocumentedConcurrents(t *testing.T) {
 	query := func(kv ...string) url.Values {

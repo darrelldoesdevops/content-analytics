@@ -154,8 +154,8 @@ var metrics = []MetricInfo{
 	{"shown_in_feed", UnitCount, "Times YouTube showed the Short in the Shorts feed.", []Platform{YouTube}, nil},
 	{"stayed_to_watch_percent", UnitPercent, "Share of feed showings that stayed to watch rather than swiping away (YouTube).", []Platform{YouTube}, nil},
 	{"average_percentage_viewed", UnitPercent, "YouTube average percentage of the Short viewed.", []Platform{YouTube}, nil},
-	{"peak_concurrent_viewers", UnitCount, "YouTube peak concurrent viewers of a live stream, co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
-	{"average_concurrent_viewers", UnitCount, "YouTube average concurrent viewers of a live stream, co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
+	{"peak_concurrent_viewers", UnitCount, "YouTube peak concurrent viewers of a live stream: the highest of its per-minute peaks. Co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
+	{"average_concurrent_viewers", UnitCount, "Mean of YouTube's per-minute average concurrent viewers over a live stream, each minute weighted the same. Not YouTube's own whole-stream average, which the API does not return. Co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
 }
 
 func Metrics() []MetricInfo { return metrics }
