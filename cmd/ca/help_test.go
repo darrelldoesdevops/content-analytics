@@ -17,13 +17,15 @@ func TestHelp(t *testing.T) {
 			t.Errorf("ca %s: want usage and no error, got %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
-	for _, args := range [][]string{
-		{"pass", "-h"}, {"read", "-h"}, {"import-sheet", "--help"}, {"register", "-h"},
-		{"recompute", "-h"}, {"restore", "-h"}, {"rebuild", "-h"}, {"show", "-h"},
-	} {
-		if _, err := ca(t, time.Now(), args...); !errors.Is(err, flag.ErrHelp) || !strings.Contains(err.Error(), "usage:") {
-			t.Errorf("ca %s: want a help request carrying the usage, got %v", strings.Join(args, " "), err)
+	for name := range commands {
+		for _, help := range []string{"-h", "--help"} {
+			if _, err := ca(t, time.Now(), name, help); !errors.Is(err, flag.ErrHelp) || !strings.Contains(err.Error(), "usage:") {
+				t.Errorf("ca %s %s: want a help request carrying the usage, got %v", name, help, err)
+			}
 		}
+	}
+	if len(commands) < 11 {
+		t.Errorf("only %d commands registered", len(commands))
 	}
 }
 

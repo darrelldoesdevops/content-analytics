@@ -12,7 +12,8 @@ import (
 
 func init() {
 	fake.ServeVercelCLI()
-	usage += verify.Usage
+	usageTail = verify.Usage
+	usage = usageText()
 	passFlags = append(passFlags, verify.FakeFlag, verify.YouTubeFlag(parseTime))
 	checkoutFlag = verify.CheckoutFlag
 	instagramAPI = verify.InstagramFlag

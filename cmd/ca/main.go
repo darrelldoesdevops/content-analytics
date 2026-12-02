@@ -43,27 +43,6 @@ func main() {
 	}
 }
 
-var usage = `usage:
-  ca pass [--no-push]
-  ca import-sheet <sheet.csv> --batch <batch> [--no-push]
-  ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
-  ca due --browser [--json]
-  ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
-  ca link <piece> <platform> <url> [--no-push]
-  ca recompute [--no-push]
-  ca restore [--force]
-  ca rebuild [--force] [--no-push]
-  ca show [batch|piece|post]
-every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
-store.sqlite is the record: pass, import-sheet, read, register and link insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
-recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
-restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
-pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
-link gives a Post its link with no number; a listed Post with that link is then that Post, and a Piece an earlier pass made of it is merged in. A pass links a listed Post with no known link to the one Piece on its Platform planned within 15 minutes of its publish time; link overrides that
-due --browser lists, read-only, each Check-in due now whose numbers only a signed-in browser shows (TikTok; Instagram profile activity and watch time), with its link, limit and the ca read command to fill in
-serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}
-launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
-
 func locked(data, command string, f func() error) error {
 	unlock, err := datarepo.Lock(data, "ca "+command)
 	if err != nil {
@@ -99,45 +78,11 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	data := fs.String("data", "data", "data directory")
-	var err error
-	switch cmd {
-	case "pass":
-		err = runPass(fs, data, args, out, now)
-	case "import-sheet":
-		err = importSheet(fs, data, args, out, now())
-	case "read":
-		err = read(fs, data, args, out, now())
-	case "due":
-		err = due(fs, data, args, out, now())
-	case "register":
-		err = register(fs, data, args, out, now())
-	case "link":
-		err = link(fs, data, args, out, now())
-	case "recompute":
-		noPush := fs.Bool("no-push", false, "commit store.sql in --data but do not push it")
-		if _, err = parse(fs, args, 0); err == nil {
-			err = locked(*data, "recompute", func() error { return recompute(out, *data, !*noPush, now()) })
-		}
-	case "restore":
-		force := fs.Bool("force", false, "restore even when store.sqlite holds rows store.sql lacks")
-		if _, err = parse(fs, args, 0); err == nil {
-			err = locked(*data, "restore", func() error { return restore(out, *data, *force) })
-		}
-	case "rebuild":
-		force := fs.Bool("force", false, "replace a store that already holds the record")
-		noPush := fs.Bool("no-push", false, "commit store.sql in --data but do not push it")
-		if _, err = parse(fs, args, 0); err == nil {
-			err = locked(*data, "rebuild", func() error { return rebuildFromArchive(out, *data, *force, !*noPush, now()) })
-		}
-	case "show":
-		var pos []string
-		if pos, err = parseInterspersed(fs, args, 1); err == nil {
-			err = show(out, *data, strings.Join(pos, ""), now())
-		}
-	default:
-		err = registered(cmd, fs, data, args, out, now)
+	c, ok := commands[cmd]
+	if !ok {
+		return errors.New(usage)
 	}
-	if err != nil {
+	if err := c.run(fs, data, args, out, now); err != nil {
 		return err
 	}
 	return out.err

@@ -17,6 +17,16 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+func init() {
+	addCommand("pass", command{
+		synopsis: "ca pass [--no-push]",
+		note:     "pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow",
+		line:     10,
+		noteLine: 30,
+		run:      runPass,
+	})
+}
+
 func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
 	noPush := fs.Bool("no-push", false, "commit what the pass wrote in --data but do not push it")
 	var named []func() ([]pass.Collector, error)
