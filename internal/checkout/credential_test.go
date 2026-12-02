@@ -10,8 +10,6 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
 )
 
-const madeUpKey = "made-up-key-3"
-
 func envRepo(t *testing.T, gitignore, env string) string {
 	t.Helper()
 	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
@@ -38,21 +36,27 @@ func envRepo(t *testing.T, gitignore, env string) string {
 }
 
 func TestLoadEnv(t *testing.T) {
-	t.Run("reads the key, team and project from an ignored .env", func(t *testing.T) {
-		env := envRepo(t, ".env\n", "OTHER=1\nexport VERCEL_TOKEN=\""+madeUpKey+"\" # local\nVERCEL_TEAM_ID=team_madeup1\nVERCEL_PROJECT_ID='prj_madeup1'\n")
+	t.Run("reads the team, project, CLI and scope from an ignored .env", func(t *testing.T) {
+		env := envRepo(t, ".env\n", "OTHER=1\nexport VERCEL_TEAM_ID=\"team_madeup1\" # local\nVERCEL_PROJECT_ID='prj_madeup1'\nVERCEL_CLI=/made-up/bin/vercel\nVERCEL_SCOPE=made-up-team\n")
 		c, err := checkout.LoadEnv(env)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.Token != madeUpKey || c.Team != "team_madeup1" || c.Project != "prj_madeup1" {
-			t.Fatalf("read %q %q (key matches: %v)", c.Team, c.Project, c.Token == madeUpKey)
+		if c != (checkout.Env{Team: "team_madeup1", Project: "prj_madeup1", CLI: "/made-up/bin/vercel", Scope: "made-up-team"}) || c.CLIScope() != "made-up-team" {
+			t.Fatalf("read %+v", c)
+		}
+	})
+
+	t.Run("the scope is the team ID unless VERCEL_SCOPE is set", func(t *testing.T) {
+		if got := (checkout.Env{Team: "team_madeup1"}).CLIScope(); got != "team_madeup1" {
+			t.Fatalf("scope %q", got)
 		}
 	})
 
 	t.Run("names what is missing without showing any value", func(t *testing.T) {
-		env := envRepo(t, ".env\n", "VERCEL_TOKEN=\nVERCEL_TEAM_ID=team_madeup1\n")
+		env := envRepo(t, ".env\n", "VERCEL_TEAM_ID=\nVERCEL_CLI=/made-up/bin/vercel\n")
 		_, err := checkout.LoadEnv(env)
-		if err == nil || !strings.Contains(err.Error(), "VERCEL_TOKEN") || !strings.Contains(err.Error(), "VERCEL_PROJECT_ID") || strings.Contains(err.Error(), "team_madeup1") {
+		if err == nil || err.Error() != "no VERCEL_TEAM_ID, VERCEL_PROJECT_ID in .env" {
 			t.Fatalf("err = %v", err)
 		}
 	})
@@ -65,20 +69,20 @@ func TestLoadEnv(t *testing.T) {
 	})
 
 	t.Run("refuses a .env that git tracks even though it is ignored", func(t *testing.T) {
-		env := envRepo(t, ".env\n", "VERCEL_TOKEN="+madeUpKey+"\nVERCEL_TEAM_ID=t\nVERCEL_PROJECT_ID=p\n")
+		env := envRepo(t, ".env\n", "VERCEL_TEAM_ID=team_madeup1\nVERCEL_PROJECT_ID=p\n")
 		if out, err := exec.Command("git", "-C", filepath.Dir(env), "add", "-f", ".env").CombinedOutput(); err != nil {
 			t.Fatalf("git add: %v\n%s", err, out)
 		}
 		_, err := checkout.LoadEnv(env)
-		if err == nil || !strings.Contains(err.Error(), "tracked by git") || strings.Contains(err.Error(), madeUpKey) {
+		if err == nil || !strings.Contains(err.Error(), "tracked by git") || strings.Contains(err.Error(), "team_madeup1") {
 			t.Fatalf("err = %v", err)
 		}
 	})
 
 	t.Run("refuses a .env that git does not ignore", func(t *testing.T) {
-		env := envRepo(t, "", "VERCEL_TOKEN="+madeUpKey+"\nVERCEL_TEAM_ID=t\nVERCEL_PROJECT_ID=p\n")
+		env := envRepo(t, "", "VERCEL_TEAM_ID=team_madeup1\nVERCEL_PROJECT_ID=p\n")
 		_, err := checkout.LoadEnv(env)
-		if err == nil || !strings.Contains(err.Error(), "not ignored") || strings.Contains(err.Error(), madeUpKey) {
+		if err == nil || !strings.Contains(err.Error(), "not ignored") || strings.Contains(err.Error(), "team_madeup1") {
 			t.Fatalf("err = %v", err)
 		}
 	})

@@ -6,10 +6,12 @@ import (
 	"os"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/verify"
 )
 
 func init() {
+	fake.ServeVercelCLI()
 	usage += verify.Usage
 	passFlags = append(passFlags, verify.FakeFlag, verify.YouTubeFlag(parseTime))
 	checkoutFlag = verify.CheckoutFlag

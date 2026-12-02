@@ -7,11 +7,11 @@ package verify
 import (
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/fake/instagramapi"
 	"github.com/darrelldoesdevops/content-analytics/internal/fakeyoutube"
@@ -24,7 +24,7 @@ import (
 const Usage = `
 verification build only (go build -tags verify ./cmd/ca):
   ca pass --fake DIR adds the made-up collector over DIR, for example testdata/pass/fake
-  ca pass --checkout-fake DIR adds the checkout collector over a made-up Vercel, for example testdata/checkout/vercel
+  ca pass --checkout-fake DIR adds the checkout collector over a made-up Vercel CLI, for example testdata/checkout/vercel
   ca pass --youtube DIR adds the YouTube collector against a made-up Google over DIR, for example testdata/pass/youtube
   ca pass --instagram-fake DIR points the Instagram collector at a made-up Instagram API over DIR, for example testdata/instagram/api
   CA_NOW=TIME fixes the clock, RFC 3339 or "YYYY-MM-DD HH:MM" Pacific`
@@ -46,11 +46,13 @@ func FakeFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 }
 
 // CheckoutFlag adds --checkout-fake DIR to ca pass's flags. With it, the
-// checkout collector asks a made-up Vercel over DIR, for example
+// checkout collector runs a made-up Vercel CLI over DIR, for example
 // testdata/checkout/vercel, with that fixture's made-up .env lines; without
-// it the verification build has no checkout collector and never reads .env.
+// it the verification build has no checkout collector, never reads .env and
+// never runs the Vercel CLI. The made-up CLI is this binary run again, so the
+// binary must call fake.ServeVercelCLI first.
 func CheckoutFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
-	dir := fs.String("checkout-fake", "", "add the checkout collector over a made-up Vercel in this fixture folder, for example testdata/checkout/vercel")
+	dir := fs.String("checkout-fake", "", "add the checkout collector over a made-up Vercel CLI in this fixture folder, for example testdata/checkout/vercel")
 	return func() ([]pass.Collector, error) {
 		if *dir == "" {
 			return nil, nil
@@ -59,13 +61,8 @@ func CheckoutFlag(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 		if err != nil {
 			return nil, err
 		}
-		data := fs.Lookup("data").Value.String()
-		return []pass.Collector{&checkout.Collector{
-			API:         v.URL,
-			Credentials: func() (checkout.Credentials, error) { return checkout.FromEnv(v.Env) },
-			Known:       func() (map[string]bool, error) { return checkout.KnownIn(data) },
-			Client:      http.DefaultClient,
-		}}, nil
+		v.Close()
+		return []pass.Collector{fakeCheckout{fixture: *dir, data: fs.Lookup("data").Value.String()}}, nil
 	}
 }
 
@@ -121,6 +118,26 @@ func InstagramFlag(fs *flag.FlagSet) func() (string, error) {
 		}
 		return s.URL, nil
 	}
+}
+
+type fakeCheckout struct{ fixture, data string }
+
+func (fakeCheckout) Source() string { return checkout.Source }
+
+func (fakeCheckout) Platforms() []content.Platform { return nil }
+
+func (fakeCheckout) Read(time.Time, []pass.Due) (pass.Response, error) { return pass.Response{}, nil }
+
+func (c fakeCheckout) List(now time.Time) (pass.Response, error) {
+	v, err := fake.NewVercel(c.fixture)
+	if err != nil {
+		return pass.Response{}, err
+	}
+	defer v.Close()
+	return (&checkout.Collector{
+		Env:   func() (checkout.Env, error) { return checkout.FromEnv(v.Env) },
+		Known: func() (map[string]bool, error) { return checkout.KnownIn(c.data) },
+	}).List(now)
 }
 
 // Clock is the clock CA_NOW names, or time.Now when it is empty.
