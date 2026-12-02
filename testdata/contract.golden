@@ -216,6 +216,10 @@ calls	did_not_work		What didn't work; NULL when not said.
 calls	to_repeat		What to repeat; NULL when not said.
 calls	replaces_id		calls.id of an earlier Call this one supersedes; NULL otherwise.
 calls	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+calls	moved_by		metrics.name or per_view_metrics.name of the number that moved Darrell; NULL when not said.
+calls	posts_shown	JSON array	The Batch read's step 1 as shown when the Call was saved: each Post's numbers at the Check-in, with Baseline and Multiple. NULL for a Call saved before ca serve kept them.
+calls	medians_shown	JSON array	This Batch's median against the previous Batch's, per Platform and metric, as shown. NULL for a Call saved before ca serve kept them.
+calls	labels_shown	JSON array	The Batch read's step 2 as shown: each Label group's Post count and median Multiple across all history. NULL for a Call saved before ca serve kept them.
 checkout_reads			The record: one row per Vercel Web Analytics read of the checkout page (requestPath /), insert-only. Each covers one whole Pacific day, or the range from 2026-11-23 to the moment it was read. A row with a reason is a day Vercel refused. Counts include Darrell's own and QA visits.
 checkout_reads	id		Read id, in the order reads were recorded.
 checkout_reads	span		day: one whole Pacific day; since: from 2026-11-23 00:00 Pacific to until_at.

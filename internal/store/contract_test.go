@@ -28,6 +28,7 @@ var migrationSums = map[string]string{
 	"20261202T0148-baseline-types.sql":  "8e608419708b250e419214e33e274a0b892ee7b92a42d9b91810ac85d0e67d1a",
 	"20261202T0153-post-links.sql":      "0dee8db2b9916a35356c25ca41e55643d1f9797850f8d8f97f251c6c397be19e",
 	"20261202T0520-cta-delivery.sql":    "af402a525ef1d12ee641ca60b989cb6657180c14935fdea3fea4c8c78b65fd6c",
+	"20261202T0711-call-numbers.sql":    "7e986449bcc199a9556446fdb377ed02c82d4a66cfe3359cd00cbdf7e03d1b57",
 }
 
 func storeWithEveryRecordTable(t *testing.T) *sql.DB {
