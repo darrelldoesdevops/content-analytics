@@ -2,12 +2,12 @@ package jev_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/jev"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func repo(t *testing.T, gitignore string) string {
@@ -35,7 +35,7 @@ func repo(t *testing.T, gitignore string) string {
 
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+	if out, err := testexec.Command(t, "git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 }

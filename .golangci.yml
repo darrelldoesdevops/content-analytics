@@ -4,7 +4,33 @@ linters:
   default: standard
   enable:
     - revive
+    - depguard
+    - forbidigo
   settings:
+    depguard:
+      rules:
+        no-browser-automation:
+          deny:
+            - pkg: github.com/chromedp/
+              desc: browser automation stays out of the module; browser-only numbers come through Claude in Chrome (decision #71)
+            - pkg: github.com/go-rod/
+              desc: browser automation stays out of the module; browser-only numbers come through Claude in Chrome (decision #71)
+            - pkg: github.com/playwright-community/
+              desc: browser automation stays out of the module; browser-only numbers come through Claude in Chrome (decision #71)
+            - pkg: github.com/tebeka/selenium
+              desc: browser automation stays out of the module; browser-only numbers come through Claude in Chrome (decision #71)
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^exec\.(Command|CommandContext|LookPath|Cmd)$
+          pkg: ^os/exec$
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go, which reads Vercel through the CLI's own login (#66); tests run them through internal/testexec
+        - pattern: ^os\.StartProcess$
+          pkg: ^os$
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
+        - pattern: ^syscall\.(Exec|ForkExec|StartProcess)$
+          pkg: ^syscall$
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
     revive:
       enable-default-rules: true
       rules:
@@ -24,3 +50,8 @@ linters:
     staticcheck:
       checks:
         - all
+  exclusions:
+    rules:
+      - path: ^internal/(datarepo/datarepo|secretfile/secretfile|testexec/testexec|checkout/session)\.go$
+        linters:
+          - forbidigo

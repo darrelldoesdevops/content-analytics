@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,8 +16,8 @@ import (
 func copyArchive(t *testing.T, from string) string {
 	t.Helper()
 	to := t.TempDir()
-	if out, err := exec.Command("cp", "-R", filepath.Join(from, "raw"), to).CombinedOutput(); err != nil {
-		t.Fatalf("cp: %v\n%s", err, out)
+	if err := os.CopyFS(filepath.Join(to, "raw"), os.DirFS(filepath.Join(from, "raw"))); err != nil {
+		t.Fatal(err)
 	}
 	return to
 }

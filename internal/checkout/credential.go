@@ -4,9 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/secretfile"
 )
 
 // The .env names the checkout collector reads.
@@ -65,20 +66,9 @@ func LoadEnv(envFile string) (Env, error) {
 	if _, err := os.Stat(abs); err != nil {
 		return Env{}, fmt.Errorf("no %s file; copy .env.example to %s and fill in %s and %s", envFile, envFile, TeamName, ProjectName)
 	}
-	dir, name := filepath.Split(abs)
-	if exec.Command("git", "-C", dir, "check-ignore", "-q", "--no-index", "--", name).Run() != nil {
-		return Env{}, fmt.Errorf("refusing to read %s: it is not ignored by git", envFile)
-	}
-	tracked, err := exec.Command("git", "-C", dir, "ls-files", "--", name).Output()
+	f, err := secretfile.Open(envFile)
 	if err != nil {
-		return Env{}, fmt.Errorf("checking whether %s is tracked: %w", envFile, err)
-	}
-	if strings.TrimSpace(string(tracked)) != "" {
-		return Env{}, fmt.Errorf("refusing to read %s: it is tracked by git", envFile)
-	}
-	f, err := os.Open(abs)
-	if err != nil {
-		return Env{}, fmt.Errorf("reading %s: %w", envFile, err)
+		return Env{}, err
 	}
 	defer func() { _ = f.Close() }()
 	env := map[string]string{}

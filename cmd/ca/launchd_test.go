@@ -2,27 +2,28 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func TestLaunchAgent(t *testing.T) {
-	if _, err := exec.LookPath("plutil"); err != nil {
+	if !testexec.Available("plutil") {
 		t.Skip("plutil is macOS only")
 	}
 	template := "../../launchd/com.darrelldoesdevops.content-analytics.pass.plist"
-	if out, err := exec.Command("plutil", "-lint", template).CombinedOutput(); err != nil {
+	if out, err := testexec.Command(t, "plutil", "-lint", template).CombinedOutput(); err != nil {
 		t.Fatalf("plutil -lint: %v\n%s", err, out)
 	}
 
 	rendered := filepath.Join(t.TempDir(), "agent.plist")
-	if out, err := exec.Command("bash", "../../launchd/install.sh", "render", rendered).CombinedOutput(); err != nil {
+	if out, err := testexec.Command(t, "bash", "../../launchd/install.sh", "render", rendered).CombinedOutput(); err != nil {
 		t.Fatalf("install.sh render: %v\n%s", err, out)
 	}
-	b, err := exec.Command("plutil", "-convert", "json", "-o", "-", rendered).Output()
+	b, err := testexec.Command(t, "plutil", "-convert", "json", "-o", "-", rendered).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

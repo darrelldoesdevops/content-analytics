@@ -9,14 +9,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
-const usage = "usage: jev [--diff FILE | --base REF] [--comment FILE]"
+const usage = "usage: jev --diff FILE [--comment FILE]"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -37,7 +36,7 @@ func (p *printer) printf(format string, args ...any) {
 }
 
 type jevFlags struct {
-	diff, base, bank, glossary, env, cache, api, comment *string
+	diff, bank, glossary, env, cache, api, comment *string
 }
 
 func run(args []string, w io.Writer) error {
@@ -52,8 +51,7 @@ func jevCommand(args []string, out *printer) error {
 	fs := flag.NewFlagSet("jev", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	f := jevFlags{
-		diff:     fs.String("diff", "", "read the diff from FILE instead of git diff BASE...HEAD"),
-		base:     fs.String("base", "origin/main", "git ref the diff is taken against"),
+		diff:     fs.String("diff", "", "the pull request's diff, as git diff BASE...HEAD writes it"),
 		bank:     fs.String("bank", "docs/jev/questions.json", "question bank"),
 		glossary: fs.String("glossary", "GLOSSARY.md", "glossary sent as reference"),
 		env:      fs.String("env", ".env", "ignored file holding "+jev.KeyName+" when it is not in the environment"),
@@ -66,6 +64,9 @@ func jevCommand(args []string, out *printer) error {
 	}
 	if fs.NArg() > 0 {
 		return errors.New("jev takes no arguments\n" + usage)
+	}
+	if *f.diff == "" {
+		return errors.New("--diff is required\n" + usage)
 	}
 	req, err := jevRequest(f)
 	if err == nil && req == nil {
@@ -106,12 +107,7 @@ func jevRequest(f jevFlags) (*jev.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	var diff []byte
-	if *f.diff != "" {
-		diff, err = os.ReadFile(*f.diff)
-	} else {
-		diff, err = exec.Command("git", "diff", "--no-color", "--no-ext-diff", *f.base+"...HEAD").Output()
-	}
+	diff, err := os.ReadFile(*f.diff)
 	if err != nil {
 		return nil, fmt.Errorf("reading the diff: %w", err)
 	}

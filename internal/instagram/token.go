@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
+	"github.com/darrelldoesdevops/content-analytics/internal/secretfile"
 )
 
 // TokenFile is the ignored file at the repo root that holds the Business
@@ -59,12 +60,9 @@ func (c *Collector) accessToken(now time.Time) (string, error) {
 	if c.token != "" {
 		return c.token, nil
 	}
-	if err := checkIgnored(c.tokenPath); err != nil {
-		return "", err
-	}
-	b, err := os.ReadFile(c.tokenPath)
+	b, err := readToken(c.tokenPath)
 	if err != nil {
-		return "", loginAgain("cannot read %s: %v", TokenFile, errors.Unwrap(err))
+		return "", err
 	}
 	var t tokenFile
 	if err := json.Unmarshal(b, &t); err != nil || strings.TrimSpace(t.AccessToken) == "" {
@@ -77,17 +75,22 @@ func (c *Collector) accessToken(now time.Time) (string, error) {
 	return c.token, nil
 }
 
-func checkIgnored(path string) error {
-	dir, name := filepath.Split(path)
-	if exec.Command("git", "-C", dir, "check-ignore", "-q", "--no-index", "--", name).Run() != nil {
-		return pass.Skip("refusing to read " + path + ": it is not ignored by git")
+func readToken(path string) ([]byte, error) {
+	f, err := secretfile.Open(path)
+	if errors.Is(err, secretfile.ErrNotIgnored) || errors.Is(err, secretfile.ErrTracked) {
+		return nil, pass.Skip(err.Error())
 	}
-	tracked, err := exec.Command("git", "-C", dir, "ls-files", "--", name).Output()
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return nil, loginAgain("cannot read %s: %v", TokenFile, pathErr.Err)
+	}
 	if err != nil {
-		return fmt.Errorf("checking whether %s is tracked: %w", path, err)
+		return nil, err
 	}
-	if strings.TrimSpace(string(tracked)) != "" {
-		return pass.Skip("refusing to read " + path + ": it is tracked by git")
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil, loginAgain("cannot read %s: %v", TokenFile, err)
 	}
-	return nil
+	return b, nil
 }

@@ -2,35 +2,24 @@ package jev
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"io/fs"
 	"regexp"
 	"strings"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/secretfile"
 )
 
 const KeyName = "TYPESAFE_API_KEY"
 
 func LoadKey(envFile string) (string, error) {
-	abs, err := filepath.Abs(envFile)
+	f, err := secretfile.Open(envFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("no %s in the environment and %w", KeyName, err)
+	}
 	if err != nil {
 		return "", err
-	}
-	dir, name := filepath.Split(abs)
-	if exec.Command("git", "-C", dir, "check-ignore", "-q", "--no-index", "--", name).Run() != nil {
-		return "", fmt.Errorf("refusing to read %s: it is not ignored by git", envFile)
-	}
-	tracked, err := exec.Command("git", "-C", dir, "ls-files", "--", name).Output()
-	if err != nil {
-		return "", fmt.Errorf("checking whether %s is tracked: %w", envFile, err)
-	}
-	if strings.TrimSpace(string(tracked)) != "" {
-		return "", fmt.Errorf("refusing to read %s: it is tracked by git", envFile)
-	}
-	f, err := os.Open(abs)
-	if err != nil {
-		return "", fmt.Errorf("no %s in the environment and %w", KeyName, err)
 	}
 	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)

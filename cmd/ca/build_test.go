@@ -3,31 +3,26 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func buildCa(t *testing.T, tags ...string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "ca")
-	args := []string{"build", "-o", bin}
+	var flags []string
 	if len(tags) > 0 {
-		args = append(args, "-tags", strings.Join(tags, ","))
+		flags = []string{"-tags", strings.Join(tags, ",")}
 	}
-	if out, err := exec.Command("go", append(args, ".")...).CombinedOutput(); err != nil {
-		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	return bin
+	return testexec.Build(t, "ca", ".", flags...)
 }
 
 func caBinary(t *testing.T, bin, caNow string, args ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command(bin, args...)
+	cmd := testexec.Command(t, bin, args...)
 	cmd.Env = append(os.Environ(), "CA_NOW="+caNow)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
