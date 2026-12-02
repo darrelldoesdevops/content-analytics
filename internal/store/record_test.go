@@ -190,10 +190,7 @@ func TestRecord(t *testing.T) {
 		if db, err = OpenRecord(data); err != nil {
 			t.Fatalf("reopening: %v", err)
 		}
-		var applied, latest int
-		if err := db.QueryRow(`SELECT count(*), max(version) FROM schema_migrations`).Scan(&applied, &latest); err != nil || applied != len(migrations) || latest != len(migrations) {
-			t.Fatalf("schema_migrations has %d rows up to %d (%v), want %d", applied, latest, err, len(migrations))
-		}
+		wantEveryMigration(t, db)
 		_ = db.Close()
 
 		old := t.TempDir()

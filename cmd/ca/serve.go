@@ -17,6 +17,16 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+func init() {
+	addCommand("serve", command{
+		synopsis: "ca serve [--port N]",
+		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}",
+		line:     110,
+		noteLine: 60,
+		run:      serve,
+	})
+}
+
 func listen(port int) (net.Listener, error) {
 	return net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 }

@@ -14,6 +14,16 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+func init() {
+	addCommand("register", command{
+		synopsis: "ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]",
+		line:     50,
+		run: func(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
+			return register(fs, data, args, out, now())
+		},
+	})
+}
+
 func register(fs *flag.FlagSet, data *string, args []string, out *printer, now time.Time) error {
 	labels := fs.String("labels", "", "the content creation repo's labels.yaml (default: the nearest one above the Batch folder)")
 	noPush := fs.Bool("no-push", false, noPushUsage)

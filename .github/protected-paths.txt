@@ -37,6 +37,7 @@ internal/page/**/*.tmpl
 
 # Contract tables
 internal/store/schema.go
+internal/store/migrations/**
 
 # The JEV question bank
 docs/jev/**

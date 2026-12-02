@@ -14,6 +14,18 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+func init() {
+	addCommand("due", command{
+		synopsis: "ca due --browser [--json]",
+		note:     "due --browser lists, read-only, each Check-in due now whose numbers only a signed-in browser shows (TikTok; Instagram profile activity and watch time), with its link, limit and the ca read command to fill in",
+		line:     40,
+		noteLine: 50,
+		run: func(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
+			return due(fs, data, args, out, now())
+		},
+	})
+}
+
 var collectedByAPI = map[content.Platform][]content.Metric{content.TikTok: nil, content.Instagram: instagram.Numbers()}
 
 type browserRead struct {
