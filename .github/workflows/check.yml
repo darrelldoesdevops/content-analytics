@@ -22,7 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.main }}
           fetch-depth: ${{ inputs.head == '' && 1 || 0 }}
       - uses: actions/setup-go@v7
         with:
@@ -39,5 +38,5 @@ jobs:
           MAIN: ${{ inputs.main }}
           HEAD_SHA: ${{ inputs.head }}
         run: |
-          git fetch --no-tags origin "$HEAD_SHA"
+          git fetch --no-tags origin "$MAIN" "$HEAD_SHA"
           .github/scripts/check_on_main.sh "$MAIN" "$HEAD_SHA"
