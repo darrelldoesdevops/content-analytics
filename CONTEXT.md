@@ -62,3 +62,4 @@ TikTok, and Instagram profile activity (profile visits, follows) and watch time,
 ## Code checks
 
 `just check` checks the code itself, separate from the stage checks above. `docs/rules.md` lists what it enforces.
+
