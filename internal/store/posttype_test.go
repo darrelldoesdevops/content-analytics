@@ -100,7 +100,7 @@ func TestPostTypes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := old.Exec(migrations[0]); err != nil {
+		if _, err := old.Exec(migrations[0].sql); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := old.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (1, 'then'); PRAGMA user_version = 1`); err != nil {

@@ -54,7 +54,6 @@ var usage = `usage:
   ca restore [--force]
   ca rebuild [--force] [--no-push]
   ca show [batch|piece|post]
-  ca serve [--port N]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
 store.sqlite is the record: pass, import-sheet, read, register and link insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
 recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
@@ -130,15 +129,13 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		if _, err = parse(fs, args, 0); err == nil {
 			err = locked(*data, "rebuild", func() error { return rebuildFromArchive(out, *data, *force, !*noPush, now()) })
 		}
-	case "serve":
-		err = serve(fs, data, args, out, now)
 	case "show":
 		var pos []string
 		if pos, err = parseInterspersed(fs, args, 1); err == nil {
 			err = show(out, *data, strings.Join(pos, ""), now())
 		}
 	default:
-		err = errors.New(usage)
+		err = registered(cmd, fs, data, args, out, now)
 	}
 	if err != nil {
 		return err

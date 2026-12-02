@@ -17,6 +17,10 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
+func init() {
+	addCommand("serve", "ca serve [--port N]", "", serve)
+}
+
 func listen(port int) (net.Listener, error) {
 	return net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 }

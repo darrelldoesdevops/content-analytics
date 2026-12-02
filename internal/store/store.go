@@ -38,8 +38,6 @@ const File = "store.sqlite"
 // The migrations a store has had are in schema_migrations.
 const ContractVersion = 1
 
-var migrations = []string{schema, checkoutSchema, postTypes, baselineTypes, postLinks}
-
 const busy = "_pragma=busy_timeout(5000)"
 
 type Summary struct {
@@ -165,50 +163,6 @@ func OpenRecord(dataDir string) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
-}
-
-func migrate(db *sql.DB) error {
-	var tracked, files int
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tracked); err != nil {
-		return err
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'posts'`).Scan(&files); err != nil {
-		return err
-	}
-	applied := 0
-	switch {
-	case tracked == 0 && files > 0:
-		return ErrFileBuilt
-	case tracked > 0:
-		if err := db.QueryRow(`SELECT COALESCE(max(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
-			return err
-		}
-	}
-	if applied > len(migrations) {
-		return fmt.Errorf("store.sqlite has had %d migrations but this ca knows only %d; update ca", applied, len(migrations))
-	}
-	for i := applied; i < len(migrations); i++ {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(migrations[i]); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("migration %d: %w", i+1, err)
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, i+1, recTime(time.Now())); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", ContractVersion)); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Build makes a store in db from a Set already put together, keeping its
