@@ -6,6 +6,7 @@ linters:
     - revive
     - depguard
     - forbidigo
+    - importas
   settings:
     depguard:
       rules:
@@ -34,6 +35,10 @@ linters:
         - pattern: ^(content\.CheckIn|.*)\.Hours$
           pkg: ^github\.com/darrelldoesdevops/content-analytics/internal/content$
           msg: a Check-in's age and limit in hours are only for the store's check_ins table; use CheckIn.SpanFrom or SpanDue, then Span.Counts or Span.At (#86)
+    importas:
+      alias:
+        - pkg: github.com/darrelldoesdevops/content-analytics/(?:.+/)?(\w+)
+          alias: $1
     revive:
       enable-default-rules: true
       rules:
@@ -59,5 +64,6 @@ linters:
         linters:
           - forbidigo
       - path: ^internal/(content/|store/store\.go$)
+        text: Check-in's age and limit in hours
         linters:
           - forbidigo
