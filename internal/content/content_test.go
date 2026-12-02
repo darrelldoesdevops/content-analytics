@@ -179,7 +179,7 @@ func TestNumbersGet(t *testing.T) {
 func TestMetrics(t *testing.T) {
 	for _, m := range Metrics() {
 		t.Run(string(m.Name), func(t *testing.T) {
-			if len(m.On) == 0 || m.Unit == "" || m.Meaning == "" {
+			if len(m.On) == 0 || m.Unit == (Unit{}) || m.Meaning == "" {
 				t.Errorf("metric %s is incomplete: %+v", m.Name, m)
 			}
 		})

@@ -13,15 +13,11 @@ const BaselineSize = 30
 // Multiple is given.
 const MinBaselinePosts = 5
 
-// TypeUnknown marks a Baseline of a Post whose type is unknown, which takes
-// every Post on the Platform.
-const TypeUnknown = "type unknown"
-
 // BaselineOf names the Posts a Baseline takes: the Post's type, or
-// TypeUnknown.
+// MissingTypeUnknown, which takes every Post on the Platform.
 func BaselineOf(t PostType) string {
 	if t == "" {
-		return TypeUnknown
+		return MissingTypeUnknown.String()
 	}
 	return string(t)
 }
@@ -192,7 +188,7 @@ type Benchmark struct {
 	Relation  string
 	Low       float64
 	High      *float64
-	Unit      string
+	Unit      Unit
 	AsWritten string
 	Source    string
 	Reference string
@@ -203,16 +199,16 @@ func upTo(v float64) *float64 { return &v }
 const lc32 = "LC-32 TikTok Analytics, 00:19:33-00:20:26"
 
 var benchmarks = []Benchmark{
-	{Name: "comments per view", Metric: "comments_per_view", Relation: "about", Low: 1, Unit: "percent", AsWritten: "~1%", Source: "Maria Wendt"},
-	{Name: "follows per view", Metric: "follows_per_view", Relation: "about", Low: 2, Unit: "percent", AsWritten: "~2%", Source: "Lana Kearney"},
-	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos 30 seconds or shorter", Relation: "between", Low: 40, High: upTo(50), Unit: "percent", AsWritten: "40-50%", Source: "Lana Kearney", Reference: lc32},
-	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos around 1 minute", Relation: "between", Low: 20, High: upTo(30), Unit: "percent", AsWritten: "about 20-30%", Source: "Lana Kearney", Reference: lc32},
-	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos over 90 seconds", Relation: "between", Low: 8, High: upTo(10), Unit: "percent", AsWritten: "about 8-10%", Source: "Lana Kearney", Reference: lc32},
-	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos around 2 minutes", Relation: "about", Low: 5, Unit: "percent", AsWritten: "about 5%", Source: "Lana Kearney", Reference: lc32},
-	{Name: "3-second hold", Relation: "at_least", Low: 50, Unit: "percent", AsWritten: ">=50%", Source: "Lana Kearney"},
-	{Name: "For You share", Relation: "above", Low: 70, Unit: "percent", AsWritten: ">70%", Source: "Lana Kearney"},
-	{Name: "search share", Relation: "at_least", Low: 5, Unit: "percent", AsWritten: ">=5%", Source: "Lana Kearney"},
-	{Name: "checkout views", Relation: "between", Low: 50, High: upTo(100), Unit: "views per day", AsWritten: "50-100 a day", Source: "Maria Wendt"},
+	{Name: "comments per view", Metric: "comments_per_view", Relation: "about", Low: 1, Unit: UnitPercent, AsWritten: "~1%", Source: "Maria Wendt"},
+	{Name: "follows per view", Metric: "follows_per_view", Relation: "about", Low: 2, Unit: UnitPercent, AsWritten: "~2%", Source: "Lana Kearney"},
+	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos 30 seconds or shorter", Relation: "between", Low: 40, High: upTo(50), Unit: UnitPercent, AsWritten: "40-50%", Source: "Lana Kearney", Reference: lc32},
+	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos around 1 minute", Relation: "between", Low: 20, High: upTo(30), Unit: UnitPercent, AsWritten: "about 20-30%", Source: "Lana Kearney", Reference: lc32},
+	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos over 90 seconds", Relation: "between", Low: 8, High: upTo(10), Unit: UnitPercent, AsWritten: "about 8-10%", Source: "Lana Kearney", Reference: lc32},
+	{Name: "completion", Metric: "completion_percent", AppliesTo: "videos around 2 minutes", Relation: "about", Low: 5, Unit: UnitPercent, AsWritten: "about 5%", Source: "Lana Kearney", Reference: lc32},
+	{Name: "3-second hold", Relation: "at_least", Low: 50, Unit: UnitPercent, AsWritten: ">=50%", Source: "Lana Kearney"},
+	{Name: "For You share", Relation: "above", Low: 70, Unit: UnitPercent, AsWritten: ">70%", Source: "Lana Kearney"},
+	{Name: "search share", Relation: "at_least", Low: 5, Unit: UnitPercent, AsWritten: ">=5%", Source: "Lana Kearney"},
+	{Name: "checkout views", Relation: "between", Low: 50, High: upTo(100), Unit: UnitViewsPerDay, AsWritten: "50-100 a day", Source: "Maria Wendt"},
 }
 
 func Benchmarks() []Benchmark { return benchmarks }
