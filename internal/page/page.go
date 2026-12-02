@@ -13,8 +13,9 @@
 // 0" (a per-view rate with nothing to divide by), "not registered" (a Piece
 // with no Labels, or no Job Label), "type unknown" (a Post whose type is
 // unknown, so its Baseline takes every Post on the Platform) or "too few" (a
-// Label group of fewer than 4 Posts). A Batch median with no earlier Batch to
-// set it against is "no baseline yet". The one exception is a checkout
+// Label group of fewer than 4 Posts, or fewer than 4 with a Multiple). A
+// Batch median compares Posts of the same type; with no earlier Posts of that
+// Platform and type to set it against, it is "no baseline yet". The one exception is a checkout
 // day Vercel refused, whose reason is Vercel's own words. A missing number is
 // never 0. The reasons are content.MissingReason values.
 //

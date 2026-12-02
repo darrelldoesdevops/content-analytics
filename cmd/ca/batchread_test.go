@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -19,7 +20,19 @@ func batchData(t *testing.T, data string) string {
 	mustCa(t, time.Date(2026, 11, 27, 9, 0, 0, 0, content.Pacific), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
 	mustCa(t, dec5, "import-sheet", "../../testdata/t05-sheet.csv", "--batch", "t05", "--data", data)
 	mustCa(t, dec5, "register", "../../testdata/t05", "--data", data)
+	mustCa(t, dec5, "import-sheet", "../../testdata/t08-sheet.csv", "--batch", "t08", "--data", data)
 	return data
+}
+
+func median(t *testing.T, read map[string]any, platform, postType, metric string) map[string]any {
+	t.Helper()
+	for _, m := range list(t, read, "medians") {
+		if m := m.(map[string]any); m["platform"] == platform && fmt.Sprint(m["post_type"]) == postType && m["metric"] == metric {
+			return m
+		}
+	}
+	t.Fatalf("no %s %s %s median in %v", platform, postType, metric, read["medians"])
+	return nil
 }
 
 func metrics(t *testing.T, post map[string]any) []string {
@@ -67,16 +80,27 @@ func TestBatchReadStepOne(t *testing.T) {
 	})
 
 	t.Run("this Batch's median against the previous Batch's, per Platform", func(t *testing.T) {
-		var views map[string]any
-		for _, m := range list(t, read, "medians") {
-			if m := m.(map[string]any); m["platform"] == "tiktok" && m["metric"] == "views" {
-				views = m
-			}
-		}
-		want(t, views, "median", 2750, "posts", 6, "previous", 3825, "previous_posts", 2)
+		want(t, median(t, read, "tiktok", "<nil>", "views"), "median", 2750, "posts", 6, "previous", 3825, "previous_posts", 2, "post_type_missing", "type unknown")
 		first := s.ok(dec5, "/api/batches/t02/check-ins/7d")
 		if first["previous_batch"] != nil || list(t, first, "medians")[0].(map[string]any)["previous_missing"] != "no baseline yet" {
 			t.Errorf("the first Batch has nothing to set its median against: %v", first["medians"])
+		}
+	})
+
+	t.Run("a previous median with no read gives the Piece screen's reason", func(t *testing.T) {
+		saves := median(t, read, "tiktok", "<nil>", "saves")
+		want(t, saves, "previous_missing", "past limit")
+		piece := numberOf(t, cell(t, s.ok(dec5, "/api/pieces/t03-Q1"), "t03-Q1-tiktok", "7d"), "saves")
+		want(t, piece, "value_missing", saves["previous_missing"])
+		if saves["previous"] != nil {
+			t.Errorf("unread previous median: %v", saves)
+		}
+	})
+
+	t.Run("a Batch with no publish time has no checkout visits, and says why", func(t *testing.T) {
+		t08 := s.ok(dec5, "/api/batches/t08/check-ins/7d")
+		if t08["checkout_visits"] != nil || t08["checkout_visits_missing"] != "no publish time" {
+			t.Errorf("t08 checkout: %v %v", t08["checkout_visits"], t08["checkout_visits_missing"])
 		}
 	})
 
@@ -120,7 +144,15 @@ func TestBatchReadStepTwo(t *testing.T) {
 	}
 
 	t.Run("a group of 4 Posts or more gives its median Multiple", func(t *testing.T) {
-		want(t, group("job", "growth", "views"), "posts", 4, "median_multiple", 1.32)
+		want(t, group("job", "growth", "views"), "posts", 4, "multiples", 4, "median_multiple", 1.32)
+	})
+
+	t.Run("a Post with no Multiple still counts, and its group says why it has no median", func(t *testing.T) {
+		saves := group("job", "growth", "saves_per_view")
+		want(t, saves, "posts", 4, "multiples", 0, "median_multiple_missing", "no baseline yet")
+		if saves["median_multiple"] != nil {
+			t.Errorf("a median from no Multiples: %v", saves)
+		}
 	})
 
 	t.Run("a group under 4 Posts says too few", func(t *testing.T) {
@@ -131,16 +163,34 @@ func TestBatchReadStepTwo(t *testing.T) {
 		}
 	})
 
-	t.Run("a Label with the same value on every compared Piece is skipped", func(t *testing.T) {
+	t.Run("a Label with the same value on every compared Piece that has one is skipped", func(t *testing.T) {
 		skipped := list(t, labels, "dimensions_skipped")
-		if len(skipped) != 1 {
+		if fmt.Sprint(skipped) != "[map[dimension:opening value:as-is] map[dimension:cta_delivery value:spoken]]" {
 			t.Fatalf("skipped: %v", skipped)
 		}
-		want(t, skipped[0].(map[string]any), "dimension", "opening", "value", "as-is")
 		for _, g := range groups {
-			if g.(map[string]any)["dimension"] == "opening" {
-				t.Errorf("opening still groups: %v", g)
+			if d := g.(map[string]any)["dimension"]; d == "opening" || d == "cta_delivery" {
+				t.Errorf("%s still groups: %v", d, g)
 			}
 		}
 	})
+}
+
+func TestBatchMedianComparesPostsOfOneType(t *testing.T) {
+	data := t.TempDir()
+	jan20 := time.Date(2026, 1, 20, 9, 0, 0, 0, content.Pacific)
+	mustCa(t, jan20, "import-sheet", "../../testdata/t07-sheet.csv", "--batch", "t07", "--data", data)
+	if out, err := caBinary(t, buildCa(t, "verify"), "2026-01-20 09:00", "pass", "--youtube", "../../testdata/pass/youtube", "--no-push", "--data", data); err != nil {
+		t.Fatalf("pass: %v\n%s", err, out)
+	}
+	read := served{t, data}.ok(jan20, "/api/batches/t07/check-ins/7d")
+	var got []string
+	for _, m := range list(t, read, "medians") {
+		if m := m.(map[string]any); m["metric"] == "views" {
+			got = append(got, fmt.Sprint(m["post_type"], " ", m["posts"]))
+		}
+	}
+	if strings.Join(got, ", ") != "short 2, long_form 1, live 1" {
+		t.Fatalf("views medians by type: %v", got)
+	}
 }
