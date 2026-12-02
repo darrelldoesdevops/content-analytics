@@ -2,8 +2,8 @@
 // registrations, listings, account totals, run records, Calls and checkout
 // reads are record tables; reads and the other insert-only tables refuse
 // UPDATE and DELETE. Every other table (pieces, posts, numbers, observations,
-// multiples, piece_labels, daily_pass_sources, checkout_visits and the
-// catalog) is worked out from the
+// multiples, piece_labels, daily_pass_sources, checkout_visits,
+// youtube_reach_by_source and the catalog) is worked out from the
 // record by Recompute and never edited by hand.
 //
 // After each write the record tables are dumped to data/store.sql, which the
@@ -214,7 +214,7 @@ func Recompute(db *sql.DB) (Summary, error) {
 }
 
 var derived = []string{
-	"multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources", "checkout_visits",
+	"multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources", "checkout_visits", "youtube_reach_by_source",
 	"platform_metrics", "per_view_metrics", "metrics", "check_ins", "benchmarks", "contract_columns", "contract_tables",
 }
 
@@ -253,6 +253,11 @@ func derive(tx *sql.Tx, set raw.Set) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
+	reach, err := youtubeReach(tx, set)
+	if err != nil {
+		return Summary{}, err
+	}
+	numbers = append(numbers, reach...)
 	for _, n := range numbers {
 		if _, err := tx.Exec(`INSERT INTO numbers (post_id, metric, value, kind, source, read_at, as_of, age_hours, raw_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			string(n.Post), string(n.Metric), n.Value, string(n.Kind), string(n.Source), stamp(n.ReadAt), stamp(n.AsOf), ageOrNull(posts[n.Post], n.AsOf), n.RawPath); err != nil {

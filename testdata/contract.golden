@@ -264,3 +264,13 @@ youtube_reach_rows	operating_system		Google's operating system code.
 youtube_reach_rows	device_type		Google's device type code.
 youtube_reach_rows	impressions	count	video_thumbnail_impressions. NULL when Google left it empty.
 youtube_reach_rows	ctr		video_thumbnail_impressions_ctr as given: clicks divided by impressions, on a scale (0-1 or 0-100) Google does not document. NULL when empty.
+youtube_reach_by_source			Thumbnail impressions and click-through per Post, Pacific day and traffic source, worked out from the newest kept reach file of each day. Rows for operating systems, devices and details are added up. Click-through takes youtube_reach_rows.ctr to be 0-1.
+youtube_reach_by_source	post_id		posts.id.
+youtube_reach_by_source	day	YYYY-MM-DD, Pacific	The day.
+youtube_reach_by_source	traffic_source_type		Google's traffic source code.
+youtube_reach_by_source	traffic_source		Google's documented name for the code; NULL for a code this version does not know.
+youtube_reach_by_source	impressions	count	Thumbnail impressions.
+youtube_reach_by_source	click_through_percent	percent	Click-through, weighted by each row's impressions. NULL when no impressions carry a rate.
+youtube_reach_by_source	report_id		The kept file the day comes from.
+youtube_reach_by_source	create_time	UTC, RFC 3339 with fractions	That file's create_time.
+youtube_reach_by_source	raw_path		The archived response holding it, relative to data/.

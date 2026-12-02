@@ -314,4 +314,15 @@ var contract = []tableDoc{
 		{"impressions", "video_thumbnail_impressions. NULL when Google left it empty.", content.UnitCount},
 		{"ctr", "video_thumbnail_impressions_ctr as given: clicks divided by impressions, on a scale (0-1 or 0-100) Google does not document. NULL when empty.", plain},
 	}},
+	{"youtube_reach_by_source", "Thumbnail impressions and click-through per Post, Pacific day and traffic source, worked out from the newest kept reach file of each day. Rows for operating systems, devices and details are added up. Click-through takes youtube_reach_rows.ctr to be 0-1.", []columnDoc{
+		{"post_id", "posts.id.", plain},
+		{"day", "The day.", content.UnitPacificDay},
+		{"traffic_source_type", "Google's traffic source code.", plain},
+		{"traffic_source", "Google's documented name for the code; NULL for a code this version does not know.", plain},
+		{"impressions", "Thumbnail impressions.", content.UnitCount},
+		{"click_through_percent", "Click-through, weighted by each row's impressions. NULL when no impressions carry a rate.", content.UnitPercent},
+		{"report_id", "The kept file the day comes from.", plain},
+		{"create_time", "That file's create_time.", content.UnitUTCFractions},
+		{"raw_path", "The archived response holding it, relative to data/.", plain},
+	}},
 }

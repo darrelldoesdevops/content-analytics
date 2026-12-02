@@ -35,6 +35,8 @@
 // downloadUrl fetches each file not yet kept, only from the API's own host
 // (developers.google.com/youtube/reporting/v1/reports). Columns are read by
 // the header row; a date may be YYYYMMDD or YYYY-MM-DD, as the docs do not say.
+// The store works them out into impressions and click-through per Post,
+// source and day, and the 7d and 28d totals.
 // Each response is archived under raw/youtube/ as Google returned it, inside
 // one JSON file per List or Read, and never holds a token or auth header.
 package youtube
