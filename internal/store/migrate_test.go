@@ -54,6 +54,49 @@ func TestOneFilePerMigration(t *testing.T) {
 	}
 }
 
+func wantEveryMigration(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var want []int
+	for _, m := range migrations {
+		want = append(want, m.version)
+	}
+	rows, err := db.Query(`SELECT version FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var got []int
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, v)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("schema_migrations has %v, want %v", got, want)
+	}
+}
+
+func TestEveryMigrationWithALaterFile(t *testing.T) {
+	later, err := loaded("migrations/20261203T0905-made-up.sql", []byte(`CREATE TABLE made_up (id INTEGER PRIMARY KEY);`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := migrations
+	migrations = append(slices.Clone(was), later)
+	t.Cleanup(func() { migrations = was })
+	data := t.TempDir()
+	for range 2 {
+		db, err := OpenRecord(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantEveryMigration(t, db)
+		_ = db.Close()
+	}
+}
+
 func TestMigrationsByName(t *testing.T) {
 	numberedStore := func(t *testing.T, upTo int) string {
 		t.Helper()
