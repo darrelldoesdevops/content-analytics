@@ -38,6 +38,48 @@ func loadLabels(tx *sql.Tx, labels []raw.PieceLabels, pieces map[content.PieceID
 	return nil
 }
 
+// LabelledMultiple is one Multiple at a Check-in of a Post whose Piece has
+// Labels. A Label left out is absent from Labels.
+type LabelledMultiple struct {
+	Piece    string
+	Metric   string
+	Multiple float64
+	Labels   map[content.Dimension]string
+}
+
+// LabelledMultiples is every Multiple at the Check-in of a Post whose Piece
+// has Labels, across all history.
+func LabelledMultiples(db Queryer, checkIn string) ([]LabelledMultiple, error) {
+	rows, err := db.Query(`
+		SELECT p.piece_id, x.metric, x.multiple, `+dimensionColumns("l.")+`
+		FROM multiples x JOIN posts p ON p.id = x.post_id JOIN piece_labels l ON l.piece_id = p.piece_id
+		WHERE x.check_in = ? AND x.multiple IS NOT NULL
+		ORDER BY p.piece_id, p.platform`, checkIn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []LabelledMultiple
+	for rows.Next() {
+		r := LabelledMultiple{Labels: map[content.Dimension]string{}}
+		values := make([]sql.NullString, len(content.Dimensions))
+		dest := []any{&r.Piece, &r.Metric, &r.Multiple}
+		for i := range values {
+			dest = append(dest, &values[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		for i, d := range content.Dimensions {
+			if values[i].Valid {
+				r.Labels[d] = values[i].String
+			}
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 type LabelRow struct {
 	Piece      string
 	Registered bool

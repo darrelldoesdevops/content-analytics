@@ -162,7 +162,7 @@ func judge(g group, e known, entries []known) Judged {
 	if len(others) == 0 {
 		return j
 	}
-	b := median(others)
+	b := Median(others)
 	j.Baseline = &b
 	if b > 0 && len(others) >= MinBaselinePosts {
 		m := e.value / b
@@ -171,7 +171,9 @@ func judge(g group, e known, entries []known) Judged {
 	return j
 }
 
-func median(vs []float64) float64 {
+// Median is the middle value of vs; with an even count, the mean of the two
+// middle values.
+func Median(vs []float64) float64 {
 	s := slices.Clone(vs)
 	slices.Sort(s)
 	mid := len(s) / 2

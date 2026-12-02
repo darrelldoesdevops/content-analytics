@@ -46,6 +46,7 @@ type pace struct {
 
 type benchmark struct {
 	Name      string       `json:"name"`
+	AppliesTo string       `json:"applies_to,omitempty"`
 	Low       float64      `json:"low"`
 	High      *float64     `json:"high"`
 	Unit      content.Unit `json:"unit"`
@@ -259,7 +260,7 @@ func batchReads(tx *sql.Tx, posts []store.PostRow, now time.Time, out *homeScree
 			if due == nil || called[[2]string{batch, c.Name}] {
 				continue
 			}
-			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: "/api/batches/" + url.PathEscape(batch) + "/check-ins/" + c.Name, due: *due}
+			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: batchRoute(batch, c.Name), due: *due}
 			if now.Before(*due) {
 				out.Upcoming = append(out.Upcoming, r)
 			} else {
