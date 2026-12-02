@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Flag protected paths for Darrell
+      - name: Label protected paths by category for Darrell
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -29,54 +29,38 @@ jobs:
         run: |
           set -euo pipefail
           list=.github/protected-paths.txt
+          script=.github/scripts/protected.py
           marker='<!-- protected-paths -->'
-          label=needs-darrell
+          tmp=$RUNNER_TEMP
 
-          # Base and head lists together, so a pull request can't drop a pattern to dodge it.
-          patterns=$({ git show "$BASE:$list" 2>/dev/null || true; cat "$list" 2>/dev/null || true; } \
-            | sed -e 's/#.*//' -e 's/[[:space:]]*$//' | awk 'NF' | sort -u)
-          any=() existing=()
-          while IFS= read -r p; do
-            case $p in
-              existing:*) existing+=(":(glob)${p#existing:}") ;;
-              ?*) any+=(":(glob)$p") ;;
-            esac
-          done <<< "$patterns"
+          # The base's list and script count too, so a pull request can't drop a pattern or weaken the script to dodge it.
+          git show "$BASE:$list" > "$tmp/base-list" 2>/dev/null || : > "$tmp/base-list"
+          git show "$BASE:$script" > "$tmp/protected.py" 2>/dev/null || cp "$script" "$tmp/protected.py"
+          git diff --no-renames -W "$BASE...$HEAD" > "$tmp/pr.diff"
+          want=$(python3 "$tmp/protected.py" --comment "$tmp/comment.md" "$tmp/pr.diff" "$tmp/base-list" "$list")
+          echo "Labels: ${want:-none}"
 
-          matched=$({
-            if [ ${#any[@]} -gt 0 ]; then
-              git diff --name-only --no-renames "$BASE...$HEAD" -- "${any[@]}"
+          have=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -E '^(darrell:|contract-additive$|needs-darrell$)' || true)
+          while IFS= read -r l; do
+            if [ -n "$l" ] && ! grep -qxF -- "$l" <<< "$want"; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$l" --silent
             fi
-            if [ ${#existing[@]} -gt 0 ]; then
-              git diff --name-only --no-renames --diff-filter=a "$BASE...$HEAD" -- "${existing[@]}"
+          done <<< "$have"
+          while IFS= read -r l; do
+            if [ -n "$l" ] && ! grep -qxF -- "$l" <<< "$have"; then
+              gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$l" --silent
             fi
-          } | sort -u)
+          done <<< "$want"
 
           comment_id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
-          has_label=$(gh api "repos/$REPO/issues/$PR/labels" --jq ".[] | select(.name == \"$label\") | .name")
-
-          if [ -n "$matched" ]; then
-            echo "Protected paths touched:"
-            echo "$matched"
-            body="$marker
-          This pull request touches paths only Darrell approves (\`$list\`):
-
-          $(while IFS= read -r f; do echo "- \`$f\`"; done <<< "$matched")"
-            if [ -z "$has_label" ]; then
-              gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" --silent
-            fi
+          if [ -s "$tmp/comment.md" ]; then
+            cat "$tmp/comment.md"
             if [ -n "$comment_id" ]; then
-              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -f body="$body" --silent
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@"$tmp/comment.md" --silent
             else
-              gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" --silent
+              gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$tmp/comment.md" --silent
             fi
-          else
-            echo "No protected paths touched"
-            if [ -n "$has_label" ]; then
-              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" --silent
-            fi
-            if [ -n "$comment_id" ]; then
-              gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent
-            fi
+          elif [ -n "$comment_id" ]; then
+            gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent
           fi

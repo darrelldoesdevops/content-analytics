@@ -1,0 +1,102 @@
+diff --git a/cmd/ca/build_test.go b/cmd/ca/build_test.go
+index e0f375a..ce1a840 100644
+--- a/cmd/ca/build_test.go
++++ b/cmd/ca/build_test.go
+@@ -3,31 +3,26 @@ package main
+ import (
+ 	"bytes"
+ 	"os"
+-	"os/exec"
+-	"path/filepath"
+ 	"strings"
+ 	"testing"
+ 	"time"
+ 
+ 	"github.com/darrelldoesdevops/content-analytics/internal/content"
++	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
+ )
+ 
+ func buildCa(t *testing.T, tags ...string) string {
+ 	t.Helper()
+-	bin := filepath.Join(t.TempDir(), "ca")
+-	args := []string{"build", "-o", bin}
++	var flags []string
+ 	if len(tags) > 0 {
+-		args = append(args, "-tags", strings.Join(tags, ","))
++		flags = []string{"-tags", strings.Join(tags, ",")}
+ 	}
+-	if out, err := exec.Command("go", append(args, ".")...).CombinedOutput(); err != nil {
+-		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+-	}
+-	return bin
++	return testexec.Build(t, "ca", ".", flags...)
+ }
+ 
+ func caBinary(t *testing.T, bin, caNow string, args ...string) (string, error) {
+ 	t.Helper()
+-	cmd := exec.Command(bin, args...)
++	cmd := testexec.Command(t, bin, args...)
+ 	cmd.Env = append(os.Environ(), "CA_NOW="+caNow)
+ 	out, err := cmd.CombinedOutput()
+ 	return string(out), err
+diff --git a/cmd/ca/launchd_test.go b/cmd/ca/launchd_test.go
+index 271374c..3776b1c 100644
+--- a/cmd/ca/launchd_test.go
++++ b/cmd/ca/launchd_test.go
+@@ -2,27 +2,28 @@ package main
+ 
+ import (
+ 	"encoding/json"
+-	"os/exec"
+ 	"path/filepath"
+ 	"slices"
+ 	"strings"
+ 	"testing"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
+ )
+ 
+ func TestLaunchAgent(t *testing.T) {
+-	if _, err := exec.LookPath("plutil"); err != nil {
++	if !testexec.Available("plutil") {
+ 		t.Skip("plutil is macOS only")
+ 	}
+ 	template := "../../launchd/com.darrelldoesdevops.content-analytics.pass.plist"
+-	if out, err := exec.Command("plutil", "-lint", template).CombinedOutput(); err != nil {
++	if out, err := testexec.Command(t, "plutil", "-lint", template).CombinedOutput(); err != nil {
+ 		t.Fatalf("plutil -lint: %v\n%s", err, out)
+ 	}
+ 
+ 	rendered := filepath.Join(t.TempDir(), "agent.plist")
+-	if out, err := exec.Command("bash", "../../launchd/install.sh", "render", rendered).CombinedOutput(); err != nil {
++	if out, err := testexec.Command(t, "bash", "../../launchd/install.sh", "render", rendered).CombinedOutput(); err != nil {
+ 		t.Fatalf("install.sh render: %v\n%s", err, out)
+ 	}
+-	b, err := exec.Command("plutil", "-convert", "json", "-o", "-", rendered).Output()
++	b, err := testexec.Command(t, "plutil", "-convert", "json", "-o", "-", rendered).Output()
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/cmd/ca/record_test.go b/cmd/ca/record_test.go
+index 8372d10..74cdf43 100644
+--- a/cmd/ca/record_test.go
++++ b/cmd/ca/record_test.go
+@@ -3,7 +3,6 @@ package main
+ import (
+ 	"database/sql"
+ 	"os"
+-	"os/exec"
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
+@@ -17,8 +16,8 @@ import (
+ func copyArchive(t *testing.T, from string) string {
+ 	t.Helper()
+ 	to := t.TempDir()
+-	if out, err := exec.Command("cp", "-R", filepath.Join(from, "raw"), to).CombinedOutput(); err != nil {
+-		t.Fatalf("cp: %v\n%s", err, out)
++	if err := os.CopyFS(filepath.Join(to, "raw"), os.DirFS(filepath.Join(from, "raw"))); err != nil {
++		t.Fatal(err)
+ 	}
+ 	return to
+ }
