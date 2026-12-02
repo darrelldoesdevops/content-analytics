@@ -19,7 +19,7 @@ description: Read the numbers only a signed-in browser shows (TikTok Studio; Ins
 ca due --browser
 ```
 
-Each item is a Post and Check-in with `open` (the link), `published`, `numbers` (wanted), `limit` (reads after it do not count) and `record` (the `ca read` command with `N` and `TIME` to fill in). Nothing due: say so and stop. Work most urgent first, as listed.
+Each item is a Post and Check-in with `open` (the link), `published`, `numbers` (the browser-only numbers still unread for that Check-in; numbers an API collector reads are never asked for), `limit` (reads after it do not count) and `record` (the `ca read` command with `N` and `TIME` to fill in). Nothing due: say so and stop. Work most urgent first, as listed.
 
 ## 2. Open each link in a new tab
 
@@ -56,7 +56,7 @@ Run the printed `record` command with each `N` replaced, the flags for numbers y
 
 ## 6. Close and report
 
-Close every tab you opened (`tabs_close_mcp`), then run `ca due --browser` again; what is left was not recorded. Report in one short table:
+Close every tab you opened (`tabs_close_mcp`), then run `ca due --browser` again. An item stays listed, with only its still-missing numbers, until each is read or its limit passes; one the page does not show will keep reappearing, so say which in the report rather than reading it again. Report in one short table:
 
 | Post | Check-in | Recorded | Left out | Note |
 |---|---|---|---|---|

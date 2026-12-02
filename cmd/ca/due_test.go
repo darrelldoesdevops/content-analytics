@@ -25,7 +25,7 @@ func TestDueBrowser(t *testing.T) {
 		data, now := dueData(t)
 		out := mustCa(t, now, "due", "--browser", "--data", data)
 		for _, want := range []string{
-			"3 browser reads due at Tue Jan 13 09:00 PT",
+			"4 browser reads due at Tue Jan 13 09:00 PT",
 			"d01-D5 tiktok 24h",
 			"open      https://www.tiktok.com/tiktokstudio/analytics/7000000000000000005",
 			"published planned for Sun Jan 11 17:00 PT, not confirmed",
@@ -34,6 +34,8 @@ func TestDueBrowser(t *testing.T) {
 			"d01-D1 tiktok 7d",
 			"numbers   views accounts_reached likes comments shares saves profile_visits_attributed follows_attributed average_watch_seconds completion_percent",
 			"--completion-percent N --published-at 2026-01-05T17:02:00-08:00",
+			"d01-D2 tiktok 7d",
+			"record    ca read d01-D2 tiktok --accounts-reached N --likes N",
 			"d01-D1 instagram 7d",
 			"open      https://www.instagram.com/reel/EXAMPLED1/",
 			"numbers   follows_attributed average_watch_seconds",
@@ -44,14 +46,14 @@ func TestDueBrowser(t *testing.T) {
 			}
 		}
 		if i, j, k := strings.Index(out, "d01-D5 tiktok"), strings.Index(out, "d01-D1 tiktok"), strings.Index(out, "d01-D1 instagram"); i > j || j > k {
-			t.Errorf("want D5 (limit Jan 13), then D1 tiktok, then D1 instagram:\n%s", out)
+			t.Errorf("want D5 (limit Jan 13), then D1 tiktok, then D1 instagram (limits Jan 14 17:02, 17:03):\n%s", out)
 		}
 	})
 
-	t.Run("leaves out not due, past limit and already read", func(t *testing.T) {
+	t.Run("leaves out not due, past limit and numbers already read", func(t *testing.T) {
 		data, now := dueData(t)
 		out := mustCa(t, now, "due", "--browser", "--data", data)
-		for _, post := range []string{"d01-D2", "d01-D3", "d01-D4", "d01-D1 tiktok 24h"} {
+		for _, post := range []string{"d01-D2 tiktok --views", "d01-D3", "d01-D4", "d01-D1 tiktok 24h"} {
 			if strings.Contains(out, post) {
 				t.Errorf("%s should not be due:\n%s", post, out)
 			}
@@ -62,7 +64,7 @@ func TestDueBrowser(t *testing.T) {
 		data, now := dueData(t)
 		mustCa(t, now, "read", "d01-D5", "tiktok", "--views", "700", "--published-at", "2026-01-11 17:05", "--data", data)
 		out := mustCa(t, now, "due", "--browser", "--data", data)
-		if strings.Contains(out, "d01-D5") || !strings.Contains(out, "2 browser reads due") {
+		if strings.Contains(out, "d01-D5") || !strings.Contains(out, "3 browser reads due") {
 			t.Fatalf("D5 was read:\n%s", out)
 		}
 	})
@@ -87,10 +89,10 @@ func TestDueBrowser(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &got); err != nil {
 			t.Fatalf("%v:\n%s", err, out)
 		}
-		if len(got) != 3 {
-			t.Fatalf("want 3 reads:\n%s", out)
+		if len(got) != 4 {
+			t.Fatalf("want 4 reads:\n%s", out)
 		}
-		ig := got[2]
+		ig := got[3]
 		if ig.Piece != "d01-D1" || ig.Platform != "instagram" || ig.CheckIn != "7d" || ig.Link != "https://www.instagram.com/reel/EXAMPLED1/" ||
 			ig.PublishedAt != "2026-01-05T17:03:00-08:00" || ig.Limit != "2026-01-14T17:03:00-08:00" ||
 			strings.Join(ig.Numbers, " ") != "follows_attributed average_watch_seconds" || !strings.HasPrefix(ig.Command, "ca read d01-D1 instagram ") {

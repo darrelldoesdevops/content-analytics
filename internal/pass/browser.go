@@ -22,9 +22,10 @@ func (w Wanted) Limit() time.Time {
 }
 
 // BrowserReads lists, most urgent first, the open Check-ins of linked Posts on
-// the Platforms in collected for which no browser-only number is read yet. A
-// browser-only number is one the Check-in judges on the Platform that its
-// collector does not read (collected) and that is not counted by hand.
+// the Platforms in collected that still lack a browser-only number, with only
+// the ones still unread. A browser-only number is one the Check-in judges on
+// the Platform that its collector does not read (collected) and that is not
+// counted by hand.
 func BrowserReads(set raw.Set, collected map[content.Platform][]content.Metric, now time.Time) []Wanted {
 	numbers := numbersOf(set.Reads)
 	var out []Wanted
@@ -40,17 +41,12 @@ func BrowserReads(set raw.Set, collected map[content.Platform][]content.Metric, 
 				continue
 			}
 			var want []content.Metric
-			read := false
 			for _, o := range obs {
-				if o.CheckIn.Name != c.Name || byHand[o.Metric] || slices.Contains(byAPI, o.Metric) {
-					continue
-				}
-				read = read || o.Status == content.Read
-				if o.Status == content.NotYetRead {
+				if o.CheckIn.Name == c.Name && o.Status == content.NotYetRead && !byHand[o.Metric] && !slices.Contains(byAPI, o.Metric) {
 					want = append(want, o.Metric)
 				}
 			}
-			if !read && len(want) > 0 {
+			if len(want) > 0 {
 				out = append(out, Wanted{Due: Due{Post: p, CheckIn: c}, Numbers: want})
 			}
 		}
