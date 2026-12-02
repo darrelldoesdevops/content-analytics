@@ -24,6 +24,7 @@ type batchScreen struct {
 	CheckoutMissing content.MissingReason `json:"checkout_visits_missing,omitzero"`
 	Posts           []batchPost           `json:"posts"`
 	Next            string                `json:"next"`
+	due             *time.Time
 }
 
 type batchMedian struct {
@@ -92,6 +93,8 @@ type labelsScreen struct {
 	MinPosts          int                `json:"min_posts"`
 	Groups            []labelGroup       `json:"groups"`
 	DimensionsSkipped []skippedDimension `json:"dimensions_skipped"`
+	Calls             []callLine         `json:"calls"`
+	CallRoute         string             `json:"call_route"`
 }
 
 type labelGroup struct {
@@ -139,7 +142,7 @@ func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, e
 		return batchScreen{}, err
 	}
 	due := lastDue(posts, batch, c)
-	out := batchScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, DueAt: when(due), Posts: []batchPost{}, Next: batchRoute(batch, c.Name) + "/labels"}
+	out := batchScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, DueAt: when(due), due: due, Posts: []batchPost{}, Next: batchRoute(batch, c.Name) + "/labels"}
 	out.PreviousBatch = previousBatch(posts, batch)
 	if out.Medians, err = medians(tx, posts, batch, out.PreviousBatch, c, now); err != nil {
 		return out, err
@@ -413,7 +416,7 @@ func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, 
 	if err != nil {
 		return labelsScreen{}, err
 	}
-	out := labelsScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, MinPosts: content.MinLabelGroup, Groups: []labelGroup{}, DimensionsSkipped: []skippedDimension{}}
+	out := labelsScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, MinPosts: content.MinLabelGroup, Groups: []labelGroup{}, DimensionsSkipped: []skippedDimension{}, Calls: []callLine{}, CallRoute: batchRoute(batch, c.Name) + "/calls"}
 	rows, err := store.LabelledNumbers(tx, c.Name)
 	if err != nil {
 		return out, err
@@ -462,7 +465,13 @@ func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, 
 			out.Groups = append(out.Groups, g)
 		}
 	}
-	return out, nil
+	calls, err := store.Calls(tx, batch)
+	for _, call := range calls {
+		if call.CheckIn == c.Name {
+			out.Calls = append(out.Calls, line(call))
+		}
+	}
+	return out, err
 }
 
 func sameEverywhere(pieces map[string]map[content.Dimension]string, d content.Dimension) (string, bool) {
