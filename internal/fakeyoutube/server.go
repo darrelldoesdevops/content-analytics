@@ -9,7 +9,9 @@
 // creatorContentType and views rows, served one video at a time for
 // dimensions=creatorContentType&filters=video==<id>, with the type in the
 // camelCase Google returns (shorts, videoOnDemand, liveStream) and empty rows
-// for a video with no views. The server answers as of
+// for a video with no views. live-<id>.json is one live stream's Concurrent
+// viewers report, with averageConcurrentViewers and peakConcurrentViewers and
+// no dimension; a missing file answers with no rows. The server answers as of
 // the clock it is given: uploads published later are left out, and Analytics
 // rows stop ProcessedLag days before today (Pacific), as the real data
 // arrives 2 to 3 days late. A report query must match a channel report
@@ -266,11 +268,17 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 		name = "channel-days.json"
 	case dims == "day" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
 		name = "video-days-" + strings.TrimPrefix(filters, "video==") + ".json"
+	case dims == "" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
+		name = "live-" + strings.TrimPrefix(filters, "video==") + ".json"
 	default:
 		apiError(w, http.StatusBadRequest, "badRequest", "The query is not supported.")
 		return
 	}
-	columns := append(strings.Split(q.Get("dimensions"), ","), strings.Split(q.Get("metrics"), ",")...)
+	var columns []string
+	if q.Get("dimensions") != "" {
+		columns = strings.Split(q.Get("dimensions"), ",")
+	}
+	columns = append(columns, strings.Split(q.Get("metrics"), ",")...)
 	var fixture struct {
 		Kind          string           `json:"kind"`
 		ColumnHeaders []map[string]any `json:"columnHeaders"`
@@ -306,7 +314,7 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 		if types && row[0] != video {
 			continue
 		}
-		if day, _ := row[0].(string); !types && (day < q.Get("startDate") || day > last) {
+		if day, _ := row[0].(string); columns[0] == "day" && (day < q.Get("startDate") || day > last) {
 			continue
 		}
 		out := make([]any, len(columns))
@@ -336,11 +344,13 @@ var (
 	activityMetrics = []string{"engagedViews", "views", "redViews", "comments", "likes", "dislikes", "videosAddedToPlaylists",
 		"videosRemovedFromPlaylists", "shares", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration",
 		"averageViewPercentage", "subscribersGained", "subscribersLost"}
-	playbackMetrics = []string{"engagedViews", "views", "redViews", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration", "averageViewPercentage"}
-	playbackDims    = []string{"creatorContentType", "liveOrOnDemand", "subscribedStatus", "youtubeProduct"}
-	topSorts        = []string{"-views", "-redViews", "-estimatedMinutesWatched", "-estimatedRedMinutesWatched", "-subscribersGained", "-subscribersLost"}
-	regionFilters   = []string{"country", "province", "continent", "subContinent"}
-	known           = []string{"ids", "startDate", "endDate", "dimensions", "metrics", "filters", "sort", "maxResults"}
+	playbackMetrics   = []string{"engagedViews", "views", "redViews", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration", "averageViewPercentage"}
+	playbackDims      = []string{"creatorContentType", "liveOrOnDemand", "subscribedStatus", "youtubeProduct"}
+	concurrentDims    = []string{"", "livestreamPosition"}
+	concurrentMetrics = []string{"averageConcurrentViewers", "peakConcurrentViewers"}
+	topSorts          = []string{"-views", "-redViews", "-estimatedMinutesWatched", "-estimatedRedMinutesWatched", "-subscribersGained", "-subscribersLost"}
+	regionFilters     = []string{"country", "province", "continent", "subContinent"}
+	known             = []string{"ids", "startDate", "endDate", "dimensions", "metrics", "filters", "sort", "maxResults"}
 )
 
 func documented(q url.Values) error {
@@ -404,6 +414,10 @@ func documented(q url.Values) error {
 		maxResults, err := strconv.Atoi(q.Get("maxResults"))
 		if len(filters) > 1 || err != nil || maxResults < 1 || maxResults > 200 || !slices.Contains(topSorts, q.Get("sort")) {
 			return fmt.Errorf("a top videos report needs one documented sort and maxResults of 200 or less")
+		}
+	case len(dims) == 1 && slices.Contains(concurrentDims, dims[0]) && only(metrics, concurrentMetrics):
+		if len(filters) != 1 || filters[0] != "video" || strings.Contains(q.Get("filters"), ",") || q.Get("sort") != "" || q.Get("maxResults") != "" {
+			return fmt.Errorf("a concurrent viewers report takes one video filter and no sort or maxResults")
 		}
 	case only(dims, playbackDims):
 		regions, items := 0, 0

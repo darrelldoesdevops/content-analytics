@@ -1,0 +1,10 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [
+    {"name": "averageConcurrentViewers", "columnType": "METRIC", "dataType": "INTEGER"},
+    {"name": "peakConcurrentViewers", "columnType": "METRIC", "dataType": "INTEGER"}
+  ],
+  "rows": [
+    [31, 57]
+  ]
+}

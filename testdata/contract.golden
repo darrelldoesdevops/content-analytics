@@ -11,6 +11,7 @@ metrics			One row per metric a Post can be read for.
 metrics	name		Metric name, as used in numbers.metric and observations.metric.
 metrics	unit		count, seconds, hours or percent (0-100).
 metrics	meaning		What the platform means by it.
+metrics	post_types	JSON array	The only posts.post_type values that have the metric, for example ["live"]; a Post of another type has it as not_on_platform. NULL when every type has it.
 platform_metrics			Which metrics exist on which Platform. A metric missing here does not exist on that Platform (status not_on_platform), which is different from not yet read.
 platform_metrics	platform		youtube, tiktok or instagram.
 platform_metrics	metric		metrics.name.

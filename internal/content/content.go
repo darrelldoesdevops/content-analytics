@@ -121,35 +121,41 @@ func ParseSource(s string) (Source, error) {
 
 type Metric string
 
+// MetricInfo is one metric a Post can be read for. Types, when set, are the
+// only Post types that have it; a Post of another type has it as
+// NotOnPlatform.
 type MetricInfo struct {
 	Name    Metric
 	Unit    Unit
 	Meaning string
 	On      []Platform
+	Types   []PostType
 }
 
 var everywhere = Platforms
 
 var metrics = []MetricInfo{
-	{"views", UnitCount, "Views as the platform counts them. YouTube counts every start or replay of a Short.", everywhere},
-	{"engaged_views", UnitCount, "YouTube engaged views: views by the older counting method, without replays.", []Platform{YouTube}},
-	{"accounts_reached", UnitCount, "Accounts the Post reached, as estimated by the platform.", []Platform{TikTok, Instagram}},
-	{"likes", UnitCount, "Likes.", everywhere},
-	{"comments", UnitCount, "Comments.", everywhere},
-	{"shares", UnitCount, "Shares. YouTube gives these only as daily totals.", everywhere},
-	{"saves", UnitCount, "Saves (TikTok favorites, Instagram saved).", []Platform{TikTok, Instagram}},
-	{"profile_visits_attributed", UnitCount, "Profile visits the platform credits to this Post. Instagram: the Profile visits row under Profile activity in the Reel's web View insights, when shown; never the Profile activity total.", []Platform{TikTok, Instagram}},
-	{"follows_attributed", UnitCount, "Follows or subscribers the platform credits to this Post. Instagram shows it in the app only.", everywhere},
-	{"average_watch_seconds", UnitSeconds, "Average time watched per view.", everywhere},
-	{"reposts", UnitCount, "Reposts (Instagram).", []Platform{Instagram}},
-	{"completion_percent", UnitPercent, "Share of views watched to the end (TikTok: watched full video).", []Platform{TikTok}},
-	{"explicit_project_question_authors", UnitCount, "People who asked about the projects, counted by hand.", everywhere},
-	{"thumbnail_impressions", UnitCount, "YouTube registered thumbnail impressions.", []Platform{YouTube}},
-	{"thumbnail_ctr_percent", UnitPercent, "YouTube thumbnail click-through rate on registered impressions.", []Platform{YouTube}},
-	{"watch_time_from_thumbnail_impressions_hours", UnitHours, "YouTube watch time from thumbnail impressions.", []Platform{YouTube}},
-	{"shown_in_feed", UnitCount, "Times YouTube showed the Short in the Shorts feed.", []Platform{YouTube}},
-	{"stayed_to_watch_percent", UnitPercent, "Share of feed showings that stayed to watch rather than swiping away (YouTube).", []Platform{YouTube}},
-	{"average_percentage_viewed", UnitPercent, "YouTube average percentage of the Short viewed.", []Platform{YouTube}},
+	{"views", UnitCount, "Views as the platform counts them. YouTube counts every start or replay of a Short.", everywhere, nil},
+	{"engaged_views", UnitCount, "YouTube engaged views: views by the older counting method, without replays.", []Platform{YouTube}, nil},
+	{"accounts_reached", UnitCount, "Accounts the Post reached, as estimated by the platform.", []Platform{TikTok, Instagram}, nil},
+	{"likes", UnitCount, "Likes.", everywhere, nil},
+	{"comments", UnitCount, "Comments.", everywhere, nil},
+	{"shares", UnitCount, "Shares. YouTube gives these only as daily totals.", everywhere, nil},
+	{"saves", UnitCount, "Saves (TikTok favorites, Instagram saved).", []Platform{TikTok, Instagram}, nil},
+	{"profile_visits_attributed", UnitCount, "Profile visits the platform credits to this Post. Instagram: the Profile visits row under Profile activity in the Reel's web View insights, when shown; never the Profile activity total.", []Platform{TikTok, Instagram}, nil},
+	{"follows_attributed", UnitCount, "Follows or subscribers the platform credits to this Post. Instagram shows it in the app only.", everywhere, nil},
+	{"average_watch_seconds", UnitSeconds, "Average time watched per view.", everywhere, nil},
+	{"reposts", UnitCount, "Reposts (Instagram).", []Platform{Instagram}, nil},
+	{"completion_percent", UnitPercent, "Share of views watched to the end (TikTok: watched full video).", []Platform{TikTok}, nil},
+	{"explicit_project_question_authors", UnitCount, "People who asked about the projects, counted by hand.", everywhere, nil},
+	{"thumbnail_impressions", UnitCount, "YouTube registered thumbnail impressions.", []Platform{YouTube}, nil},
+	{"thumbnail_ctr_percent", UnitPercent, "YouTube thumbnail click-through rate on registered impressions.", []Platform{YouTube}, nil},
+	{"watch_time_from_thumbnail_impressions_hours", UnitHours, "YouTube watch time from thumbnail impressions.", []Platform{YouTube}, nil},
+	{"shown_in_feed", UnitCount, "Times YouTube showed the Short in the Shorts feed.", []Platform{YouTube}, nil},
+	{"stayed_to_watch_percent", UnitPercent, "Share of feed showings that stayed to watch rather than swiping away (YouTube).", []Platform{YouTube}, nil},
+	{"average_percentage_viewed", UnitPercent, "YouTube average percentage of the Short viewed.", []Platform{YouTube}, nil},
+	{"peak_concurrent_viewers", UnitCount, "YouTube peak concurrent viewers of a live stream, co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
+	{"average_concurrent_viewers", UnitCount, "YouTube average concurrent viewers of a live stream, co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
 }
 
 func Metrics() []MetricInfo { return metrics }
@@ -162,6 +168,20 @@ func ParseMetric(s string) (Metric, error) {
 		}
 	}
 	return "", fmt.Errorf("unknown metric %q", s)
+}
+
+// Has reports whether the Post can have the metric: its Platform has it, and
+// its type is one the metric is limited to, or not yet known.
+func (p Post) Has(m Metric) bool {
+	if !p.Platform.Has(m) {
+		return false
+	}
+	for _, info := range metrics {
+		if info.Name == m && len(info.Types) > 0 && p.Type != "" {
+			return slices.Contains(info.Types, p.Type)
+		}
+	}
+	return true
 }
 
 func (p Platform) Has(m Metric) bool {
@@ -321,7 +341,7 @@ func Observe(post Post, numbers []Number) []Observation {
 			o := Observation{Post: post.ID, CheckIn: c, Metric: m, Due: due}
 			if best := firstWithin(numbers, post.ID, m, origin, c); best != nil {
 				o.Status, o.Number = Read, best
-			} else if post.Platform.Has(m) {
+			} else if post.Has(m) {
 				o.Status = NotYetRead
 			} else {
 				o.Status = NotOnPlatform

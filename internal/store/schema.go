@@ -33,6 +33,7 @@ var contract = []tableDoc{
 		{"name", "Metric name, as used in numbers.metric and observations.metric.", plain},
 		{"unit", "count, seconds, hours or percent (0-100).", plain},
 		{"meaning", "What the platform means by it.", plain},
+		{"post_types", "The only posts.post_type values that have the metric, for example [\"live\"]; a Post of another type has it as not_on_platform. NULL when every type has it.", content.UnitJSONArray},
 	}},
 	{"platform_metrics", "Which metrics exist on which Platform. A metric missing here does not exist on that Platform (status not_on_platform), which is different from not yet read.", []columnDoc{
 		{"platform", "youtube, tiktok or instagram.", plain},

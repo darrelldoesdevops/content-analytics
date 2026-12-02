@@ -17,6 +17,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -347,7 +348,15 @@ func loadCatalog(tx *sql.Tx) error {
 		}
 	}
 	for _, m := range content.Metrics() {
-		if _, err := tx.Exec(`INSERT INTO metrics (name, unit, meaning) VALUES (?, ?, ?)`, string(m.Name), m.Unit.String(), m.Meaning); err != nil {
+		var types any
+		if len(m.Types) > 0 {
+			b, err := json.Marshal(m.Types)
+			if err != nil {
+				return err
+			}
+			types = string(b)
+		}
+		if _, err := tx.Exec(`INSERT INTO metrics (name, unit, meaning, post_types) VALUES (?, ?, ?, ?)`, string(m.Name), m.Unit.String(), m.Meaning, types); err != nil {
 			return err
 		}
 		for _, p := range m.On {
