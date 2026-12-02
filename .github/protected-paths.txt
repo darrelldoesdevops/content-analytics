@@ -21,6 +21,7 @@ justfile
 .github/pull_request_template.md
 internal/lint/**
 internal/testexec/**
+internal/fake/exceptions.go
 testdata/protected/**
 **/.gitattributes
 

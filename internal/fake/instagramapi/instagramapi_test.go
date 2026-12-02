@@ -53,6 +53,8 @@ func TestRefusesUndocumented(t *testing.T) {
 		{"an undocumented metric for the account", "/v27.0/17800000000000001/insights", "made-up-token", with(day, "metric", "saved"), 100},
 		{"an undocumented parameter", "/v27.0/1790001/insights", "made-up-token", url.Values{"metric": {"views"}, "date_preset": {"today"}}, 100},
 		{"an undocumented parameter on the media list", "/v27.0/17800000000000001/media", "made-up-token", url.Values{"fields": {"id"}, "order": {"reverse_chronological"}}, 100},
+		{"an undocumented metric in a repeated key", "/v27.0/1790001/insights", "made-up-token", url.Values{"metric": {"views", "plays"}}, 100},
+		{"an undocumented field in a repeated key", "/v27.0/17800000000000001/media", "made-up-token", url.Values{"fields": {"id", "play_count"}}, 100},
 		{"an undocumented field", "/v27.0/17800000000000001/media", "made-up-token", url.Values{"fields": {"id,play_count"}}, 100},
 		{"an undocumented period", "/v27.0/17800000000000001/insights", "made-up-token", with(day, "metric", "views", "period", "days_28"), 100},
 		{"another Graph API version", "/v19.0/me/assigned_instagram_accounts", "made-up-token", nil, 100},

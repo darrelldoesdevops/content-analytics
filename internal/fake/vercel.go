@@ -68,10 +68,11 @@ type logged struct {
 // made-up CLI refuses to run without CI=1 or with an AI-agent marker or
 // VERCEL_TOKEN in its environment, and refuses a query without --scope or
 // environment=production. It answers only the two endpoints and their query
-// parameters listed in vercelEndpoints from Vercel's REST API pages, and
-// answers anything else with 400 or 404 as Vercel does. environment is not on
-// those pages; undocumentedSent holds it as an exception with its reason and
-// expiry date.
+// parameters listed in vercelEndpoints from Vercel's REST API pages, each
+// given once and limit from 1 to 100, and answers anything else with 400 or
+// 404 as Vercel does. environment is not on those pages; undocumentedSent in
+// exceptions.go, a path only Darrell approves, holds it as an exception with
+// its reason, expiry date and his approval.
 type Vercel struct {
 	Env map[string]string
 
@@ -166,23 +167,15 @@ var vercelEndpoints = map[string]vercelEndpoint{
 	"count":     {"https://vercel.com/docs/rest-api/web-analytics/counts-page-views", []string{"projectId", "since", "until", "filter", "teamId", "slug"}},
 }
 
-type exception struct {
-	reason, expires, approved string
-}
-
-var undocumentedSent = map[string]exception{
-	"environment": {
-		reason:   "neither page lists it; the checkout collector sends environment=production since #66, and both pages say they count production by default. A documented way is environment eq 'production' in filter",
-		expires:  "2027-01-31",
-		approved: "waiting for Darrell on the pull request that added it",
-	},
-}
-
 func documentedVercel(endpoint string, q url.Values) bool {
-	for k := range q {
-		if _, sent := undocumentedSent[k]; !sent && !slices.Contains(vercelEndpoints[endpoint].params, k) {
+	for k, vs := range q {
+		if _, sent := undocumentedSent[k]; len(vs) > 1 || (!sent && !slices.Contains(vercelEndpoints[endpoint].params, k)) {
 			return false
 		}
+	}
+	if l, ok := q["limit"]; ok {
+		n, err := strconv.Atoi(l[0])
+		return err == nil && n >= 1 && n <= 100
 	}
 	return true
 }

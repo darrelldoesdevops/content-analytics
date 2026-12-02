@@ -15,7 +15,7 @@
 //
 // Each edge answers only the parameters, metrics and fields Meta documents for
 // it, listed in edges beside the pages they come from. Anything else, a
-// missing file or a Graph API version other than v27.0 gets error 100. Media
+// parameter given twice, a missing file or a Graph API version other than v27.0 gets error 100. Media
 // insights take the metrics documented for Reels, so a metric Meta removed
 // (plays, video_views) or documents only for feed posts and stories
 // (impressions, profile_visits) is refused. These come from Meta's docs, never
@@ -238,11 +238,14 @@ func (e edge) refuse(q url.Values) string {
 		if !slices.Contains(e.params, k) {
 			return fmt.Sprintf("(#100) Param %s is not supported. See %s", k, strings.Join(e.docs, " "))
 		}
+		if len(q[k]) > 1 {
+			return fmt.Sprintf("(#100) Param %s is given %d times; the docs take one comma-separated list", k, len(q[k]))
+		}
 		allowed, ok := e.values[k]
 		if !ok {
 			continue
 		}
-		for i, v := range strings.Split(q.Get(k), ",") {
+		for i, v := range strings.Split(q[k][0], ",") {
 			switch {
 			case slices.Contains(allowed, v):
 			case k == "fields":

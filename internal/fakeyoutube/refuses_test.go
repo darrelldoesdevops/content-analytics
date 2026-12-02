@@ -33,6 +33,7 @@ func TestRefusesUndocumented(t *testing.T) {
 	}{
 		{"a documented report", report("channel==MINE", "views"), http.StatusOK},
 		{"an undocumented metric", report("channel==MINE", "impressions"), http.StatusBadRequest},
+		{"an undocumented metric in a repeated key", report("channel==MINE", "views") + "&metrics=impressions", http.StatusBadRequest},
 		{"another channel", report("channel==UCmadeup", "views"), http.StatusBadRequest},
 		{"an endpoint the API does not have", s.DataURL() + "/comments", http.StatusNotFound},
 	} {
