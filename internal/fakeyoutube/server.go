@@ -27,7 +27,8 @@
 //
 // An optional fake.json holds {"refresh": "revoked"} to make every token
 // refresh fail with invalid_grant, and {"unsupported": ["<dimensions>"]} to
-// refuse the reports with those dimensions.
+// refuse the reports with those dimensions, and {"fail": ["<fixture>"]} to
+// answer the report served from that fixture file with HTTP 500.
 package fakeyoutube
 
 import (
@@ -280,6 +281,10 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "badRequest", "The query is not supported.")
 		return
 	}
+	if slices.Contains(f.Fail, name) {
+		apiError(w, http.StatusInternalServerError, "internalError", "An internal error has occurred.")
+		return
+	}
 	var columns []string
 	if q.Get("dimensions") != "" {
 		columns = strings.Split(q.Get("dimensions"), ",")
@@ -344,6 +349,7 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 type fakeConfig struct {
 	Refresh     string   `json:"refresh"`
 	Unsupported []string `json:"unsupported"`
+	Fail        []string `json:"fail"`
 }
 
 var (

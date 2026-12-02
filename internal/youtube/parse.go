@@ -183,7 +183,7 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 		c.Reads = append(c.Reads, reads...)
 	}
 	for _, l := range r.Live {
-		if c.Reads, err = addConcurrents(c.Reads, l, at, path); err != nil {
+		if c.Reads, err = addConcurrents(c.Reads, l, at, path, arrived); err != nil {
 			return raw.Collected{}, fmt.Errorf("the concurrent viewers of %s: %w", l.Video, err)
 		}
 	}
@@ -365,7 +365,7 @@ func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, erro
 	return out, nil
 }
 
-func addConcurrents(reads []raw.Read, l history, at time.Time, path string) ([]raw.Read, error) {
+func addConcurrents(reads []raw.Read, l history, at time.Time, path, arrived string) ([]raw.Read, error) {
 	published, err := time.Parse(time.RFC3339, l.PublishedAt)
 	if err != nil {
 		return nil, fmt.Errorf("published_at: %w", err)
@@ -383,6 +383,9 @@ func addConcurrents(reads []raw.Read, l history, at time.Time, path string) ([]r
 		}
 		i := slices.IndexFunc(reads, func(r raw.Read) bool { return r.URL == link && r.AsOf.Equal(asOf) })
 		if i < 0 {
+			if arrived == "" || date(through) > arrived {
+				continue
+			}
 			reads = append(reads, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API})
 			i = len(reads) - 1
 		}
