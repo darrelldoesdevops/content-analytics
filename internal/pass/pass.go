@@ -338,13 +338,17 @@ func DueReads(set raw.Set, platforms []content.Platform, now time.Time) []Due {
 		}
 		obs := content.Observe(p, numbers)
 		for _, c := range content.CheckIns {
-			if now.Before(origin.Add(c.Age)) || now.After(origin.Add(c.Limit)) || served(obs, c) {
+			if !open(*origin, c, now) || served(obs, c) {
 				continue
 			}
 			out = append(out, Due{Post: p, CheckIn: c})
 		}
 	}
 	return out
+}
+
+func open(origin time.Time, c content.CheckIn, now time.Time) bool {
+	return !now.Before(origin.Add(c.Age)) && !now.After(origin.Add(c.Limit))
 }
 
 func served(obs []content.Observation, c content.CheckIn) bool {
