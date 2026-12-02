@@ -1,0 +1,14 @@
+{
+  "data": [
+    {"name": "views", "period": "lifetime", "values": [{"value": 5400}], "title": "Views", "id": "17900000000000001/insights/views/lifetime"},
+    {"name": "reach", "period": "lifetime", "values": [{"value": 3900}], "title": "Accounts reached", "id": "17900000000000001/insights/reach/lifetime"},
+    {"name": "likes", "period": "lifetime", "values": [{"value": 210}], "title": "Likes", "id": "17900000000000001/insights/likes/lifetime"},
+    {"name": "comments", "period": "lifetime", "values": [{"value": 18}], "title": "Comments", "id": "17900000000000001/insights/comments/lifetime"},
+    {"name": "shares", "period": "lifetime", "values": [{"value": 25}], "title": "Shares", "id": "17900000000000001/insights/shares/lifetime"},
+    {"name": "saved", "period": "lifetime", "values": [{"value": 40}], "title": "Saves", "id": "17900000000000001/insights/saved/lifetime"},
+    {"name": "ig_reels_avg_watch_time", "period": "lifetime", "values": [{"value": 6800}], "title": "Average watch time", "id": "17900000000000001/insights/ig_reels_avg_watch_time/lifetime"},
+    {"name": "ig_reels_video_view_total_time", "period": "lifetime", "values": [{"value": 36720000}], "title": "Watch time", "id": "17900000000000001/insights/ig_reels_video_view_total_time/lifetime"},
+    {"name": "reels_skip_rate", "period": "lifetime", "values": [{"value": 41.5}], "title": "Skip rate", "id": "17900000000000001/insights/reels_skip_rate/lifetime"},
+    {"name": "reposts", "period": "lifetime", "values": [{"value": 3}], "title": "Reposts", "id": "17900000000000001/insights/reposts/lifetime"}
+  ]
+}

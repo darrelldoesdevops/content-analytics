@@ -1,0 +1,9 @@
+{
+  "data": [
+    {"name": "views", "period": "lifetime", "values": [{"value": 900}], "title": "Views", "id": "17900000000000003/insights/views/lifetime"},
+    {"name": "reach", "period": "lifetime", "values": [{"value": 700}], "title": "Accounts reached", "id": "17900000000000003/insights/reach/lifetime"},
+    {"name": "likes", "period": "lifetime", "values": [{"value": 40}], "title": "Likes", "id": "17900000000000003/insights/likes/lifetime"},
+    {"name": "comments", "period": "lifetime", "values": [{"value": 0}], "title": "Comments", "id": "17900000000000003/insights/comments/lifetime"},
+    {"name": "saved", "period": "lifetime", "values": [], "title": "Saves", "id": "17900000000000003/insights/saved/lifetime"}
+  ]
+}

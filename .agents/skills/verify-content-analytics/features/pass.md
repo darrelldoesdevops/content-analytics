@@ -1,6 +1,6 @@
 # Daily pass
 
-`ca pass` runs the Daily pass: the first pass of a Pacific day is the full pass (each collector lists its Posts, only the due Check-ins are read, a run record says what was read or skipped and why, the store is rebuilt, and `data/` is committed and pushed). Later passes that day are short: they retry skipped sources and read only Check-ins that became due since the full pass or would close before 9:00 tomorrow, and with nothing to do they write nothing. The real collectors so far are checkout ([checkout.md](checkout.md)) and YouTube ([youtube.md](youtube.md)); `--fake DIR` adds the made-up one.
+`ca pass` runs the Daily pass: the first pass of a Pacific day is the full pass (each collector lists its Posts, only the due Check-ins are read, a run record says what was read or skipped and why, the store is rebuilt, and `data/` is committed and pushed). Later passes that day are short: they retry skipped sources and read only Check-ins that became due since the full pass or would close before 9:00 tomorrow, and with nothing to do they write nothing. The real collectors so far are checkout ([checkout.md](checkout.md)), YouTube ([youtube.md](youtube.md)) and Instagram, which runs only with a token file ([instagram.md](instagram.md)); `--fake DIR` adds the made-up one.
 
 ## Sub-features
 

@@ -1,0 +1,7 @@
+{
+  "data": [
+    {"name": "views", "period": "day", "title": "Views", "total_value": {"value": 1500}, "id": "17841400000000001/insights/views/day"},
+    {"name": "reach", "period": "day", "title": "Accounts reached", "total_value": {"value": 1000}, "id": "17841400000000001/insights/reach/day"},
+    {"name": "total_interactions", "period": "day", "title": "Content interactions", "total_value": {"value": 95}, "id": "17841400000000001/insights/total_interactions/day"}
+  ]
+}
