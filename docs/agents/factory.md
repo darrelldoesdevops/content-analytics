@@ -1,0 +1,48 @@
+# The factory loop
+
+How build work goes from an issue to a merge, and which pstack skill runs each stage. `CONTEXT.md` is the product (the Daily pass). This file is the factory that builds it. Rules and their enforcers stay in [`docs/rules.md`](../rules.md); this file links to them.
+
+## Who can run a skill
+
+Most pstack skills are user-invoked only (`disable-model-invocation: true`). An agent can't call those itself. For each one, Darrell types the command, or the lead agent briefs a fresh agent with the skill's `SKILL.md` path.
+
+| Agent calls it itself | User-invoked only |
+|---|---|
+| `verify-content-analytics`, `read-browser-numbers` | `correct`, `interrogate`, `blast-radius`, `ketchup`, `reflect`, `maintain-verification-skill`, `tdd`, `poteto-mode`, `show-me-your-work`, `swarm`, `arena` |
+
+## Stages
+
+One issue runs the stages in order. Nothing moves on until the stage's check passes.
+
+| # | Stage | Run by (skill or command) | Reads | Writes | Check |
+|---|---|---|---|---|---|
+| 1 | Queue | Darrell, or an agent drafting for him; Wayfinder answers go through the map first | The map issue, [`issue-tracker.md`](issue-tracker.md) | An issue labelled `ready-for-agent` | The issue asks for one thing. If it could ship as two pull requests, split it ([JEV `PR-001`](../rules.md)). |
+| 2 | Claim | The lead agent, inside a session Darrell has open ([Build work](issue-tracker.md#build-work)) | The issue, `AGENTS.md`, `GLOSSARY.md` | Issue assigned to `DarrellTang`; a worktree branched from `origin/main` | `gh auth status` shows `DarrellTang` active. At most 4 issues run at once. |
+| 3 | Build | The lead agent follows `.agents/skills/poteto-mode/playbooks/feature.md` or `bug-fix.md`. Test first per `.agents/skills/tdd/SKILL.md`. Competing shapes: brief agents with `.agents/skills/arena/SKILL.md`. Parallel slices: `.agents/skills/swarm/SKILL.md`. Unattended runs keep a trail per `.agents/skills/show-me-your-work/SKILL.md` | The issue, the code it names, `testdata/` | Small commits on the branch | `just check` passes. |
+| 4 | Verify | The agent runs the `verify-content-analytics` skill. A collector also gets a real read-only run | `.agents/skills/verify-content-analytics/` and its feature map, `testdata/` | Commands and trimmed output for the pull request's `## Verification`; a feature-map update when a feature changes | The output shows the changed feature working, not only `just check`. |
+| 5 | Open | The lead agent follows `.agents/skills/poteto-mode/playbooks/opening-a-pr.md` with `.github/pull_request_template.md` | The branch, rebased on `origin/main` | One pull request with `Closes #N` | `gh pr checks` passes: `check`, `pr-body` (plain language) and JEV `answer` (one thing). |
+| 6 | Review | Darrell types `/interrogate <PR>`, or the lead agent briefs a fresh agent with `.agents/skills/interrogate/SKILL.md`. Shared code changed: add `/blast-radius` the same way | The diff, the issue, the pull request body | Verified findings as a pull request comment; fixes pushed to the branch | The review reports no verified findings that block. Fixes go back through stages 3 to 5. |
+| 7 | Merge | Darrell. Agents merge only after Darrell starts [decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78) | The checks, the review, the labels | A squash merge on `main` | The merge bar below. |
+| 8 | Main green | The lead agent | The `check` run on the merge commit | Nothing; a red run stops the loop | `gh run list --workflow check.yml --branch main --limit 1` shows success before the next merge. |
+
+Shared code means a package other packages import, `internal/store/schema.go`, a migration, or `cmd/ca/main.go`.
+
+## The merge bar
+
+From [decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78). A pull request is ready to merge only when all of these hold:
+
+- Every check passes, JEV included, and the check on `main` once it exists.
+- A fresh-context `/interrogate` review reports no blockers.
+- A collector change passed a real read-only run.
+- No `needs-darrell` or `darrell:*` label is on it. Those wait for Darrell.
+
+## Any time
+
+| When | Run by | Writes |
+|---|---|---|
+| Darrell corrects a mistake agents repeat | Darrell types `/correct` | A check that fails on the mistake, and a row in [`docs/rules.md`](../rules.md) |
+| Darrell wants to know what changed and what waits on him | Darrell types `/ketchup` | A reply listing each item waiting on him |
+| A session ends | Darrell types `/reflect` | Edits to existing skills from the session's lessons |
+| An agent resumes another session's work | The lead agent follows `.agents/skills/poteto-mode/playbooks/session-pickup.md` | The resume point, then the routed playbook |
+| The verify skill drifts from the code | Darrell types `/maintain-verification-skill` | At most one pull request of proven corrections |
+| Browser-only numbers are due | `read-browser-numbers`; see [`CONTEXT.md`](../../CONTEXT.md) | Typed reads through `ca read` |

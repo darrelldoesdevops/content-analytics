@@ -15,6 +15,7 @@ Routing only. Words follow `GLOSSARY.md`. Rules and what enforces each are in `d
 | `data/` | Clone of the private `content-analytics-data` repo, made by `just setup`; its `CONTEXT.md` says who writes each folder |
 | `docs/rules.md` | The rule-to-enforcer table |
 | `docs/agents/issue-tracker.md` | Issues, the map and research branches on GitHub |
+| `docs/agents/factory.md` | Build work from issue to merge: each stage, the pstack skill that runs it, its check |
 | `docs/decisions-so-far.md` | Seed decisions carried over from the content creation repo |
 | `.agents/skills/` | Skills; `.claude/skills/` symlinks to them |
 
