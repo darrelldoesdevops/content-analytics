@@ -52,13 +52,15 @@ var verifyLayers = []layer{
 }
 
 type pkg struct {
-	ImportPath, Dir                                                                  string
-	Imports, TestImports, XTestImports, GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
+	ImportPath, Dir, Export, ForTest                      string
+	Imports, TestImports, XTestImports, GoFiles, CgoFiles []string
+	ImportMap                                             map[string]string
+	Module                                                *struct{ Path string }
 }
 
-func goList(t *testing.T, tags ...string) []pkg {
+func goList(t *testing.T, flags ...string) []pkg {
 	t.Helper()
-	args := append([]string{"list", "-e", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles"}, tags...)
+	args := append([]string{"list", "-e", "-json=ImportPath,Dir,Export,ForTest,ImportMap,Module,Imports,TestImports,XTestImports,GoFiles,CgoFiles"}, flags...)
 	cmd := testexec.Command(t, "go", append(args, "./...")...)
 	cmd.Dir = filepath.Join("..", "..")
 	var stderr bytes.Buffer
@@ -201,26 +203,17 @@ func TestLayers(t *testing.T) {
 
 func TestCheckIgnore(t *testing.T) {
 	may := []string{"internal/secretfile", "internal/datarepo", "internal/lint"}
-	seen := map[string]bool{}
-	for _, tags := range [][]string{nil, {"-tags", "verify"}} {
-		for _, p := range goList(t, tags...) {
-			if slices.Contains(may, p.ImportPath) {
-				continue
-			}
-			for _, name := range slices.Concat(p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles) {
-				path := filepath.Join(p.Dir, name)
-				if seen[path] {
-					continue
-				}
-				seen[path] = true
-				b, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if bytes.Contains(b, []byte("check-ignore")) {
-					t.Errorf("%s/%s runs git check-ignore; open credential files with secretfile.Open instead", p.ImportPath, name)
-				}
-			}
+	l := moduleFiles(t)
+	for _, f := range l.files {
+		if slices.Contains(may, f.pkg) {
+			continue
+		}
+		b, err := os.ReadFile(l.fset.Position(f.file.Package).Filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte("check-ignore")) {
+			t.Errorf("%s runs git check-ignore; open credential files with secretfile.Open instead", f.rel)
 		}
 	}
 }

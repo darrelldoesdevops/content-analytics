@@ -6,8 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,38 +14,10 @@ import (
 
 func TestStrayComments(t *testing.T) {
 	t.Run("the module has none", func(t *testing.T) {
-		root := filepath.Join("..", "..")
-		fset := token.NewFileSet()
-		checked := 0
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				name := d.Name()
-				if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "data") {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") {
-				return nil
-			}
-			f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
-			if err != nil {
-				return err
-			}
-			checked++
-			for _, stray := range strayComments(fset, f) {
+		for _, f := range moduleFiles(t).files {
+			for _, stray := range strayComments(f.fset, f.file) {
 				t.Error(stray)
 			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if checked < 5 {
-			t.Fatalf("checked only %d Go files; the walk is not reaching the module", checked)
 		}
 	})
 
