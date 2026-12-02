@@ -366,10 +366,16 @@ func documented(q url.Values) error {
 		return fmt.Errorf("startDate, endDate and metrics are required")
 	}
 	metrics := strings.Split(q.Get("metrics"), ",")
+	if len(slices.Compact(slices.Sorted(slices.Values(metrics)))) != len(metrics) {
+		return fmt.Errorf("metrics %s names one twice", q.Get("metrics"))
+	}
 	var filters []string
 	if q.Get("filters") != "" {
 		for _, f := range strings.Split(q.Get("filters"), ";") {
-			name, _, _ := strings.Cut(f, "==")
+			name, value, _ := strings.Cut(f, "==")
+			if value == "" {
+				return fmt.Errorf("filter %s has no value", name)
+			}
 			filters = append(filters, name)
 		}
 	}
