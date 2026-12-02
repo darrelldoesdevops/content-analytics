@@ -65,6 +65,17 @@ var reelNumbers = map[string]content.Metric{
 	"reposts":                        "reposts",
 }
 
+// Numbers are the Post numbers the collector keeps from ReelMetrics.
+func Numbers() []content.Metric {
+	var out []content.Metric
+	for _, m := range ReelMetrics {
+		if n := reelNumbers[m]; n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 var accountNumbers = map[string]string{"views": "views", "reach": "accounts_reached", "total_interactions": "interactions"}
 
 func init() { raw.RegisterParser(Source, Parse) }

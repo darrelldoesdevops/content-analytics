@@ -27,6 +27,20 @@ func TestHelp(t *testing.T) {
 	}
 }
 
+func TestUsageLines(t *testing.T) {
+	for _, start := range []string{"pass:", "link gives", "due --browser", "serve answers", "launchd/install.sh"} {
+		var found []string
+		for _, line := range strings.Split(usage, "\n") {
+			if strings.Contains(line, start) && !strings.HasPrefix(line, "  ca ") {
+				found = append(found, line)
+			}
+		}
+		if len(found) != 1 || !strings.HasPrefix(found[0], start) {
+			t.Errorf("want one usage line starting %q, got %q", start, found)
+		}
+	}
+}
+
 func TestSameInstant(t *testing.T) {
 	t.Run("a read that replaces one entered in the same instant gets its own name", func(t *testing.T) {
 		data := t.TempDir()

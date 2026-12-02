@@ -138,7 +138,7 @@ var metrics = []MetricInfo{
 	{"comments", "count", "Comments.", everywhere},
 	{"shares", "count", "Shares. YouTube gives these only as daily totals.", everywhere},
 	{"saves", "count", "Saves (TikTok favorites, Instagram saved).", []Platform{TikTok, Instagram}},
-	{"profile_visits_attributed", "count", "Profile visits the platform credits to this Post. Instagram Reels have none.", []Platform{TikTok}},
+	{"profile_visits_attributed", "count", "Profile visits the platform credits to this Post. Instagram: the Profile visits row under Profile activity in the Reel's web View insights, when shown; never the Profile activity total.", []Platform{TikTok, Instagram}},
 	{"follows_attributed", "count", "Follows or subscribers the platform credits to this Post. Instagram shows it in the app only.", everywhere},
 	{"average_watch_seconds", "seconds", "Average time watched per view.", everywhere},
 	{"reposts", "count", "Reposts (Instagram).", []Platform{Instagram}},
