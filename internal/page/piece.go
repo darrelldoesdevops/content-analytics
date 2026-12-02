@@ -12,13 +12,13 @@ import (
 )
 
 type pieceScreen struct {
-	AsOf          *string            `json:"as_of"`
-	Piece         pieceRef           `json:"piece"`
-	Labels        map[string]*string `json:"labels"`
-	LabelsMissing string             `json:"labels_missing,omitempty"`
-	CheckIns      []string           `json:"check_ins"`
-	Posts         []postGrid         `json:"posts"`
-	Packaging     []packagingRead    `json:"packaging"`
+	AsOf          *string               `json:"as_of"`
+	Piece         pieceRef              `json:"piece"`
+	Labels        map[string]*string    `json:"labels"`
+	LabelsMissing content.MissingReason `json:"labels_missing,omitzero"`
+	CheckIns      []string              `json:"check_ins"`
+	Posts         []postGrid            `json:"posts"`
+	Packaging     []packagingRead       `json:"packaging"`
 }
 
 type pieceRef struct {
@@ -45,21 +45,21 @@ type gridCell struct {
 }
 
 type number struct {
-	Metric              string   `json:"metric"`
-	Unit                string   `json:"unit"`
-	PerView             bool     `json:"per_view,omitempty"`
-	Value               *float64 `json:"value"`
-	ValueMissing        string   `json:"value_missing,omitempty"`
-	ReadAt              *string  `json:"read_at,omitempty"`
-	AgeReadHours        *float64 `json:"age_read_hours,omitempty"`
-	Late                *bool    `json:"late,omitempty"`
-	Source              string   `json:"source,omitempty"`
-	Baseline            *float64 `json:"baseline"`
-	BaselinePosts       int      `json:"baseline_posts"`
-	BaselineType        *string  `json:"baseline_type"`
-	BaselineTypeMissing string   `json:"baseline_type_missing,omitempty"`
-	Multiple            *float64 `json:"multiple"`
-	MultipleMissing     string   `json:"multiple_missing,omitempty"`
+	Metric              string                `json:"metric"`
+	Unit                content.Unit          `json:"unit"`
+	PerView             bool                  `json:"per_view,omitempty"`
+	Value               *float64              `json:"value"`
+	ValueMissing        content.MissingReason `json:"value_missing,omitzero"`
+	ReadAt              *string               `json:"read_at,omitempty"`
+	AgeReadHours        *float64              `json:"age_read_hours,omitempty"`
+	Late                *bool                 `json:"late,omitempty"`
+	Source              string                `json:"source,omitempty"`
+	Baseline            *float64              `json:"baseline"`
+	BaselinePosts       int                   `json:"baseline_posts"`
+	BaselineType        *string               `json:"baseline_type"`
+	BaselineTypeMissing content.MissingReason `json:"baseline_type_missing,omitzero"`
+	Multiple            *float64              `json:"multiple"`
+	MultipleMissing     content.MissingReason `json:"multiple_missing,omitzero"`
 }
 
 type packagingRead struct {
@@ -130,7 +130,7 @@ func pieceLabels(tx *sql.Tx, out *pieceScreen) error {
 		}
 		return nil
 	}
-	out.LabelsMissing = "not registered"
+	out.LabelsMissing = content.MissingNotRegistered
 	return nil
 }
 
@@ -151,7 +151,7 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 	for _, m := range multiples {
 		judged[[2]string{m.CheckIn, m.Metric}] = m
 	}
-	units := map[string]string{}
+	units := map[string]content.Unit{}
 	for _, m := range content.Metrics() {
 		units[string(m.Name)] = m.Unit
 	}
@@ -180,7 +180,7 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 				if !platform.Has(pv.Of) {
 					continue
 				}
-				n := number{Metric: string(pv.Name), Unit: "percent", PerView: true}
+				n := number{Metric: string(pv.Name), Unit: content.UnitPercent, PerView: true}
 				if m, ok := judged[[2]string{c.Name, string(pv.Name)}]; ok {
 					v := m.Value
 					n.Value = &v
@@ -188,7 +188,7 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 				} else {
 					why := missing
 					if readIn(obs, c.Name, "views") && readIn(obs, c.Name, string(pv.Of)) {
-						why = noViews
+						why = content.MissingNoViews
 					}
 					n.ValueMissing, n.MultipleMissing = why, why
 				}
@@ -212,12 +212,12 @@ func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
 func judge(n *number, m store.MultipleRow) {
 	n.Baseline, n.BaselinePosts = m.Baseline, m.BaselinePosts
 	if m.BaselineType == "" {
-		n.BaselineTypeMissing = content.TypeUnknown
+		n.BaselineTypeMissing = content.MissingTypeUnknown
 	} else {
 		n.BaselineType = &m.BaselineType
 	}
 	if m.Multiple == nil {
-		n.MultipleMissing = noBaseline
+		n.MultipleMissing = content.MissingNoBaseline
 		return
 	}
 	x := round(*m.Multiple)

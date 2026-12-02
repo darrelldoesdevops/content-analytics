@@ -174,7 +174,7 @@ func read(fs *flag.FlagSet, data *string, args []string, out *printer, now time.
 			if err != nil || !ok {
 				return fmt.Errorf("--%s %q is not a number", name, s)
 			}
-			if m.Unit == "count" && v != math.Trunc(v) {
+			if m.Unit == content.UnitCount && v != math.Trunc(v) {
 				return fmt.Errorf("--%s %s: a count is a whole number", name, s)
 			}
 			nums.Set(m.Name, v)
@@ -615,7 +615,7 @@ func show(out *printer, data, filter string, now time.Time) error {
 	}
 
 	for i, p := range posts {
-		origin := "no publish time"
+		origin := content.MissingNoPublishTime.String()
 		if p.Origin != nil {
 			when := p.Origin.In(content.Pacific).Format("Mon Jan 2 15:04 MST")
 			origin = "published " + when
@@ -679,7 +679,7 @@ func multiplesTable(out *printer, db *sql.DB, post store.PostRow) error {
 			}
 			baseline = fmt.Sprintf("%s%s (%d %s)", decimal(*r.Baseline), unit, r.BaselinePosts, noun)
 		}
-		multiple := "no baseline yet"
+		multiple := content.MissingNoBaseline.String()
 		if r.Multiple != nil {
 			multiple = times(*r.Multiple)
 		}

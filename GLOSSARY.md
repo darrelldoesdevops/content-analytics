@@ -32,6 +32,14 @@ _Avoid_: Window, range, period
 One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A read taken more than 48 hours, 9 days or 35 days after publishing does not count for the 24-hour, 7-day or 28-day Check-in; if nothing was read in time, that Check-in stays missing. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point
 
+**Missing reason**:
+Why a number is missing, shown beside it, from a fixed list: `not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown` or `never read` (a source with no read at all, in `ca pass`). Only a checkout day Vercel refused gives Vercel's own words instead. A new reason joins the list in code and here first.
+_Avoid_: missed, as read
+
+**Unit**:
+What a number or time is measured in, from a fixed list: `count`, `seconds`, `hours`, `days`, `percent` (0-100), `times`, `views per day`, `UTC, RFC 3339`, `UTC, RFC 3339 with fractions`, `YYYY-MM-DD, Pacific`, `JSON array` or `JSON array of YYYY-MM-DD`. A contract column may instead point to another column's unit: `metrics.unit`, `metrics.unit, or percent for a per-view rate`, `same as value` or `unit`. A new unit joins the list in code and here first.
+_Avoid_: as read, free text
+
 **Raw read**:
 One reading of a **Post**'s numbers from a **Platform**, the checkout or Darrell's typing: a row in the store's insert-only `raw_reads` table, which is the record. A wrong read is never edited; a later read replaces it. The response it came from is archived under `data/raw/` exactly as it arrived. **Observations** are worked out from Raw reads.
 _Avoid_: Raw file, export, dump, snapshot

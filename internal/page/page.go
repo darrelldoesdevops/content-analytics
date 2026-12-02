@@ -6,11 +6,13 @@
 // advice or flags.
 //
 // A number that is missing is JSON null, and the field beside it named
-// <field>_missing says why, always one of: "not yet read", "past limit",
+// <field>_missing says why, one of: "not yet read", "past limit",
 // "no baseline yet", "no publish time" (the Post's age is unknown), "views is
 // 0" (a per-view rate with nothing to divide by), "not registered" (a Piece
 // with no Labels) or "type unknown" (a Post whose type is unknown, so its
-// Baseline takes every Post on the Platform). A missing number is never 0.
+// Baseline takes every Post on the Platform). The one exception is a checkout
+// day Vercel refused, whose reason is Vercel's own words. A missing number is
+// never 0. The reasons are content.MissingReason values.
 //
 // A judged number's baseline_type names the Posts its Baseline takes: short,
 // long_form or live. It is null until the number is read.
@@ -28,14 +30,6 @@ import (
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
-)
-
-const (
-	notYetRead    = "not yet read"
-	pastLimit     = "past limit"
-	noPublishTime = "no publish time"
-	noBaseline    = "no baseline yet"
-	noViews       = "views is 0"
 )
 
 var errNotFound = errors.New("not found")
@@ -108,14 +102,14 @@ func when(t *time.Time) *string {
 
 func round(v float64) float64 { return math.Round(v*100) / 100 }
 
-func missingReason(c content.CheckIn, due *time.Time, now time.Time) string {
+func missingReason(c content.CheckIn, due *time.Time, now time.Time) content.MissingReason {
 	switch {
 	case due == nil:
-		return noPublishTime
+		return content.MissingNoPublishTime
 	case c.SpanDue(*due).At(now) == content.PastLimit:
-		return pastLimit
+		return content.MissingPastLimit
 	default:
-		return notYetRead
+		return content.MissingNotYetRead
 	}
 }
 

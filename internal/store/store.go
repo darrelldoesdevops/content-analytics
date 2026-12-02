@@ -341,13 +341,13 @@ func loadCatalog(tx *sql.Tx) error {
 			return err
 		}
 		for _, c := range t.columns {
-			if _, err := tx.Exec(`INSERT INTO contract_columns (table_name, column_name, meaning, unit) VALUES (?, ?, ?, ?)`, t.name, c.name, c.meaning, nullable(c.unit)); err != nil {
+			if _, err := tx.Exec(`INSERT INTO contract_columns (table_name, column_name, meaning, unit) VALUES (?, ?, ?, ?)`, t.name, c.name, c.meaning, nullable(c.unit.String())); err != nil {
 				return err
 			}
 		}
 	}
 	for _, m := range content.Metrics() {
-		if _, err := tx.Exec(`INSERT INTO metrics (name, unit, meaning) VALUES (?, ?, ?)`, string(m.Name), m.Unit, m.Meaning); err != nil {
+		if _, err := tx.Exec(`INSERT INTO metrics (name, unit, meaning) VALUES (?, ?, ?)`, string(m.Name), m.Unit.String(), m.Meaning); err != nil {
 			return err
 		}
 		for _, p := range m.On {
@@ -367,7 +367,7 @@ func loadCatalog(tx *sql.Tx) error {
 		}
 	}
 	for _, pv := range content.PerViews() {
-		if _, err := tx.Exec(`INSERT INTO per_view_metrics (name, numerator, unit, meaning) VALUES (?, ?, 'percent', ?)`, string(pv.Name), string(pv.Of), pv.Meaning); err != nil {
+		if _, err := tx.Exec(`INSERT INTO per_view_metrics (name, numerator, unit, meaning) VALUES (?, ?, ?, ?)`, string(pv.Name), string(pv.Of), content.UnitPercent.String(), pv.Meaning); err != nil {
 			return err
 		}
 	}
@@ -377,7 +377,7 @@ func loadCatalog(tx *sql.Tx) error {
 			high = *b.High
 		}
 		if _, err := tx.Exec(`INSERT INTO benchmarks (name, metric, applies_to, relation, low, high, unit, as_written, source, reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			b.Name, nullable(string(b.Metric)), nullable(b.AppliesTo), b.Relation, b.Low, high, b.Unit, b.AsWritten, b.Source, nullable(b.Reference)); err != nil {
+			b.Name, nullable(string(b.Metric)), nullable(b.AppliesTo), b.Relation, b.Low, high, b.Unit.String(), b.AsWritten, b.Source, nullable(b.Reference)); err != nil {
 			return err
 		}
 	}

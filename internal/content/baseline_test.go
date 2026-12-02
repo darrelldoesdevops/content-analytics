@@ -239,7 +239,7 @@ func TestBenchmarks(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, b := range Benchmarks() {
-		if b.Unit == "" || b.AsWritten == "" {
+		if b.Unit == (Unit{}) || b.AsWritten == "" {
 			t.Errorf("%s has no unit or wording: %+v", b.Name, b)
 		}
 		if b.Source != want[b.Name] {

@@ -158,7 +158,7 @@ func pushIfAhead(data string, push bool, out *printer, err error) error {
 
 func sourceLine(date string, s runs.Source) string {
 	if s.Status == runs.Skipped {
-		last := "never read"
+		last := content.MissingNeverRead.String()
 		if days, ok := s.DaysUnread(date); ok {
 			last = fmt.Sprintf("last read %s, %d day(s) unread", s.LastReadOn, days)
 		}

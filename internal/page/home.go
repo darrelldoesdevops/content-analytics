@@ -23,42 +23,42 @@ type homeScreen struct {
 }
 
 type pace struct {
-	FromDay                string     `json:"from_day"`
-	ThroughDay             *string    `json:"through_day"`
-	AsOf                   *string    `json:"as_of"`
-	Visitors               *float64   `json:"visitors"`
-	VisitorsMissing        string     `json:"visitors_missing,omitempty"`
-	Pageviews              *float64   `json:"pageviews"`
-	PageviewsMissing       string     `json:"pageviews_missing,omitempty"`
-	GoalVisitors           int        `json:"goal_visitors"`
-	DaysCounted            *float64   `json:"days_counted"`
-	DaysCountedMissing     string     `json:"days_counted_missing,omitempty"`
-	VisitorsPerDay         *float64   `json:"visitors_per_day"`
-	VisitorsPerDayMissing  string     `json:"visitors_per_day_missing,omitempty"`
-	PageviewsPerDay        *float64   `json:"pageviews_per_day"`
-	PageviewsPerDayMissing string     `json:"pageviews_per_day_missing,omitempty"`
-	Basis                  *string    `json:"basis"`
-	DaysMissing            []string   `json:"days_missing"`
-	IncludesOwnTraffic     bool       `json:"includes_own_traffic"`
-	Benchmark              *benchmark `json:"benchmark"`
-	ByDay                  []visitDay `json:"by_day"`
+	FromDay                string                `json:"from_day"`
+	ThroughDay             *string               `json:"through_day"`
+	AsOf                   *string               `json:"as_of"`
+	Visitors               *float64              `json:"visitors"`
+	VisitorsMissing        content.MissingReason `json:"visitors_missing,omitzero"`
+	Pageviews              *float64              `json:"pageviews"`
+	PageviewsMissing       content.MissingReason `json:"pageviews_missing,omitzero"`
+	GoalVisitors           int                   `json:"goal_visitors"`
+	DaysCounted            *float64              `json:"days_counted"`
+	DaysCountedMissing     content.MissingReason `json:"days_counted_missing,omitzero"`
+	VisitorsPerDay         *float64              `json:"visitors_per_day"`
+	VisitorsPerDayMissing  content.MissingReason `json:"visitors_per_day_missing,omitzero"`
+	PageviewsPerDay        *float64              `json:"pageviews_per_day"`
+	PageviewsPerDayMissing content.MissingReason `json:"pageviews_per_day_missing,omitzero"`
+	Basis                  *string               `json:"basis"`
+	DaysMissing            []string              `json:"days_missing"`
+	IncludesOwnTraffic     bool                  `json:"includes_own_traffic"`
+	Benchmark              *benchmark            `json:"benchmark"`
+	ByDay                  []visitDay            `json:"by_day"`
 }
 
 type benchmark struct {
-	Name      string   `json:"name"`
-	Low       float64  `json:"low"`
-	High      *float64 `json:"high"`
-	Unit      string   `json:"unit"`
-	AsWritten string   `json:"as_written"`
-	Source    string   `json:"source"`
+	Name      string       `json:"name"`
+	Low       float64      `json:"low"`
+	High      *float64     `json:"high"`
+	Unit      content.Unit `json:"unit"`
+	AsWritten string       `json:"as_written"`
+	Source    string       `json:"source"`
 }
 
 type visitDay struct {
-	Day              string   `json:"day"`
-	Visitors         *float64 `json:"visitors"`
-	VisitorsMissing  string   `json:"visitors_missing,omitempty"`
-	Pageviews        *float64 `json:"pageviews"`
-	PageviewsMissing string   `json:"pageviews_missing,omitempty"`
+	Day              string                `json:"day"`
+	Visitors         *float64              `json:"visitors"`
+	VisitorsMissing  content.MissingReason `json:"visitors_missing,omitzero"`
+	Pageviews        *float64              `json:"pageviews"`
+	PageviewsMissing content.MissingReason `json:"pageviews_missing,omitzero"`
 }
 
 type dueRead struct {
@@ -96,12 +96,12 @@ type pieceLine struct {
 }
 
 type skipped struct {
-	Source            string  `json:"source"`
-	SkippedOn         string  `json:"skipped_on"`
-	Reason            string  `json:"reason"`
-	LastReadOn        *string `json:"last_read_on"`
-	DaysUnread        *int    `json:"days_unread"`
-	DaysUnreadMissing string  `json:"days_unread_missing,omitempty"`
+	Source            string                `json:"source"`
+	SkippedOn         string                `json:"skipped_on"`
+	Reason            string                `json:"reason"`
+	LastReadOn        *string               `json:"last_read_on"`
+	DaysUnread        *int                  `json:"days_unread"`
+	DaysUnreadMissing content.MissingReason `json:"days_unread_missing,omitzero"`
 }
 
 const lastPieces = 10
@@ -141,11 +141,15 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 	p := pace{FromDay: pacificDay(content.CheckoutFrom), GoalVisitors: content.CheckoutGoal, DaysMissing: []string{}, IncludesOwnTraffic: true, ByDay: []visitDay{}}
 	var b benchmark
 	var high sql.NullFloat64
-	err := tx.QueryRow(`SELECT name, low, high, unit, as_written, source FROM benchmarks WHERE name = 'checkout views'`).Scan(&b.Name, &b.Low, &high, &b.Unit, &b.AsWritten, &b.Source)
+	var unit string
+	err := tx.QueryRow(`SELECT name, low, high, unit, as_written, source FROM benchmarks WHERE name = 'checkout views'`).Scan(&b.Name, &b.Low, &high, &unit, &b.AsWritten, &b.Source)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return p, err
 	}
 	if err == nil {
+		if b.Unit, err = content.ParseUnit(unit); err != nil {
+			return p, err
+		}
 		if high.Valid {
 			b.High = &high.Float64
 		}
@@ -170,9 +174,9 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 			return p, err
 		}
 	}
-	p.Visitors, p.VisitorsMissing = nullable(visitors, notYetRead)
-	p.Pageviews, p.PageviewsMissing = nullable(pageviews, notYetRead)
-	p.DaysCountedMissing = notYetRead
+	p.Visitors, p.VisitorsMissing = nullable(visitors, content.MissingNotYetRead)
+	p.Pageviews, p.PageviewsMissing = nullable(pageviews, content.MissingNotYetRead)
+	p.DaysCountedMissing = content.MissingNotYetRead
 	if asOf.Valid {
 		end, err := time.Parse(time.RFC3339, asOf.String)
 		if err != nil {
@@ -181,15 +185,15 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 		p.AsOf = when(&end)
 		if days := end.Sub(content.CheckoutFrom).Hours()/24 - float64(len(p.DaysMissing)); days > 0 {
 			d := round(days)
-			p.DaysCounted, p.DaysCountedMissing = &d, ""
+			p.DaysCounted, p.DaysCountedMissing = &d, content.MissingReason{}
 			p.VisitorsPerDay, p.PageviewsPerDay = perDay(p.Visitors, days), perDay(p.Pageviews, days)
 		}
 	}
 	if p.VisitorsPerDay == nil {
-		p.VisitorsPerDayMissing = notYetRead
+		p.VisitorsPerDayMissing = content.MissingNotYetRead
 	}
 	if p.PageviewsPerDay == nil {
-		p.PageviewsPerDayMissing = notYetRead
+		p.PageviewsPerDayMissing = content.MissingNotYetRead
 	}
 
 	rows, err := tx.Query(`SELECT from_day, visitors, pageviews, reason FROM checkout_visits WHERE span = 'day' ORDER BY from_day`)
@@ -203,9 +207,9 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 		if err := rows.Scan(&d.Day, &visitors, &pageviews, &reason); err != nil {
 			return p, err
 		}
-		why := notYetRead
+		why := content.MissingNotYetRead
 		if reason.Valid {
-			why = reason.String
+			why = content.RefusedBy(reason.String)
 		}
 		d.Visitors, d.VisitorsMissing = nullable(visitors, why)
 		d.Pageviews, d.PageviewsMissing = nullable(pageviews, why)
@@ -214,11 +218,11 @@ func checkoutPace(tx *sql.Tx) (pace, error) {
 	return p, rows.Err()
 }
 
-func nullable(v sql.NullFloat64, why string) (*float64, string) {
+func nullable(v sql.NullFloat64, why content.MissingReason) (*float64, content.MissingReason) {
 	if !v.Valid {
 		return nil, why
 	}
-	return &v.Float64, ""
+	return &v.Float64, content.MissingReason{}
 }
 
 func perDay(total *float64, days float64) *float64 {
@@ -426,7 +430,7 @@ func sourcesSkipped(tx *sql.Tx, now time.Time) ([]skipped, error) {
 			return nil, err
 		}
 		if !last.Valid {
-			s.DaysUnreadMissing = notYetRead
+			s.DaysUnreadMissing = content.MissingNotYetRead
 			out = append(out, s)
 			continue
 		}

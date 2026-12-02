@@ -162,7 +162,7 @@ func CheckInStatus(c content.CheckIn, obs []ObservationRow, now time.Time) (stat
 	}
 	switch {
 	case due == nil:
-		status = "no publish time"
+		status = content.MissingNoPublishTime.String()
 	case read == exists:
 		status = "read"
 	case read > 0:
