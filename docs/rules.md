@@ -6,6 +6,7 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
 |---|---|---|
 | No tracked file matches `.gitignore`: credentials (`.env`, `client_secret*.json`, `.yt-token*.json`), the Chrome profile (`.chrome-profile/`), or `data/` | `just check` (`git ls-files --cached --ignored`) | The tracked paths and `git rm --cached` |
 | `AGENTS.md` stays routing only, at most 60 lines | `just check` | The line count |
+| Agent docs point at what exists (`AGENTS.md` listed 3 of 12 commands, a `tiktok` package and a moved file until #94). In `AGENTS.md`, `CONTEXT.md` and `docs/agents/*.md`, a code span whose first folder git tracks, or a name in a `Path` column, is a tracked file or folder or a glob matching one (`<x>` counts as `*`). In any tracked `.md`, a code span `ca <word>` names a command registered with `addCommand` in `cmd/ca`, or `help`. In `docs/agents/factory.md`, a skill (a code span in a table under a heading about skills, a `/name` in a table, or a code span followed by "skill") has `.agents/skills/<name>/SKILL.md`. Fenced blocks and URLs are skipped | `just check` (`go test ./...`: `TestDocsPointAtWhatExists` in `internal/lint/docrefs_test.go`) | Each file:line, the span, and the registered commands or the fix |
 | Go files are gofmt-formatted | `just check` (`gofmt -l`) | The unformatted files |
 | Go code passes `go vet` | `just check` | vet's findings |
 | Go code passes golangci-lint's standard linters | `just check` (`golangci-lint run`) | The linter's findings |
