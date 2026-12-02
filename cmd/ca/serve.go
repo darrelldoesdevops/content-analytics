@@ -20,7 +20,7 @@ import (
 func init() {
 	addCommand("serve", command{
 		synopsis: "ca serve [--port N]",
-		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}",
+		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home, /api/pieces/{piece} and the Batch read, /api/batches/{batch}/check-ins/{check_in} and .../labels",
 		line:     110,
 		noteLine: 60,
 		run:      serve,

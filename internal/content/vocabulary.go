@@ -72,6 +72,7 @@ var (
 	MissingNotRegistered = listReason("not registered")
 	MissingTypeUnknown   = listReason("type unknown")
 	MissingNeverRead     = listReason("never read")
+	MissingTooFew        = listReason("too few")
 )
 
 func listReason(text string) MissingReason {

@@ -1,11 +1,12 @@
 # Serve
 
-`ca serve` answers the decision page's home screen and Piece screen as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`), never `0`.
+`ca serve` answers the decision page's home screen, Piece screen and Batch read as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`, `too few`), never `0`.
 
 ## Sub-features
 
 - `serve-home` (`GET /api/home`): checkout pace (visitors since November 23 against 1,000, per day, Maria's `checkout views` Benchmark, each day), what is due now (Batch Check-ins whose last Post has passed the Check-in's age and that have no Call, and YouTube packaging reads while the Check-in's Span is open), the upcoming Batch Check-ins, the latest Batch's Posts by Check-in status, the last 10 Pieces, and each source the last pass skipped with its reason and days unread.
 - `serve-piece` (`GET /api/pieces/{piece}`): a Posts × Check-ins grid; each number with its Baseline, `baseline_type` (`short`, `long_form` or `live`; `null` with `type unknown` for an untyped Post) and Multiple or `no baseline yet`, its read time, the age it was actually read at, and `late` once read past halfway from the Check-in's age to its limit. Beside the grid: the Piece's Batch, its Labels (or `null`, `not registered`) and its packaging numbers.
+- `serve-batch-read` (`GET /api/batches/{batch}/check-ins/{check_in}`, 7d or 28d): step 1, "which Posts worked?". Each Post's numbers lead with its Piece's Job's metrics (growth: views, follows per view; trust: saves, shares and comments per view, completion; sales: profile visits and comments per view), then every other metric with a read; each with its Multiple, `late` and the Benchmarks beside it. Also this Batch's median against the previous Batch's per Platform and metric, and checkout visits during the Batch's publish days. `.../labels` is step 2, "which Labels keep working?": each Label value's Post count and median Multiple per metric across all history, `too few` under 4 Posts, and `dimensions_skipped` for a Label with one value on every compared Piece.
 - `serve-local` listens on `127.0.0.1` only; `--port 0` picks a free port and the first line says which.
 
 ## How to get to it (user POV)
@@ -46,9 +47,28 @@ URL=$(grep -o 'http://127.0.0.1:[0-9]*' "$RUN/evidence/serve-log.txt")
 - **Not found.** `curl -s -w '%{http_code}' "$URL/api/pieces/nope"` ends `404`.
 - **Stop.** `kill -INT $SERVE_PID; wait $SERVE_PID; echo "exit=$?"` gives `exit=0`.
 
+### Batch read
+
+Seed a fresh scratch clone (`scratch-data.sh`) with a Batch registered after a checkout read:
+
+```bash
+export CA_NOW="2026-04-20 09:00"
+"$RUN/ca" import-sheet testdata/t02-sheet.csv --batch t02 --no-push --data "$DATA"
+"$RUN/ca" import-sheet testdata/t03-sheet.csv --batch t03 --no-push --data "$DATA"
+CA_NOW="2026-11-27 09:00" "$RUN/ca" pass --checkout-fake testdata/checkout/vercel --no-push --data "$DATA"
+export CA_NOW="2026-12-05 09:00"
+"$RUN/ca" import-sheet testdata/t05-sheet.csv --batch t05 --no-push --data "$DATA"
+"$RUN/ca" register testdata/t05 --no-push --data "$DATA"
+```
+
+Start `ca serve --port 0` as above (still `CA_NOW="2026-12-05 09:00"`), then `B="$URL/api/batches/t05/check-ins/7d"`:
+
+- **Step 1.** `curl -s "$B" | jq -c '.posts[] | [.post, .job, ([.numbers[].metric] | .[:2])]'` shows R1 `growth` `["views","follows_per_view"]`, R2 `trust` `["saves_per_view","shares_per_view"]`, R5 tiktok `sales` `["profile_visits_per_view","comments_per_view"]`. `.previous_batch` is `t03`; the tiktok views median is `2750` over 6 Posts against `3825` over 2. `.checkout_visits` covers 2026-11-23 to 2026-11-25 with `visitors` `53`. R6 views is `late` `true`.
+- **Step 2.** `curl -s "$B/labels" | jq -c '[.groups[] | select(.dimension=="job" and .metric=="views")]'` gives growth 4 Posts at `1.32`, and sales and trust 1 Post each with `"median_multiple": null, "median_multiple_missing": "too few"`. `.dimensions_skipped` is `[{"dimension":"opening","value":"as-is"}]`.
+
 ## Gotchas
 
 - `CA_NOW` is read once when `ca serve` starts; restart it to judge at another clock.
 - What is due depends on the clock: the fixtures are dated January to March 2026 and the checkout fixtures November 2026, so no single clock shows everything.
-- The routes a due read opens (`/api/batches/...`, `/api/posts/.../packaging/...`) are answered by the decision routes issue; until then they are 404.
+- The packaging route a due read opens (`/api/posts/.../packaging/...`) is #105; until then it is 404.
 - Kill the server before Cleanup; it is the one thing a drive leaves running.
