@@ -1,0 +1,2 @@
+{"filename": "AGENTS.md", "status": "modified", "changes": 1, "patch": "@@ -40,3 +40,4 @@ Routing only. Words follow `GLOSSARY.md`. Rules and what enforces each are in `d\n - Merge a pull request or push to `main`. Darrell merges.\n - Start build work from a schedule. Pick up `ready-for-agent` issues only in a session Darrell has open; see `docs/agents/issue-tracker.md`.\n - Commit credentials, the Chrome profile or `data/`.\n+# extra"}
+{"filename": "docs/latin1.txt", "status": "added", "changes": 1, "patch": "@@ -0,0 +1 @@\n+café"}

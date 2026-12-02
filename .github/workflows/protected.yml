@@ -1,12 +1,15 @@
 name: protected
 
+# pull_request_target runs main's copy of this file and of .github/scripts/protected.py,
+# so a pull request cannot switch its own labelling off. Never check out or run the
+# pull request's code here: its files and patches come only from the GitHub API.
 on:
-  pull_request:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
   pull-requests: write
-  issues: write
 
 concurrency:
   group: protected-${{ github.event.pull_request.number }}
@@ -18,65 +21,45 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-      - name: Flag protected paths for Darrell
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Label protected paths by category for Darrell
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          list=.github/protected-paths.txt
           marker='<!-- protected-paths -->'
-          label=needs-darrell
+          tmp=$RUNNER_TEMP
 
-          # Base and head lists together, so a pull request can't drop a pattern to dodge it.
-          patterns=$({ git show "$BASE:$list" 2>/dev/null || true; cat "$list" 2>/dev/null || true; } \
-            | sed -e 's/#.*//' -e 's/[[:space:]]*$//' | awk 'NF' | sort -u)
-          any=() existing=()
-          while IFS= read -r p; do
-            case $p in
-              existing:*) existing+=(":(glob)${p#existing:}") ;;
-              ?*) any+=(":(glob)$p") ;;
-            esac
-          done <<< "$patterns"
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[]' > "$tmp/files.ndjson"
+          git ls-files > "$tmp/base-files"
+          want=$(python3 .github/scripts/protected.py --comment "$tmp/comment.md" --base-files "$tmp/base-files" \
+            "$tmp/files.ndjson" .github/protected-paths.txt)
+          echo "Labels: ${want:-none}"
 
-          matched=$({
-            if [ ${#any[@]} -gt 0 ]; then
-              git diff --name-only --no-renames "$BASE...$HEAD" -- "${any[@]}"
+          have=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -E '^(darrell:|contract-additive$|needs-darrell$)' || true)
+          while IFS= read -r l; do
+            if [ -n "$l" ] && ! grep -qxF -- "$l" <<< "$want"; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$l" --silent
             fi
-            if [ ${#existing[@]} -gt 0 ]; then
-              git diff --name-only --no-renames --diff-filter=a "$BASE...$HEAD" -- "${existing[@]}"
+          done <<< "$have"
+          while IFS= read -r l; do
+            if [ -n "$l" ] && ! grep -qxF -- "$l" <<< "$have"; then
+              gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$l" --silent
             fi
-          } | sort -u)
+          done <<< "$want"
 
           comment_id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
-          has_label=$(gh api "repos/$REPO/issues/$PR/labels" --jq ".[] | select(.name == \"$label\") | .name")
-
-          if [ -n "$matched" ]; then
-            echo "Protected paths touched:"
-            echo "$matched"
-            body="$marker
-          This pull request touches paths only Darrell approves (\`$list\`):
-
-          $(while IFS= read -r f; do echo "- \`$f\`"; done <<< "$matched")"
-            if [ -z "$has_label" ]; then
-              gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" --silent
-            fi
+          if [ -s "$tmp/comment.md" ]; then
+            cat "$tmp/comment.md"
             if [ -n "$comment_id" ]; then
-              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -f body="$body" --silent
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@"$tmp/comment.md" --silent
             else
-              gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" --silent
+              gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$tmp/comment.md" --silent
             fi
-          else
-            echo "No protected paths touched"
-            if [ -n "$has_label" ]; then
-              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" --silent
-            fi
-            if [ -n "$comment_id" ]; then
-              gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent
-            fi
+          elif [ -n "$comment_id" ]; then
+            gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent
           fi

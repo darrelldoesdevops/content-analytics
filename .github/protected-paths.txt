@@ -1,25 +1,38 @@
-# Paths only Darrell approves. A pull request that changes one gets the
-# needs-darrell label and a comment listing it. Read by .github/workflows/protected.yml.
+# Paths only Darrell approves, one label per section. A pull request that changes
+# one gets that section's label, the needs-darrell summary label, and a comment
+# listing the files. Read by .github/scripts/protected.py from main's .github/workflows/protected.yml.
 #
-# One git glob pathspec per line: * stays inside one folder, **/ crosses folders.
+# One glob per line, matched against each changed file's name and its name before a
+# rename: * stays inside one folder, **/ crosses folders.
 # "existing:" matches only files already on the base branch, so adding one is fine.
+# "tests:" matches an existing test file when any line is removed or changed, code is
+#   added inside an existing function, or the file is deleted or renamed away. Whole new
+#   functions are fine, and so is a pure rename. Any test file in an existing test package
+#   that adds TestMain, init, a Skip or an exit also matches.
+# "additive:" gives contract-additive instead of the section's label while the file
+#   only gains lines (decision #78); contract-additive alone does not add needs-darrell.
 
-# The checks
+[darrell:checks]
 .golangci.*
 justfile
 .github/workflows/**
 .github/protected-paths.txt
-existing:**/*_test.go
 .github/scripts/**
 .github/pull_request_template.md
 internal/lint/big-fixtures.txt
+testdata/protected/**
+**/.gitattributes
 
-# The rules
+[darrell:test-assertion]
+tests:**/*_test.go
+
+[darrell:rules]
 AGENTS.md
 CLAUDE.md
 docs/rules.md
 
-# Credentials and browser-session handling, matched by file name
+# Matched by file name
+[darrell:credentials]
 .gitignore
 .env.example
 **/*credential*
@@ -31,15 +44,16 @@ docs/rules.md
 internal/jev/**
 tools/jev/**
 
-# The decision page's look
+[darrell:page-look]
 internal/page/**/*.css
 internal/page/**/*.html
 internal/page/**/*.tmpl
 
-# Contract tables
-internal/store/schema.go
-internal/store/migrations/**
-testdata/contract.golden
+# testdata/contract.golden holds every contract row, so schema.go and new
+# migrations show there; an applied migration must never change.
+[darrell:contract]
+additive:testdata/contract.golden
+existing:internal/store/migrations/**
 
-# The JEV question bank
+[darrell:jev]
 docs/jev/**
