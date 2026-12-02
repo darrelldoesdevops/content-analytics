@@ -7,9 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
 func fakeJEV(t *testing.T, status int) (*httptest.Server, *atomic.Int32) {
@@ -48,6 +51,24 @@ func jevArgs(t *testing.T, srv *httptest.Server, diff string, extra ...string) [
 		"--api", srv.URL}, extra...)
 }
 
+func pageBankFile(t *testing.T) string {
+	t.Helper()
+	bank, err := jev.LoadBank(filepath.Join("..", "..", "docs", "jev", "questions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank = slices.DeleteFunc(bank, func(q jev.Question) bool { return !strings.HasPrefix(q.ID, "PAGE-") })
+	b, err := json.Marshal(bank)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "questions.json")
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func runJEV(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
@@ -68,7 +89,7 @@ func TestJEV(t *testing.T) {
 	t.Run("a diff matching no question sends nothing and writes no comment", func(t *testing.T) {
 		srv, hits := fakeJEV(t, http.StatusOK)
 		comment := filepath.Join(t.TempDir(), "comment.md")
-		out := mustJEV(t, jevArgs(t, srv, "no-page.diff", "--comment", comment)...)
+		out := mustJEV(t, jevArgs(t, srv, "no-page.diff", "--comment", comment, "--bank", pageBankFile(t))...)
 		if hits.Load() != 0 || !strings.Contains(out, "nothing sent") {
 			t.Errorf("%d calls, output:\n%s", hits.Load(), out)
 		}
@@ -119,4 +140,21 @@ func TestJEV(t *testing.T) {
 			t.Error("a refused request succeeded without --comment")
 		}
 	})
+}
+
+func TestOneThing(t *testing.T) {
+	for _, fixture := range []string{"two-features.diff", "rename.diff"} {
+		t.Run(fixture+" asks PR-001 alone and comments its answer", func(t *testing.T) {
+			srv, hits := fakeJEV(t, http.StatusOK)
+			comment := filepath.Join(t.TempDir(), "comment.md")
+			out := mustJEV(t, jevArgs(t, srv, fixture, "--comment", comment)...)
+			body, err := os.ReadFile(comment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hits.Load() != 1 || !strings.Contains(out, "asking jev-latest: PR-001\n") || !strings.Contains(string(body), "| PR-001 v1 |") {
+				t.Errorf("%d calls, output:\n%s\ncomment:\n%s", hits.Load(), out, body)
+			}
+		})
+	}
 }

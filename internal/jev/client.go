@@ -72,6 +72,7 @@ type Result struct {
 	InputTokens int      `json:"input_tokens"`
 	AskedAt     string   `json:"asked_at"`
 	Cached      bool     `json:"-"`
+	Summarized  bool     `json:"-"`
 }
 
 type apiResponse struct {

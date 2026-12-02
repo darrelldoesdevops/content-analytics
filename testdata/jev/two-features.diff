@@ -1,0 +1,23 @@
+diff --git a/internal/youtube/shorts.go b/internal/youtube/shorts.go
+new file mode 100644
+index 0000000..4a1b2c3
+--- /dev/null
++++ b/internal/youtube/shorts.go
+@@ -0,0 +1,5 @@
++package youtube
++
++func (c *Collector) Shorts(channel string) ([]Read, error) {
++	return c.reads(channel, "SHORTS")
++}
+diff --git a/internal/tiktok/parse_reposts.go b/internal/tiktok/parse_reposts.go
+new file mode 100644
+index 0000000..5d6e7f8
+--- /dev/null
++++ b/internal/tiktok/parse_reposts.go
+@@ -0,0 +1,6 @@
++package tiktok
++
++func parseReposts(raw map[string]any) (int64, bool) {
++	n, ok := raw["repost_count"].(float64)
++	return int64(n), ok
++}

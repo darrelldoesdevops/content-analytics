@@ -1,0 +1,21 @@
+diff --git a/internal/store/posts.go b/internal/store/posts.go
+index 1111111..2222222 100644
+--- a/internal/store/posts.go
++++ b/internal/store/posts.go
+@@ -8,1 +8,1 @@
+-func LoadPosts(db *sql.DB) ([]Post, error) {
++func Posts(db *sql.DB) ([]Post, error) {
+diff --git a/internal/pass/pass.go b/internal/pass/pass.go
+index 3333333..4444444 100644
+--- a/internal/pass/pass.go
++++ b/internal/pass/pass.go
+@@ -40,1 +40,1 @@
+-	posts, err := store.LoadPosts(p.db)
++	posts, err := store.Posts(p.db)
+diff --git a/cmd/ca/show.go b/cmd/ca/show.go
+index 5555555..6666666 100644
+--- a/cmd/ca/show.go
++++ b/cmd/ca/show.go
+@@ -22,1 +22,1 @@
+-	posts, err := store.LoadPosts(db)
++	posts, err := store.Posts(db)

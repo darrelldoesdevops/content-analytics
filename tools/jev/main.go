@@ -79,8 +79,14 @@ func jevCommand(args []string, out *printer) error {
 		for i, q := range req.Asked {
 			ids[i] = q.ID
 		}
+		if req.Summarized {
+			out.printf("the diff is over %d bytes; sending a summary\n", jev.MaxDiff)
+		}
 		out.printf("asking %s: %s\n", jev.Model, strings.Join(ids, ", "))
 		res, err = jevAsk(f, req)
+		if res != nil {
+			res.Summarized = req.Summarized
+		}
 	}
 	if res != nil {
 		tw := tabwriter.NewWriter(out.w, 0, 4, 2, ' ', 0)
