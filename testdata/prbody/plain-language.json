@@ -1,0 +1,8 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Why\nDarrell can now read a pull request without opening the code. Closes #1.\n\n## What changed\n- The check counts words, e.g. here, and skips `pr_body.py. It has periods. Many of them.` plus [the template](https://example.com/a.b/c?d=e.f) and https://example.com/x.y in one sentence that holds exactly twenty-five words, counted by hand.\n- A sentence can wrap\n  over two lines and still count as one.\n\n| Table row | a long cell that runs on with one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty words |\n|---|---|\n\n```\nA fenced line: one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six.\n```\n\n## Scope\nScope is not checked, so this sentence runs on with one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen words.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}

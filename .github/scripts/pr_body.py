@@ -6,12 +6,37 @@ import sys
 HEADINGS = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
 REQUIRED = ["Why", "What changed", "Verification"]
 MAX_LINES = 40
+PROSE = ["Why", "What changed"]
+MAX_WORDS = 25
+PROTECTED = re.compile(r"(`+).+?\1|\]\([^)]*\)|<?https?://[^\s<>)]*[^\s<>).,;:!?]>?|\b(?:e\.g|i\.e|vs|cf)\.", re.I)
+SKIPPED = re.compile(r"\||#+\s|<")
+LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s+")
 JUST_CHECK = re.compile(r"([$>]\s*)?(just check\b.*|0 issues\.|(ok|\?)\s+\S+\s+([\d.]+s|\(cached\)|\[no test files\]))?")
+
+
+def sentences(lines):
+    chunks, chunk = [], []
+    for line in lines + [""]:
+        line = line.strip().lstrip(">").strip()
+        item = LIST_ITEM.match(line)
+        if not line or item or SKIPPED.match(line):
+            chunks.append(" ".join(chunk))
+            chunk = []
+        if item:
+            line = line[item.end():]
+        if line and not SKIPPED.match(line):
+            chunk.append(line)
+    for chunk in chunks:
+        saved = []
+        masked = PROTECTED.sub(lambda m: saved.append(m[0]) or f"\0{len(saved) - 1}\0", chunk)
+        for sentence in re.split(r"(?<=[.!?])\s+", masked):
+            words = sum(bool(re.search(r"\w", w)) for w in sentence.split())
+            yield words, re.sub(r"\0(\d+)\0", lambda m: saved[int(m[1])], sentence)
 
 
 def problems(body):
     body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S).rstrip()
-    found, sections, current, evidence = [], {}, None, []
+    found, sections, current, evidence, prose = [], {}, None, [], {}
     out, visible, fence, depth = [], 0, "", 0
     for text in body.split("\n") if body else []:
         stripped = text.lstrip(" ")
@@ -41,6 +66,8 @@ def problems(body):
             continue
         if current:
             sections.setdefault(current, []).append(opens_fence)
+        if current in PROSE and not (in_fence or opens_fence or in_details):
+            prose.setdefault(current, []).append(text)
         if current == "Verification" and in_fence and fence:
             evidence.append(text.strip())
     out += [f"missing ## {h}" for h in REQUIRED if h not in found]
@@ -51,6 +78,8 @@ def problems(body):
         out.append("## Verification has no fenced code block: add the commands run against testdata/ and their trimmed output")
     elif "Verification" in found and all(JUST_CHECK.fullmatch(line) for line in evidence):
         out.append("## Verification's fenced blocks show only `just check`: add the commands run against testdata/ for each changed feature and their trimmed output")
+    for name, lines in prose.items():
+        out += [f"## {name} has a {n}-word sentence; split it to at most {MAX_WORDS} words: {s}" for n, s in sentences(lines) if n > MAX_WORDS]
     if visible > MAX_LINES:
         out.append(f"the body has {visible} lines outside <details> blocks; the limit is {MAX_LINES}, so move long output into <details>")
     return out

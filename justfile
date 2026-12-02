@@ -31,7 +31,7 @@ check:
         echo "AGENTS.md has $agents_lines lines; keep it routing only, at most 60" >&2
         exit 1
     fi
-    python3 .github/scripts/pr_body.py testdata/prbody/follows-template.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/just-check-passed.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/fenced-just-check.json >/dev/null || { echo "pr_body.py must pass testdata/prbody/follows-template.json and fail just-check-passed.json and fenced-just-check.json" >&2; exit 1; }
+    python3 .github/scripts/pr_body.py testdata/prbody/follows-template.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/just-check-passed.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/fenced-just-check.json >/dev/null && python3 .github/scripts/pr_body.py testdata/prbody/plain-language.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/long-sentence.json >/dev/null || { echo "pr_body.py must pass testdata/prbody/follows-template.json and plain-language.json, and fail just-check-passed.json, fenced-just-check.json and long-sentence.json" >&2; exit 1; }
     if [ -z "$(git ls-files --cached --others --exclude-standard -- '*.go')" ]; then
         echo "just check passed: no Go files yet, so gofmt, go vet, golangci-lint and go test were skipped"
         exit 0

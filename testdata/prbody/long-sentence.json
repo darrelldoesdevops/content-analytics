@@ -1,0 +1,8 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Why\nDarrell can now read a pull request without opening the code.\n\n## What changed\n- The check fails a sentence that runs past the limit because it joins two ideas with and, then keeps adding words until a reader loses the thread.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}

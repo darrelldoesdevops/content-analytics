@@ -1,5 +1,7 @@
+<!-- Write for a reader who has not seen the code. One idea per sentence, at most 20 words. Use active voice. Name things by what they do, not by file or function names. Explain each technical term the first time. The pr-body check fails any sentence over 25 words under Why or What changed. -->
+
 ## Why
-<!-- The problem, in a sentence or two. Closes #N. -->
+<!-- Open with 1–2 sentences on what the change means for Darrell. Then the problem, in a sentence or two. Closes #N. -->
 
 ## What changed
 <!-- What a reviewer will see in the diff, by behaviour rather than by file. -->
