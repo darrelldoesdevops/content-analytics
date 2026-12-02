@@ -15,19 +15,22 @@ import (
 )
 
 type batchScreen struct {
-	AsOf           *string       `json:"as_of"`
-	Batch          string        `json:"batch"`
-	CheckIn        string        `json:"check_in"`
-	DueAt          *string       `json:"due_at"`
-	PreviousBatch  *string       `json:"previous_batch"`
-	Medians        []batchMedian `json:"medians"`
-	CheckoutVisits *checkoutSpan `json:"checkout_visits"`
-	Posts          []batchPost   `json:"posts"`
-	Next           string        `json:"next"`
+	AsOf            *string               `json:"as_of"`
+	Batch           string                `json:"batch"`
+	CheckIn         string                `json:"check_in"`
+	DueAt           *string               `json:"due_at"`
+	PreviousBatch   *string               `json:"previous_batch"`
+	Medians         []batchMedian         `json:"medians"`
+	CheckoutVisits  *checkoutSpan         `json:"checkout_visits"`
+	CheckoutMissing content.MissingReason `json:"checkout_visits_missing,omitzero"`
+	Posts           []batchPost           `json:"posts"`
+	Next            string                `json:"next"`
 }
 
 type batchMedian struct {
 	Platform        string                `json:"platform"`
+	PostType        *string               `json:"post_type"`
+	PostTypeMissing content.MissingReason `json:"post_type_missing,omitzero"`
 	Metric          string                `json:"metric"`
 	Unit            content.Unit          `json:"unit"`
 	Median          float64               `json:"median"`
@@ -76,6 +79,7 @@ type labelGroup struct {
 	Value                 string                `json:"value"`
 	Metric                string                `json:"metric"`
 	Posts                 int                   `json:"posts"`
+	Multiples             int                   `json:"multiples"`
 	MedianMultiple        *float64              `json:"median_multiple"`
 	MedianMultipleMissing content.MissingReason `json:"median_multiple_missing,omitzero"`
 }
@@ -117,7 +121,7 @@ func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, e
 	due := lastDue(posts, batch, c)
 	out := batchScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, DueAt: when(due), Posts: []batchPost{}, Next: batchRoute(batch, c.Name) + "/labels"}
 	out.PreviousBatch = previousBatch(posts, batch)
-	if out.Medians, err = medians(tx, batch, out.PreviousBatch, c.Name); err != nil {
+	if out.Medians, err = medians(tx, posts, batch, out.PreviousBatch, c, now); err != nil {
 		return out, err
 	}
 	var mine []store.PostRow
@@ -128,6 +132,9 @@ func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, e
 	}
 	if out.CheckoutVisits, err = checkoutDuring(tx, mine); err != nil {
 		return out, err
+	}
+	if out.CheckoutVisits == nil {
+		out.CheckoutMissing = content.MissingNoPublishTime
 	}
 	for _, p := range mine {
 		bp, err := postRead(tx, p, c, now)
@@ -228,54 +235,96 @@ func metricOrder() ([]string, map[string]content.Unit) {
 	return names, units
 }
 
-func medians(tx *sql.Tx, batch string, prev *string, checkIn string) ([]batchMedian, error) {
+var postTypes = []content.PostType{content.Short, content.LongForm, content.Live, ""}
+
+type medianKey struct {
+	batch, platform string
+	postType        content.PostType
+	metric          string
+}
+
+func medians(tx *sql.Tx, posts []store.PostRow, batch string, prev *string, c content.CheckIn, now time.Time) ([]batchMedian, error) {
 	previous := ""
 	if prev != nil {
 		previous = *prev
 	}
 	rows, err := tx.Query(`
-		SELECT pc.batch, p.platform, x.metric, x.value
+		SELECT pc.batch, p.platform, COALESCE(p.post_type, ''), x.metric, x.value
 		FROM multiples x JOIN posts p ON p.id = x.post_id JOIN pieces pc ON pc.id = p.piece_id
-		WHERE x.check_in = ? AND pc.batch IN (?, ?)`, checkIn, batch, previous)
+		WHERE x.check_in = ? AND pc.batch IN (?, ?)`, c.Name, batch, previous)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	values := map[[3]string][]float64{}
+	values := map[medianKey][]float64{}
 	for rows.Next() {
-		var b, platform, metric string
+		var k medianKey
 		var v float64
-		if err := rows.Scan(&b, &platform, &metric, &v); err != nil {
+		if err := rows.Scan(&k.batch, &k.platform, &k.postType, &k.metric, &v); err != nil {
 			return nil, err
 		}
-		k := [3]string{b, platform, metric}
 		values[k] = append(values[k], v)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	types, err := store.PostTypes(tx)
+	if err != nil {
+		return nil, err
+	}
 	names, units := metricOrder()
 	out := []batchMedian{}
 	for _, pl := range content.Platforms {
-		for _, m := range names {
-			these := values[[3]string{batch, string(pl), m}]
-			if len(these) == 0 {
-				continue
+		for _, t := range postTypes {
+			for _, m := range names {
+				these := values[medianKey{batch, string(pl), t, m}]
+				if len(these) == 0 {
+					continue
+				}
+				row := batchMedian{Platform: string(pl), Metric: m, Unit: units[m], Median: round(content.Median(these)), Posts: len(these)}
+				if t == "" {
+					row.PostTypeMissing = content.MissingTypeUnknown
+				} else {
+					row.PostType = (*string)(&t)
+				}
+				var before []float64
+				for _, bt := range postTypes {
+					if t == "" || bt == t {
+						before = append(before, values[medianKey{previous, string(pl), bt, m}]...)
+					}
+				}
+				if len(before) > 0 {
+					v := round(content.Median(before))
+					row.Previous, row.PreviousPosts = &v, len(before)
+				} else {
+					row.PreviousMissing = previousMissing(posts, types, previous, pl, t, c, now)
+				}
+				out = append(out, row)
 			}
-			row := batchMedian{Platform: string(pl), Metric: m, Unit: units[m], Median: round(content.Median(these)), Posts: len(these)}
-			switch before := values[[3]string{previous, string(pl), m}]; {
-			case prev == nil:
-				row.PreviousMissing = content.MissingNoBaseline
-			case len(before) == 0:
-				row.PreviousMissing = content.MissingNotYetRead
-			default:
-				v := round(content.Median(before))
-				row.Previous, row.PreviousPosts = &v, len(before)
-			}
-			out = append(out, row)
 		}
 	}
 	return out, nil
+}
+
+func previousMissing(posts []store.PostRow, types map[string]content.PostType, previous string, pl content.Platform, t content.PostType, c content.CheckIn, now time.Time) content.MissingReason {
+	why := content.MissingNoBaseline
+	for _, p := range posts {
+		if previous == "" || p.Batch != previous || p.Platform != string(pl) || (t != "" && types[p.ID] != t) {
+			continue
+		}
+		var due *time.Time
+		if p.Origin != nil {
+			d := c.SpanFrom(*p.Origin).Due
+			due = &d
+		}
+		switch r := missingReason(c, due, now); {
+		case r == content.MissingNotYetRead:
+			return r
+		case r == content.MissingPastLimit || why == content.MissingNoBaseline:
+			why = r
+		}
+	}
+	return why
 }
 
 func checkoutDuring(tx *sql.Tx, posts []store.PostRow) (*checkoutSpan, error) {
@@ -309,7 +358,7 @@ func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, 
 		return labelsScreen{}, err
 	}
 	out := labelsScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, MinPosts: content.MinLabelGroup, Groups: []labelGroup{}, DimensionsSkipped: []skippedDimension{}}
-	rows, err := store.LabelledMultiples(tx, c.Name)
+	rows, err := store.LabelledNumbers(tx, c.Name)
 	if err != nil {
 		return out, err
 	}
@@ -323,14 +372,18 @@ func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, 
 			out.DimensionsSkipped = append(out.DimensionsSkipped, skippedDimension{string(d), v})
 			continue
 		}
+		posts := map[[2]string]int{}
 		multiples := map[[2]string][]float64{}
 		for _, r := range rows {
 			if v, ok := r.Labels[d]; ok {
 				k := [2]string{v, r.Metric}
-				multiples[k] = append(multiples[k], r.Multiple)
+				posts[k]++
+				if r.Multiple != nil {
+					multiples[k] = append(multiples[k], *r.Multiple)
+				}
 			}
 		}
-		keys := slices.Collect(maps.Keys(multiples))
+		keys := slices.Collect(maps.Keys(posts))
 		slices.SortFunc(keys, func(a, b [2]string) int {
 			if c := strings.Compare(a[0], b[0]); c != 0 {
 				return c
@@ -338,10 +391,15 @@ func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, 
 			return slices.Index(names, a[1]) - slices.Index(names, b[1])
 		})
 		for _, k := range keys {
-			g := labelGroup{Dimension: string(d), Value: k[0], Metric: k[1], Posts: len(multiples[k])}
-			if g.Posts < content.MinLabelGroup {
+			g := labelGroup{Dimension: string(d), Value: k[0], Metric: k[1], Posts: posts[k], Multiples: len(multiples[k])}
+			switch {
+			case g.Posts < content.MinLabelGroup:
 				g.MedianMultipleMissing = content.MissingTooFew
-			} else {
+			case g.Multiples == 0:
+				g.MedianMultipleMissing = content.MissingNoBaseline
+			case g.Multiples < content.MinLabelGroup:
+				g.MedianMultipleMissing = content.MissingTooFew
+			default:
 				m := round(content.Median(multiples[k]))
 				g.MedianMultiple = &m
 			}
@@ -355,7 +413,10 @@ func sameEverywhere(pieces map[string]map[content.Dimension]string, d content.Di
 	var first *string
 	for _, labels := range pieces {
 		v, ok := labels[d]
-		if !ok || (first != nil && v != *first) {
+		if !ok {
+			continue
+		}
+		if first != nil && v != *first {
 			return "", false
 		}
 		first = &v

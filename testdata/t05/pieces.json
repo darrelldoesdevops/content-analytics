@@ -1,9 +1,9 @@
 {
   "batch": "t05",
   "pieces": [
-    {"name": "R1", "job": "growth", "topic": "containers-kubernetes-linux", "format": "this-vs-that", "look": "talking-head", "opening": "as-is", "call_to_action": "curiosity"},
+    {"name": "R1", "job": "growth", "topic": "containers-kubernetes-linux", "format": "this-vs-that", "look": "talking-head", "opening": "as-is", "call_to_action": "curiosity", "cta_delivery": "spoken"},
     {"name": "R2", "job": "trust", "topic": "ci-cd-and-git", "format": "this-vs-that", "look": "screen", "opening": "as-is", "call_to_action": "curiosity"},
-    {"name": "R3", "job": "growth", "topic": "containers-kubernetes-linux", "format": "what-i-got-wrong", "look": "talking-head", "opening": "as-is", "call_to_action": "none"},
+    {"name": "R3", "job": "growth", "topic": "containers-kubernetes-linux", "format": "what-i-got-wrong", "look": "talking-head", "opening": "as-is", "call_to_action": "none", "cta_delivery": "spoken"},
     {"name": "R4", "job": "growth", "topic": "ci-cd-and-git", "format": "what-i-got-wrong", "look": "screen", "opening": "as-is", "call_to_action": "none"},
     {"name": "R5", "job": "sales", "topic": "interviews", "format": "story-from-the-job", "look": "talking-head", "opening": "as-is", "call_to_action": "direct-destination"},
     {"name": "R6", "job": "growth", "topic": "ci-cd-and-git", "format": "this-vs-that", "look": "screen", "opening": "as-is", "call_to_action": "curiosity"}

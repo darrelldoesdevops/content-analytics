@@ -38,32 +38,34 @@ func loadLabels(tx *sql.Tx, labels []raw.PieceLabels, pieces map[content.PieceID
 	return nil
 }
 
-// LabelledMultiple is one Multiple at a Check-in of a Post whose Piece has
-// Labels. A Label left out is absent from Labels.
-type LabelledMultiple struct {
+// LabelledNumber is one known number at a Check-in of a Post whose Piece has
+// Labels, with its Multiple, nil when there is no baseline yet. A Label left
+// out is absent from Labels.
+type LabelledNumber struct {
 	Piece    string
 	Metric   string
-	Multiple float64
+	Multiple *float64
 	Labels   map[content.Dimension]string
 }
 
-// LabelledMultiples is every Multiple at the Check-in of a Post whose Piece
+// LabelledNumbers is every known number at the Check-in of a Post whose Piece
 // has Labels, across all history.
-func LabelledMultiples(db Queryer, checkIn string) ([]LabelledMultiple, error) {
+func LabelledNumbers(db Queryer, checkIn string) ([]LabelledNumber, error) {
 	rows, err := db.Query(`
 		SELECT p.piece_id, x.metric, x.multiple, `+dimensionColumns("l.")+`
 		FROM multiples x JOIN posts p ON p.id = x.post_id JOIN piece_labels l ON l.piece_id = p.piece_id
-		WHERE x.check_in = ? AND x.multiple IS NOT NULL
+		WHERE x.check_in = ?
 		ORDER BY p.piece_id, p.platform`, checkIn)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []LabelledMultiple
+	var out []LabelledNumber
 	for rows.Next() {
-		r := LabelledMultiple{Labels: map[content.Dimension]string{}}
+		r := LabelledNumber{Labels: map[content.Dimension]string{}}
 		values := make([]sql.NullString, len(content.Dimensions))
-		dest := []any{&r.Piece, &r.Metric, &r.Multiple}
+		var multiple sql.NullFloat64
+		dest := []any{&r.Piece, &r.Metric, &multiple}
 		for i := range values {
 			dest = append(dest, &values[i])
 		}
@@ -75,7 +77,30 @@ func LabelledMultiples(db Queryer, checkIn string) ([]LabelledMultiple, error) {
 				r.Labels[d] = values[i].String
 			}
 		}
+		if multiple.Valid {
+			r.Multiple = &multiple.Float64
+		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// PostTypes is each Post's type by its id; a Post whose type is unknown is
+// left out.
+func PostTypes(db Queryer) (map[string]content.PostType, error) {
+	rows, err := db.Query(`SELECT id, post_type FROM posts WHERE post_type IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]content.PostType{}
+	for rows.Next() {
+		var id string
+		var t content.PostType
+		if err := rows.Scan(&id, &t); err != nil {
+			return nil, err
+		}
+		out[id] = t
 	}
 	return out, rows.Err()
 }
