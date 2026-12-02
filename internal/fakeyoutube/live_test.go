@@ -28,6 +28,10 @@ func TestDocumentedConcurrents(t *testing.T) {
 		{"by type", query("dimensions", "creatorContentType", "metrics", both, "filters", "video==abc"), false},
 		{"live or on demand", query("metrics", both, "filters", "video==abc;liveOrOnDemand==LIVE"), false},
 		{"sorted", query("metrics", both, "filters", "video==abc", "sort", "-peakConcurrentViewers"), false},
+		{"with maxResults", query("metrics", both, "filters", "video==abc", "maxResults", "5"), false},
+		{"by country instead of video", query("metrics", both, "filters", "country==US"), false},
+		{"with no video id", query("metrics", both, "filters", "video=="), false},
+		{"the same metric twice", query("metrics", "peakConcurrentViewers,peakConcurrentViewers", "filters", "video==abc"), false},
 	} {
 		if err := documented(c.q); (err == nil) != c.ok {
 			t.Errorf("%s: documented says %v, want ok=%v", c.name, err, c.ok)
