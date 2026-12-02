@@ -49,7 +49,7 @@ A **Piece**'s value on one fixed dimension: **Job**, topic, format, look, openin
 _Avoid_: Tag, category
 
 **Baseline**:
-The median of a **Platform**'s last 30 **Posts** at the same **Check-in**, leaving out the **Batch** being judged.
+The median of a **Platform**'s last 30 **Posts** of the same type (Short, long-form or live) at the same **Check-in**, leaving out the **Batch** being judged. A Post whose type is unknown is compared with Posts of every type, marked "type unknown".
 _Avoid_: Average, benchmark, norm
 
 **Multiple**:

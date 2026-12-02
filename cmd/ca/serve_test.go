@@ -284,7 +284,7 @@ func TestServePiece(t *testing.T) {
 	})
 
 	t.Run("every missing reason is one the package documents", func(t *testing.T) {
-		documented := map[string]bool{"not yet read": true, "past limit": true, "no baseline yet": true, "no publish time": true, "views is 0": true, "not registered": true}
+		documented := map[string]bool{"not yet read": true, "past limit": true, "no baseline yet": true, "no publish time": true, "views is 0": true, "not registered": true, "type unknown": true}
 		var walk func(v any)
 		walk = func(v any) {
 			switch v := v.(type) {

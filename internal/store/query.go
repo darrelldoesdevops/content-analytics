@@ -110,11 +110,12 @@ type MultipleRow struct {
 	Baseline      *float64
 	BaselinePosts int
 	Multiple      *float64
+	BaselineType  string
 }
 
 func Multiples(db Queryer, post string) ([]MultipleRow, error) {
 	rows, err := db.Query(`
-		SELECT x.check_in, x.metric, pv.name IS NOT NULL, x.value, x.baseline, x.baseline_posts, x.multiple
+		SELECT x.check_in, x.metric, pv.name IS NOT NULL, x.value, x.baseline, x.baseline_posts, x.multiple, COALESCE(x.baseline_type, '')
 		FROM multiples x
 		JOIN check_ins c ON c.name = x.check_in
 		LEFT JOIN metrics m ON m.name = x.metric
@@ -129,7 +130,7 @@ func Multiples(db Queryer, post string) ([]MultipleRow, error) {
 	for rows.Next() {
 		var r MultipleRow
 		var baseline, multiple sql.NullFloat64
-		if err := rows.Scan(&r.CheckIn, &r.Metric, &r.PerView, &r.Value, &baseline, &r.BaselinePosts, &multiple); err != nil {
+		if err := rows.Scan(&r.CheckIn, &r.Metric, &r.PerView, &r.Value, &baseline, &r.BaselinePosts, &multiple, &r.BaselineType); err != nil {
 			return nil, err
 		}
 		if baseline.Valid {

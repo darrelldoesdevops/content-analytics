@@ -13,6 +13,23 @@ const BaselineSize = 30
 // Multiple is given.
 const MinBaselinePosts = 5
 
+// TypeUnknown marks a Baseline of a Post whose type is unknown, which takes
+// every Post on the Platform.
+const TypeUnknown = "type unknown"
+
+// BaselineOf names the Posts a Baseline takes: the Post's type, or
+// TypeUnknown.
+func BaselineOf(t PostType) string {
+	if t == "" {
+		return TypeUnknown
+	}
+	return string(t)
+}
+
+// Typed reports whether the Platform says what type each Post is. Only
+// YouTube does today.
+func (p Platform) Typed() bool { return p == YouTube }
+
 type PerView struct {
 	Name    Metric
 	Of      Metric
@@ -31,13 +48,16 @@ var perViews = []PerView{
 func PerViews() []PerView { return perViews }
 
 // Judged is one known number of a Post at a Check-in, read or per view, with
-// its Baseline and Multiple. Baseline is nil when no other Post has the
-// number; Multiple is nil when there is no baseline yet.
+// its Baseline and Multiple. Type is the Post's type, the only type its
+// Baseline takes; empty when the type is unknown and the Baseline takes every
+// type. Baseline is nil when no other Post has the number; Multiple is nil
+// when there is no baseline yet.
 type Judged struct {
 	Post          PostID
 	CheckIn       string
 	Metric        Metric
 	Value         float64
+	Type          PostType
 	Baseline      *float64
 	BaselinePosts int
 	Multiple      *float64
@@ -63,7 +83,9 @@ type known struct {
 // Judge gives every read Observation, and every per-view number whose two
 // parts are read, a Baseline from the same Platform's most recent Posts
 // published before it at the same Check-in, leaving out the Post's own Batch.
-// A Post with only a planned date ranks by that date.
+// A Post with a type is compared only with Posts of that type; a Post with no
+// type is compared with every Post on its Platform. A Post with only a
+// planned date ranks by that date.
 func Judge(posts []Post, obs []Observation) []Judged {
 	byID := map[PostID]Post{}
 	for _, p := range posts {
@@ -129,13 +151,13 @@ func Judge(posts []Post, obs []Observation) []Judged {
 }
 
 func judge(g group, e known, entries []known) Judged {
-	j := Judged{Post: e.post.ID, CheckIn: g.checkIn, Metric: g.metric, Value: e.value}
+	j := Judged{Post: e.post.ID, CheckIn: g.checkIn, Metric: g.metric, Value: e.value, Type: e.post.Type}
 	var others []float64
 	for _, o := range entries {
 		if len(others) == BaselineSize {
 			break
 		}
-		if !o.origin.Before(e.origin) || (e.post.Batch != "" && o.post.Batch == e.post.Batch) {
+		if !o.origin.Before(e.origin) || (e.post.Batch != "" && o.post.Batch == e.post.Batch) || (e.post.Type != "" && o.post.Type != e.post.Type) {
 			continue
 		}
 		others = append(others, o.value)
