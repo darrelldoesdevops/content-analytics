@@ -6,11 +6,12 @@ import sys
 HEADINGS = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
 REQUIRED = ["Why", "What changed", "Verification"]
 MAX_LINES = 40
+JUST_CHECK = re.compile(r"([$>]\s*)?(just check\b.*|0 issues\.|(ok|\?)\s+\S+\s+([\d.]+s|\(cached\)|\[no test files\]))?")
 
 
 def problems(body):
     body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S).rstrip()
-    found, sections, current = [], {}, None
+    found, sections, current, evidence = [], {}, None, []
     out, visible, fence, depth = [], 0, "", 0
     for text in body.split("\n") if body else []:
         stripped = text.lstrip(" ")
@@ -40,12 +41,16 @@ def problems(body):
             continue
         if current:
             sections.setdefault(current, []).append(opens_fence)
+        if current == "Verification" and in_fence and fence:
+            evidence.append(text.strip())
     out += [f"missing ## {h}" for h in REQUIRED if h not in found]
     for prev, cur in zip(found, found[1:]):
         if HEADINGS.index(cur) < HEADINGS.index(prev):
             out.append(f"## {cur} comes after ## {prev}; the order is {', '.join(HEADINGS)}")
     if "Verification" in found and not any(sections.get("Verification", [])):
         out.append("## Verification has no fenced code block: add the commands run against testdata/ and their trimmed output")
+    elif "Verification" in found and all(JUST_CHECK.fullmatch(line) for line in evidence):
+        out.append("## Verification's fenced blocks show only `just check`: add the commands run against testdata/ for each changed feature and their trimmed output")
     if visible > MAX_LINES:
         out.append(f"the body has {visible} lines outside <details> blocks; the limit is {MAX_LINES}, so move long output into <details>")
     return out

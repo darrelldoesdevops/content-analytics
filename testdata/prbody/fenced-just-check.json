@@ -1,0 +1,8 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `ca show` prints the Labels.\n\n## Verification\n```\n$ just check\n0 issues.\nok  \tgithub.com/x/content-analytics/internal/page\t0.31s\n?   \tgithub.com/x/content-analytics/internal/fake\t[no test files]\njust check passed\n```\n\n<details><summary>more</summary>\n\n```\n$ just check\nok  \tgithub.com/x/content-analytics/cmd/ca\t(cached)\njust check passed\n```\n</details>\n"
+  }
+}
