@@ -5,11 +5,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/secretfile"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func repo(t *testing.T, gitignore string) string {
@@ -35,7 +35,7 @@ func repo(t *testing.T, gitignore string) string {
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+	if out, err := testexec.Command(t, "git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 }

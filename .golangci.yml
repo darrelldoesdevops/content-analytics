@@ -22,9 +22,15 @@ linters:
     forbidigo:
       analyze-types: true
       forbid:
-        - pattern: ^exec\.(Command|CommandContext|LookPath)$
+        - pattern: ^exec\.(Command|CommandContext|LookPath|Cmd)$
           pkg: ^os/exec$
-          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go, which reads Vercel through the CLI's own login (#66)
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go, which reads Vercel through the CLI's own login (#66); tests run them through internal/testexec
+        - pattern: ^os\.StartProcess$
+          pkg: ^os$
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
+        - pattern: ^syscall\.(Exec|ForkExec|StartProcess)$
+          pkg: ^syscall$
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
     revive:
       enable-default-rules: true
       rules:
@@ -46,6 +52,6 @@ linters:
         - all
   exclusions:
     rules:
-      - path: ^internal/(datarepo|secretfile)/|^internal/checkout/session\.go$|_test\.go$
+      - path: ^internal/(datarepo/datarepo|secretfile/secretfile|testexec/testexec|checkout/session)\.go$
         linters:
           - forbidigo

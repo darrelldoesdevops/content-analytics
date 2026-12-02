@@ -8,11 +8,12 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 const module = "github.com/darrelldoesdevops/content-analytics/"
@@ -25,6 +26,7 @@ var (
 	collectors = []string{"internal/youtube", "internal/instagram", "internal/checkout"}
 	product    = append([]string{"internal/content", "internal/atomicfile", "internal/datarepo", "internal/runs", "internal/raw", "internal/store", "internal/pass", "internal/page", "internal/secretfile"}, collectors...)
 	fakes      = []string{"internal/fakeyoutube", "internal/fake/instagramapi", "internal/fake"}
+	testOnly   = append(slices.Clone(fakes), "internal/verify", "internal/testexec")
 )
 
 var layers = []layer{
@@ -42,6 +44,7 @@ var layers = []layer{
 	{[]string{"internal/jev"}, []string{"internal/secretfile"}},
 	{[]string{"tools/..."}, []string{"internal/jev"}},
 	{[]string{"internal/lint"}, nil},
+	{[]string{"internal/testexec"}, nil},
 }
 
 var verifyLayers = []layer{
@@ -49,14 +52,14 @@ var verifyLayers = []layer{
 }
 
 type pkg struct {
-	ImportPath, Dir                                       string
-	Imports, GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
+	ImportPath, Dir                                                                  string
+	Imports, TestImports, XTestImports, GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
 }
 
 func goList(t *testing.T, tags ...string) []pkg {
 	t.Helper()
-	args := append([]string{"list", "-e", "-json=ImportPath,Dir,Imports,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles"}, tags...)
-	cmd := exec.Command("go", append(args, "./...")...)
+	args := append([]string{"list", "-e", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles"}, tags...)
+	cmd := testexec.Command(t, "go", append(args, "./...")...)
 	cmd.Dir = filepath.Join("..", "..")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -89,23 +92,56 @@ func matches(pattern, pkg string) bool {
 	return pattern == pkg
 }
 
-func forbidden(graph map[string][]string, table []layer) []string {
+func layerOf(table []layer, pkg string) int {
+	return slices.IndexFunc(table, func(l layer) bool {
+		return slices.ContainsFunc(l.pkgs, func(p string) bool { return matches(p, pkg) })
+	})
+}
+
+func testTable(table []layer) []layer {
+	out := make([]layer, len(table))
+	for i, l := range table {
+		may := slices.Clone(testOnly)
+		for next := slices.Clone(l.may); len(next) > 0; {
+			p := next[0]
+			next = next[1:]
+			if slices.Contains(may, p) {
+				continue
+			}
+			may = append(may, p)
+			if j := layerOf(table, p); j >= 0 {
+				next = append(next, table[j].may...)
+			}
+		}
+		out[i] = layer{l.pkgs, may}
+	}
+	return out
+}
+
+func forbidden(graph map[string][]string, table []layer, tests bool) []string {
 	var out []string
 	for _, from := range slices.Sorted(maps.Keys(graph)) {
-		i := slices.IndexFunc(table, func(l layer) bool {
-			return slices.ContainsFunc(l.pkgs, func(p string) bool { return matches(p, from) })
-		})
+		i := layerOf(table, from)
 		if i < 0 {
-			out = append(out, fmt.Sprintf("%s is in no layer; add it to the table in internal/lint/layers_test.go", from))
+			if !tests {
+				out = append(out, fmt.Sprintf("%s is in no layer; add it to the table in internal/lint/layers_test.go", from))
+			}
 			continue
+		}
+		who := from
+		if tests {
+			who = "tests of " + from
 		}
 		for _, to := range graph[from] {
 			if !strings.HasPrefix(to, module) {
 				continue
 			}
 			to = strings.TrimPrefix(to, module)
+			if tests && to == from {
+				continue
+			}
 			if strings.HasPrefix(to, "cmd/") || !slices.ContainsFunc(table[i].may, func(p string) bool { return matches(p, to) }) {
-				out = append(out, fmt.Sprintf("%s may not import %s", from, to))
+				out = append(out, fmt.Sprintf("%s may not import %s", who, to))
 			}
 		}
 	}
@@ -122,11 +158,12 @@ func TestLayers(t *testing.T) {
 		{"verify build", []string{"-tags", "verify"}, append(slices.Clone(verifyLayers), layers...)},
 	} {
 		t.Run(build.name, func(t *testing.T) {
-			graph := map[string][]string{}
+			graph, tests := map[string][]string{}, map[string][]string{}
 			for _, p := range goList(t, build.tags...) {
 				graph[p.ImportPath] = p.Imports
+				tests[p.ImportPath] = slices.Concat(p.TestImports, p.XTestImports)
 			}
-			for _, edge := range forbidden(graph, build.table) {
+			for _, edge := range slices.Concat(forbidden(graph, build.table, false), forbidden(tests, testTable(build.table), true)) {
 				t.Error(edge)
 			}
 		})
@@ -135,18 +172,27 @@ func TestLayers(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		graph map[string][]string
+		tests bool
 		want  []string
 	}{
-		{"a listed edge", map[string][]string{"internal/raw": {module + "internal/runs", "fmt"}}, nil},
-		{"a platform fake reading product constants", map[string][]string{"internal/fake/instagramapi": {module + "internal/instagram"}}, []string{"internal/fake/instagramapi may not import internal/instagram"}},
-		{"one collector importing another", map[string][]string{"internal/youtube": {module + "internal/checkout"}}, []string{"internal/youtube may not import internal/checkout"}},
-		{"the product importing a fake", map[string][]string{"cmd/ca": {module + "internal/fake"}}, []string{"cmd/ca may not import internal/fake"}},
-		{"tooling importing the product", map[string][]string{"tools/jev": {module + "internal/store"}}, []string{"tools/jev may not import internal/store"}},
-		{"anything importing cmd", map[string][]string{"internal/verify": {module + "cmd/ca"}}, []string{"internal/verify may not import cmd/ca"}},
-		{"a package in no layer", map[string][]string{"internal/tiktok": nil}, []string{"internal/tiktok is in no layer; add it to the table in internal/lint/layers_test.go"}},
+		{"a listed edge", map[string][]string{"internal/raw": {module + "internal/runs", "fmt"}}, false, nil},
+		{"a platform fake reading product constants", map[string][]string{"internal/fake/instagramapi": {module + "internal/instagram"}}, false, []string{"internal/fake/instagramapi may not import internal/instagram"}},
+		{"one collector importing another", map[string][]string{"internal/youtube": {module + "internal/checkout"}}, false, []string{"internal/youtube may not import internal/checkout"}},
+		{"the product importing a fake", map[string][]string{"cmd/ca": {module + "internal/fake"}}, false, []string{"cmd/ca may not import internal/fake"}},
+		{"tooling importing the product", map[string][]string{"tools/jev": {module + "internal/store"}}, false, []string{"tools/jev may not import internal/store"}},
+		{"anything importing cmd", map[string][]string{"internal/verify": {module + "cmd/ca"}}, false, []string{"internal/verify may not import cmd/ca"}},
+		{"a collector's test using a fake and a lower layer", map[string][]string{"internal/youtube": {module + "internal/fakeyoutube", module + "internal/runs", module + "internal/testexec", module + "internal/youtube"}}, true, nil},
+		{"a collector's test importing another collector", map[string][]string{"internal/youtube": {module + "internal/checkout"}}, true, []string{"tests of internal/youtube may not import internal/checkout"}},
+		{"a test importing tooling", map[string][]string{"internal/store": {module + "tools/jev"}}, true, []string{"tests of internal/store may not import tools/jev"}},
+		{"the product importing testexec", map[string][]string{"internal/pass": {module + "internal/testexec"}}, false, []string{"internal/pass may not import internal/testexec"}},
+		{"a package in no layer", map[string][]string{"internal/tiktok": nil}, false, []string{"internal/tiktok is in no layer; add it to the table in internal/lint/layers_test.go"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := forbidden(c.graph, layers); !slices.Equal(got, c.want) {
+			table := layers
+			if c.tests {
+				table = testTable(layers)
+			}
+			if got := forbidden(c.graph, table, c.tests); !slices.Equal(got, c.want) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})

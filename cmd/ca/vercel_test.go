@@ -1,16 +1,16 @@
 package main
 
 import (
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func TestMain(m *testing.M) {
 	fake.ServeVercelCLI()
-	os.Exit(m.Run())
+	testexec.Main(m)
 }
 
 func TestVerificationBuildChecksOut(t *testing.T) {

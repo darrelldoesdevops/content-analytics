@@ -2,12 +2,12 @@ package checkout_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/checkout"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func envRepo(t *testing.T, gitignore, env string) string {
@@ -21,7 +21,7 @@ func envRepo(t *testing.T, gitignore, env string) string {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
-	if out, err := exec.Command("git", "-C", dir, "init", "--quiet").CombinedOutput(); err != nil {
+	if out, err := testexec.Command(t, "git", "-C", dir, "init", "--quiet").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
 	if gitignore != "" {
@@ -70,7 +70,7 @@ func TestLoadEnv(t *testing.T) {
 
 	t.Run("refuses a .env that git tracks even though it is ignored", func(t *testing.T) {
 		env := envRepo(t, ".env\n", "VERCEL_TEAM_ID=team_madeup1\nVERCEL_PROJECT_ID=p\n")
-		if out, err := exec.Command("git", "-C", filepath.Dir(env), "add", "-f", ".env").CombinedOutput(); err != nil {
+		if out, err := testexec.Command(t, "git", "-C", filepath.Dir(env), "add", "-f", ".env").CombinedOutput(); err != nil {
 			t.Fatalf("git add: %v\n%s", err, out)
 		}
 		_, err := checkout.LoadEnv(env)

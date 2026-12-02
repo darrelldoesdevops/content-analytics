@@ -2,7 +2,6 @@ package checkout_test
 
 import (
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,11 +11,12 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/fake"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 	"github.com/darrelldoesdevops/content-analytics/internal/raw"
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
 func TestMain(m *testing.M) {
 	fake.ServeVercelCLI()
-	os.Exit(m.Run())
+	testexec.Main(m)
 }
 
 func vercel(t *testing.T, fixture string) *fake.Vercel {
