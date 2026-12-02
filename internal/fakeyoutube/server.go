@@ -10,8 +10,11 @@
 // dimensions=creatorContentType&filters=video==<id>, with the type in the
 // camelCase Google returns (shorts, videoOnDemand, liveStream) and empty rows
 // for a video with no views. live-<id>.json is one live stream's Concurrent
-// viewers report, with averageConcurrentViewers and peakConcurrentViewers and
-// no dimension; a missing file answers with no rows. The server answers as of
+// viewers report: livestreamPosition (seconds into the stream, one row per
+// minute), averageConcurrentViewers and peakConcurrentViewers; a missing file
+// answers with no rows. Asked without livestreamPosition, which the docs
+// allow, it answers HTTP 500 "An internal error has occurred.", as Google did
+// on every real run. The server answers as of
 // the clock it is given: uploads published later are left out, and Analytics
 // rows stop ProcessedLag days before today (Pacific), as the real data
 // arrives 2 to 3 days late. A report query must match a channel report
@@ -269,6 +272,9 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 	case dims == "day" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
 		name = "video-days-" + strings.TrimPrefix(filters, "video==") + ".json"
 	case dims == "" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
+		apiError(w, http.StatusInternalServerError, "internalError", "An internal error has occurred.")
+		return
+	case dims == "livestreamPosition" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
 		name = "live-" + strings.TrimPrefix(filters, "video==") + ".json"
 	default:
 		apiError(w, http.StatusBadRequest, "badRequest", "The query is not supported.")

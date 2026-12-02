@@ -1,10 +1,20 @@
 {
   "kind": "youtubeAnalytics#resultTable",
   "columnHeaders": [
+    {"name": "livestreamPosition", "columnType": "DIMENSION", "dataType": "INTEGER"},
     {"name": "averageConcurrentViewers", "columnType": "METRIC", "dataType": "INTEGER"},
     {"name": "peakConcurrentViewers", "columnType": "METRIC", "dataType": "INTEGER"}
   ],
   "rows": [
-    [31, 57]
+    [0, 4, 6],
+    [60, 18, 25],
+    [120, 30, 39],
+    [180, 41, 52],
+    [240, 47, 57],
+    [300, 45, 54],
+    [360, 40, 48],
+    [420, 36, 44],
+    [480, 30, 37],
+    [540, 19, 26]
   ]
 }

@@ -13,8 +13,15 @@
 //     every Post whose Check-in fell due in the last two weeks; and, for each
 //     live Post whose 7d or 28d Check-in is among them, its peak and average
 //     concurrent viewers, from the "Concurrent viewers (for livestreams)"
-//     report (one video, no dimension, metrics averageConcurrentViewers and
-//     peakConcurrentViewers), kept with that Check-in's daily totals.
+//     report (one video, metrics averageConcurrentViewers and
+//     peakConcurrentViewers), as of that Check-in's day. The report is asked
+//     by livestreamPosition, one row per minute of the stream: without that
+//     dimension Google answers HTTP 500, though the docs allow it. So the peak
+//     is the highest minute's peak, and the average is the mean of YouTube's
+//     per-minute averages, each minute weighted the same. It is not YouTube's
+//     own whole-stream average, which the API does not return. A minute that
+//     lacks a number leaves that number missing, and no minutes leave both
+//     missing; Log and the archived response say why.
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google
@@ -219,7 +226,7 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		}
 		q := url.Values{
 			"startDate": {date(dayOf(v.published))}, "endDate": {date(last)},
-			"metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==" + v.id},
+			"dimensions": {"livestreamPosition"}, "metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==" + v.id},
 		}
 		name := reportName(q) + " filters=" + q.Get("filters")
 		body, err := c.report(now, q)
@@ -236,8 +243,8 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 			c.fail(&r, name, err.Error())
 			continue
 		}
-		for _, metric := range missing {
-			c.fail(&r, name, metric+" is not a number, so it stays missing")
+		for _, reason := range missing {
+			c.fail(&r, name, reason)
 		}
 		r.Live = append(r.Live, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
 	}

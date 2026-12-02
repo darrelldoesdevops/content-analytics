@@ -48,7 +48,7 @@ func (w *world) concurrentNumbers(t *testing.T) []string {
 }
 
 func TestNullConcurrentLeavesOnlyItselfMissing(t *testing.T) {
-	w := newWorld(t, fixturesWith(t, map[string]string{"live-Live0000003.json": `{"kind":"youtubeAnalytics#resultTable","columnHeaders":[{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[[null,57]]}`}))
+	w := newWorld(t, fixturesWith(t, map[string]string{"live-Live0000003.json": `{"kind":"youtubeAnalytics#resultTable","columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[[0,3,5],[60,null,57]]}`}))
 	w.pass(t, firstPass)
 	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads != 8 {
 		t.Fatalf("second pass %+v, want YouTube read with its 8 Raw reads", s)
@@ -62,7 +62,7 @@ func TestNullConcurrentLeavesOnlyItselfMissing(t *testing.T) {
 	if o := w.observation(t, "youtubeShrt0000004-youtube", "24h", "views"); !o.is(2000, "daily", "") {
 		t.Fatalf("another Post's views %+v", o)
 	}
-	if !strings.Contains(w.log.String(), "averageConcurrentViewers") {
+	if !strings.Contains(w.log.String(), "filters=video==Live0000003 failed, so its numbers are not read this pass: averageConcurrentViewers is not a number in every minute") {
 		t.Fatalf("log %q does not say why the average is missing", w.log.String())
 	}
 }
@@ -80,12 +80,12 @@ func TestRefusedHistoryKeepsConcurrents(t *testing.T) {
 }
 
 func TestRefusedConcurrentsNameTheVideo(t *testing.T) {
-	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": [""]}`}))
+	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": ["livestreamPosition"]}`}))
 	w.pass(t, firstPass)
 	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads != 8 {
 		t.Fatalf("second pass %+v", s)
 	}
-	const want = "the Analytics report dimensions= metrics=averageConcurrentViewers,peakConcurrentViewers filters=video==Live0000003 failed"
+	const want = "the Analytics report dimensions=livestreamPosition metrics=averageConcurrentViewers,peakConcurrentViewers filters=video==Live0000003 failed"
 	if !strings.Contains(w.log.String(), want) {
 		t.Fatalf("log %q does not name the video", w.log.String())
 	}
@@ -103,6 +103,9 @@ func TestNoConcurrentsReportStaysMissing(t *testing.T) {
 	}
 	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); o.status != "not_yet_read" || o.value.Valid {
 		t.Fatalf("peak %+v", o)
+	}
+	if !strings.Contains(w.log.String(), "filters=video==Live0000003 failed, so its numbers are not read this pass: Google sent no minutes") {
+		t.Fatalf("log %q does not say why both numbers are missing", w.log.String())
 	}
 }
 

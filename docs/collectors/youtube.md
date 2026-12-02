@@ -1,6 +1,6 @@
 # YouTube collector
 
-Reads Darrell's channel by the YouTube Data and Analytics APIs: uploads and their type, polls for due Check-ins, daily history and account totals, and a live Post's peak and average concurrent viewers ([Concurrent viewers (for livestreams)](https://developers.google.com/youtube/analytics/channel_reports)) with its 7d and 28d daily totals. Code: `internal/youtube`; registered for `ca pass` by `cmd/ca/youtube.go`.
+Reads Darrell's channel by the YouTube Data and Analytics APIs: uploads and their type, polls for due Check-ins, daily history and account totals, and a live Post's peak and average concurrent viewers as of its 7d and 28d Check-ins, from the per-minute [Concurrent viewers (for livestreams)](https://developers.google.com/youtube/analytics/channel_reports) report. The average is the mean of the per-minute averages, not YouTube's whole-stream average: asked without `livestreamPosition`, Google answers HTTP 500. Code: `internal/youtube`; registered for `ca pass` by `cmd/ca/youtube.go`.
 
 | What | Detail |
 |---|---|
