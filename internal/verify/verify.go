@@ -17,9 +17,9 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/fakeyoutube"
 	"github.com/darrelldoesdevops/content-analytics/internal/instagram"
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
-	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 	"github.com/darrelldoesdevops/content-analytics/internal/tiktok"
 	"github.com/darrelldoesdevops/content-analytics/internal/tiktok/studiofake"
+	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 )
 
 // Usage is what the verification build adds to ca's usage text.
