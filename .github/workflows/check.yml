@@ -4,6 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      main:
+        type: string
+        required: true
+      head:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -13,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.main }}
+          fetch-depth: ${{ inputs.head == '' && 1 || 0 }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -21,4 +32,12 @@ jobs:
         with:
           version: v2.15.0
           install-only: true
-      - run: just check
+      - if: ${{ inputs.head == '' }}
+        run: just check
+      - if: ${{ inputs.head != '' }}
+        env:
+          MAIN: ${{ inputs.main }}
+          HEAD_SHA: ${{ inputs.head }}
+        run: |
+          git fetch --no-tags origin "$HEAD_SHA"
+          .github/scripts/check_on_main.sh "$MAIN" "$HEAD_SHA"
