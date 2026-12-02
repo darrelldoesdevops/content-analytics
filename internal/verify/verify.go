@@ -1,5 +1,5 @@
 // Package verify holds the pieces of ca that exist only to drive it against
-// testdata/: the --fake, --checkout-fake, --youtube and --tiktok-fake collector flags for ca pass and the
+// testdata/: the --fake, --checkout-fake, --youtube, --instagram-fake and --tiktok-fake collector flags for ca pass and the
 // CA_NOW clock. Only the verification build (go build -tags verify ./cmd/ca)
 // and tests link it; the ca that runs on Darrell's Mac has none of them.
 package verify
