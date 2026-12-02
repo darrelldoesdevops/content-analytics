@@ -167,12 +167,8 @@ func CheckInStatus(c content.CheckIn, obs []ObservationRow, now time.Time) (stat
 		status = "read"
 	case read > 0:
 		status = "partial"
-	case now.After(due.Add(c.Limit - c.Age)):
-		status = "past limit"
-	case !now.Before(*due):
-		status = "due"
 	default:
-		status = "upcoming"
+		status = string(c.SpanDue(*due).At(now))
 	}
 	return status, read, exists, due
 }

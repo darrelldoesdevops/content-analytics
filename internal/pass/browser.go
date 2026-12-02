@@ -18,7 +18,7 @@ type Wanted struct {
 // Limit is when the Check-in stops counting reads.
 func (w Wanted) Limit() time.Time {
 	origin, _ := w.Post.AgeOrigin()
-	return origin.Add(w.CheckIn.Limit)
+	return w.CheckIn.SpanFrom(*origin).Limit
 }
 
 // BrowserReads lists, most urgent first, the open Check-ins of linked Posts on
@@ -37,7 +37,7 @@ func BrowserReads(set raw.Set, collected map[content.Platform][]content.Metric, 
 		}
 		obs := content.Observe(p, numbers)
 		for _, c := range content.CheckIns {
-			if !open(*origin, c, now) {
+			if !c.SpanFrom(*origin).Counts(now) {
 				continue
 			}
 			var want []content.Metric

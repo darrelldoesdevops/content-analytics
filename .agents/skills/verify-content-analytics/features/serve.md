@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `serve-home` (`GET /api/home`): checkout pace (visitors since November 23 against 1,000, per day, Maria's `checkout views` Benchmark, each day), what is due now (Batch Check-ins whose last Post has passed the Check-in's age and that have no Call, and YouTube packaging reads while the Check-in window is open), the upcoming Batch Check-ins, the latest Batch's Posts by Check-in status, the last 10 Pieces, and each source the last pass skipped with its reason and days unread.
+- `serve-home` (`GET /api/home`): checkout pace (visitors since November 23 against 1,000, per day, Maria's `checkout views` Benchmark, each day), what is due now (Batch Check-ins whose last Post has passed the Check-in's age and that have no Call, and YouTube packaging reads while the Check-in's Span is open), the upcoming Batch Check-ins, the latest Batch's Posts by Check-in status, the last 10 Pieces, and each source the last pass skipped with its reason and days unread.
 - `serve-piece` (`GET /api/pieces/{piece}`): a Posts × Check-ins grid; each number with its Baseline, `baseline_type` (`short`, `long_form` or `live`; `null` with `type unknown` for an untyped Post) and Multiple or `no baseline yet`, its read time, the age it was actually read at, and `late` once read past halfway from the Check-in's age to its limit. Beside the grid: the Piece's Batch, its Labels (or `null`, `not registered`) and its packaging numbers.
 - `serve-local` listens on `127.0.0.1` only; `--port 0` picks a free port and the first line says which.
 
@@ -30,7 +30,7 @@ CA_NOW="2026-11-28 09:00" "$RUN/ca" pass --checkout-fake testdata/checkout/expir
 unset CA_NOW
 ```
 
-Start it on a free port, with the clock on March 28 so t03's 7d window is open:
+Start it on a free port, with the clock on March 28 so t03's 7d Span is open:
 
 ```bash
 CA_NOW="2026-03-28 09:00" "$RUN/ca" serve --port 0 --data "$DATA" >"$RUN/evidence/serve-log.txt" 2>&1 &

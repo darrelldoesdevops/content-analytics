@@ -31,6 +31,9 @@ linters:
         - pattern: ^syscall\.(Exec|ForkExec|StartProcess)$
           pkg: ^syscall$
           msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
+        - pattern: ^(content\.CheckIn|.*)\.Hours$
+          pkg: ^github\.com/darrelldoesdevops/content-analytics/internal/content$
+          msg: a Check-in's age and limit in hours are only for the store's check_ins table; use CheckIn.SpanFrom or SpanDue, then Span.Counts or Span.At (#86)
     revive:
       enable-default-rules: true
       rules:
@@ -53,5 +56,8 @@ linters:
   exclusions:
     rules:
       - path: ^internal/(datarepo/datarepo|secretfile/secretfile|testexec/testexec|checkout/session)\.go$
+        linters:
+          - forbidigo
+      - path: ^internal/(content/|store/store\.go$)
         linters:
           - forbidigo

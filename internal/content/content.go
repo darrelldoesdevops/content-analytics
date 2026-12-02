@@ -175,20 +175,69 @@ func (p Platform) Has(m Metric) bool {
 
 type CheckIn struct {
 	Name      string
-	Age       time.Duration
-	Limit     time.Duration
+	age       time.Duration
+	limit     time.Duration
 	ViewsOnly bool
 }
 
 var CheckIns = []CheckIn{
-	{Name: "24h", Age: 24 * time.Hour, Limit: 48 * time.Hour, ViewsOnly: true},
-	{Name: "7d", Age: 7 * 24 * time.Hour, Limit: 9 * 24 * time.Hour},
-	{Name: "28d", Age: 28 * 24 * time.Hour, Limit: 35 * 24 * time.Hour},
+	{Name: "24h", age: 24 * time.Hour, limit: 48 * time.Hour, ViewsOnly: true},
+	{Name: "7d", age: 7 * 24 * time.Hour, limit: 9 * 24 * time.Hour},
+	{Name: "28d", age: 28 * 24 * time.Hour, limit: 35 * 24 * time.Hour},
 }
 
 // LateAfter is the Post age past which a read still counts for the Check-in
 // but is marked late: halfway from the Check-in's age to its limit.
-func (c CheckIn) LateAfter() time.Duration { return c.Age + (c.Limit-c.Age)/2 }
+func (c CheckIn) LateAfter() time.Duration { return c.age + (c.limit-c.age)/2 }
+
+// Hours is the Check-in's age and limit in hours, for the store's check_ins
+// table only.
+func (c CheckIn) Hours() (age, limit float64) { return c.age.Hours(), c.limit.Hours() }
+
+// CountedSince is the earliest publish time of a Post that still has a
+// Check-in counting reads at now.
+func CountedSince(now time.Time) time.Time { return now.Add(-CheckIns[len(CheckIns)-1].limit) }
+
+// Span is when reads count for one Post at one Check-in: from Due, when the
+// Post reaches the Check-in's age, to Limit, both included.
+type Span struct {
+	Due   time.Time
+	Limit time.Time
+}
+
+// SpanFrom is the Check-in's Span for a Post whose age counts from origin.
+func (c CheckIn) SpanFrom(origin time.Time) Span {
+	return Span{Due: origin.Add(c.age), Limit: origin.Add(c.limit)}
+}
+
+// SpanDue is the Check-in's Span for a Post that reaches its age at due.
+func (c CheckIn) SpanDue(due time.Time) Span {
+	return Span{Due: due, Limit: due.Add(c.limit - c.age)}
+}
+
+// Counts reports whether a read as of t counts for the Check-in.
+func (s Span) Counts(t time.Time) bool { return !t.Before(s.Due) && !t.After(s.Limit) }
+
+// Timing is where a moment falls against a Span.
+type Timing string
+
+const (
+	Upcoming  Timing = "upcoming"
+	DueNow    Timing = "due"
+	PastLimit Timing = "past limit"
+)
+
+// At is the Span's Timing at now.
+func (s Span) At(now time.Time) Timing {
+	switch {
+	case now.After(s.Limit):
+		return PastLimit
+	case now.Before(s.Due):
+		return Upcoming
+	default:
+		return DueNow
+	}
+}
 
 func (c CheckIn) Metrics() []Metric {
 	if c.ViewsOnly {
@@ -265,7 +314,7 @@ func Observe(post Post, numbers []Number) []Observation {
 	for _, c := range CheckIns {
 		var due *time.Time
 		if origin != nil {
-			d := origin.Add(c.Age)
+			d := c.SpanFrom(*origin).Due
 			due = &d
 		}
 		for _, m := range c.Metrics() {
@@ -287,11 +336,11 @@ func firstWithin(numbers []Number, post PostID, m Metric, origin *time.Time, c C
 	if origin == nil {
 		return nil
 	}
-	due, last := origin.Add(c.Age), origin.Add(c.Limit)
+	span := c.SpanFrom(*origin)
 	var best *Number
 	for i := range numbers {
 		n := &numbers[i]
-		if n.Post != post || n.Metric != m || n.AsOf.Before(due) || n.AsOf.After(last) {
+		if n.Post != post || n.Metric != m || !span.Counts(n.AsOf) {
 			continue
 		}
 		if best == nil || earlier(n, best) {

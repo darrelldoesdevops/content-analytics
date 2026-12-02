@@ -209,7 +209,7 @@ func lateReads(due []Due, fullPass, next time.Time) []Due {
 	var out []Due
 	for _, d := range due {
 		origin, _ := d.Post.AgeOrigin()
-		if origin.Add(d.CheckIn.Age).After(fullPass) || origin.Add(d.CheckIn.Limit).Before(next) {
+		if s := d.CheckIn.SpanFrom(*origin); s.Due.After(fullPass) || s.Limit.Before(next) {
 			out = append(out, d)
 		}
 	}
@@ -338,17 +338,13 @@ func DueReads(set raw.Set, platforms []content.Platform, now time.Time) []Due {
 		}
 		obs := content.Observe(p, numbers)
 		for _, c := range content.CheckIns {
-			if !open(*origin, c, now) || served(obs, c) {
+			if !c.SpanFrom(*origin).Counts(now) || served(obs, c) {
 				continue
 			}
 			out = append(out, Due{Post: p, CheckIn: c})
 		}
 	}
 	return out
-}
-
-func open(origin time.Time, c content.CheckIn, now time.Time) bool {
-	return !now.Before(origin.Add(c.Age)) && !now.After(origin.Add(c.Limit))
 }
 
 func served(obs []content.Observation, c content.CheckIn) bool {

@@ -284,7 +284,7 @@ func lastDue(posts []store.PostRow, batch string, c content.CheckIn) *time.Time 
 		if p.Batch != batch || p.Origin == nil {
 			continue
 		}
-		if d := p.Origin.Add(c.Age); due == nil || d.After(*due) {
+		if d := c.SpanFrom(*p.Origin).Due; due == nil || d.After(*due) {
 			due = &d
 		}
 	}
@@ -310,7 +310,7 @@ func packagingReads(tx *sql.Tx, now time.Time, out *homeScreen) error {
 			return err
 		}
 		for _, c := range content.CheckIns {
-			if c.Name == checkIn && !c.ViewsOnly && !now.Before(due) && !now.After(due.Add(c.Limit-c.Age)) {
+			if c.Name == checkIn && !c.ViewsOnly && c.SpanDue(due).Counts(now) {
 				out.DueNow = append(out.DueNow, dueRead{Read: "packaging", Post: post, Piece: pieceID, CheckIn: checkIn, DueAt: when(&due), Route: "/api/posts/" + url.PathEscape(post) + "/packaging/" + checkIn, due: due})
 			}
 		}

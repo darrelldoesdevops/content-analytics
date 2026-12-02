@@ -24,6 +24,10 @@ _Avoid_: Round, drop, series
 A point after a **Post** is published at which it is judged: 7 days, and 28 days once it has settled. Views alone are also judged at 24 hours.
 _Avoid_: Review, window, snapshot
 
+**Span**:
+When reads count for one **Post** at one **Check-in**: from the moment the Post reaches the Check-in's age (due) to its limit, both included. Before the Span the Check-in is upcoming; after it, past limit.
+_Avoid_: Window, range, period
+
 **Observation**:
 One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A read taken more than 48 hours, 9 days or 35 days after publishing does not count for the 24-hour, 7-day or 28-day Check-in; if nothing was read in time, that Check-in stays missing. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point

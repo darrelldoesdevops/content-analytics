@@ -112,7 +112,7 @@ func missingReason(c content.CheckIn, due *time.Time, now time.Time) string {
 	switch {
 	case due == nil:
 		return noPublishTime
-	case now.After(due.Add(c.Limit - c.Age)):
+	case c.SpanDue(*due).At(now) == content.PastLimit:
 		return pastLimit
 	default:
 		return notYetRead

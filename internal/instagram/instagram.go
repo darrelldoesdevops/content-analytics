@@ -48,10 +48,6 @@ var AccountMetrics = []string{"views", "reach", "total_interactions"}
 // Deprecated are metrics Meta removed. The collector never requests them.
 var Deprecated = []string{"plays", "impressions", "video_views", "clips_replays_count", "ig_reels_aggregated_all_plays_count"}
 
-// ListedFor is how far back a pass lists Reels: an older Post is past the
-// 28-day Check-in's limit and never due.
-var ListedFor = content.CheckIns[len(content.CheckIns)-1].Limit
-
 var reelNumbers = map[string]content.Metric{
 	"views":                          "views",
 	"reach":                          "accounts_reached",
@@ -257,7 +253,7 @@ func (c *Collector) listMedia(now time.Time) ([]call, error) {
 		}
 		c.accountID = accounts.Data[0].ID
 	}
-	cutoff := now.Add(-ListedFor)
+	cutoff := content.CountedSince(now)
 	media := map[string]string{}
 	var calls []call
 	q := url.Values{"fields": {"id,media_type,media_product_type,permalink,timestamp"}, "limit": {"50"}}
@@ -543,7 +539,7 @@ func listed(body []byte, at time.Time) ([]raw.Listed, error) {
 		if err != nil {
 			return nil, fmt.Errorf("media %s timestamp: %w", m.ID, err)
 		}
-		if t.Before(at.Add(-ListedFor)) {
+		if t.Before(content.CountedSince(at)) {
 			continue
 		}
 		out = append(out, raw.Listed{Platform: content.Instagram, Key: m.ID, URL: m.Permalink, PublishedAt: &t})
