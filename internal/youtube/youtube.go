@@ -10,7 +10,7 @@
 //     VIDEO_ON_DEMAND and LIVE_STREAM, which the API returns as shorts,
 //     videoOnDemand and liveStream, so either form is read); the account's
 //     daily views, watch minutes and net subscribers; and the daily history of
-//     every Post whose Check-in window closed in the last two weeks.
+//     every Post whose Check-in fell due in the last two weeks.
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google
@@ -326,8 +326,8 @@ func dayOf(t time.Time) time.Time {
 
 func date(day time.Time) string { return day.Format(time.DateOnly) }
 
-func throughDay(published time.Time, age time.Duration) time.Time {
-	return dayOf(published.Add(age).Add(-time.Nanosecond))
+func throughDay(due time.Time) time.Time {
+	return dayOf(due.Add(-time.Nanosecond))
 }
 
 func inWindow(through, now time.Time) bool {
@@ -338,7 +338,7 @@ func inWindow(through, now time.Time) bool {
 func lastWanted(published, now time.Time) (time.Time, bool) {
 	var last time.Time
 	for _, c := range content.CheckIns {
-		if d := throughDay(published, c.Age); inWindow(d, now) && d.After(last) {
+		if d := throughDay(c.SpanFrom(published).Due); inWindow(d, now) && d.After(last) {
 			last = d
 		}
 	}

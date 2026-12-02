@@ -351,23 +351,26 @@ func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) err
 	}
 	defer func() { _ = db.Close() }()
 	rows, err := db.Query(`
-		SELECT o.check_in, o.metric, o.value, o.raw_path
+		SELECT o.check_in, o.metric, o.value, o.raw_path, o.due_at, n.as_of
 		FROM observations o
 		JOIN numbers n ON n.post_id = o.post_id AND n.metric = o.metric AND n.raw_path = ?
 		JOIN check_ins c ON c.name = o.check_in
-		WHERE o.status = 'read' AND o.raw_path <> ? AND n.as_of >= o.due_at
-		  AND n.as_of <= strftime('%Y-%m-%dT%H:%M:%SZ', o.due_at, (c.limit_hours - c.age_hours) || ' hours')`, rel, rel)
+		WHERE o.status = 'read' AND o.raw_path <> ? AND o.due_at IS NOT NULL`, rel, rel)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var checkIn, metric, path string
+		var checkIn, metric, path, dueAt, asOf string
 		var value float64
-		if err := rows.Scan(&checkIn, &metric, &value, &path); err != nil {
+		if err := rows.Scan(&checkIn, &metric, &value, &path, &dueAt, &asOf); err != nil {
 			return err
 		}
-		if _, ok := nums.Get(content.Metric(metric)); ok {
+		counts, err := countsFor(checkIn, dueAt, asOf)
+		if err != nil {
+			return err
+		}
+		if _, ok := nums.Get(content.Metric(metric)); ok && counts {
 			out.printf("note: %s %s stays %s from the earlier %s; if that was a typo, enter the number again with --replaces %s\n",
 				checkIn, metric, strconv.FormatFloat(value, 'f', -1, 64), path, path)
 		}
@@ -388,12 +391,29 @@ func warnJustBeforeDue(out *printer, p content.Post, e raw.Entry) {
 		asOf = content.EndOfDay(*e.DailyThrough)
 	}
 	for _, c := range content.CheckIns {
-		due := origin.Add(c.Age)
+		due := c.SpanFrom(*origin).Due
 		if early := due.Sub(asOf); early > 0 && early <= 3*time.Hour {
 			out.printf("note: this read is %s before the %s Check-in (due %s), so it does not count for %s; read again at or after that time\n",
 				strings.TrimSuffix(early.Round(time.Minute).String(), "0s"), c.Name, clock(&due), c.Name)
 		}
 	}
+}
+
+func countsFor(checkIn, dueAt, asOf string) (bool, error) {
+	due, err := time.Parse(time.RFC3339, dueAt)
+	if err != nil {
+		return false, err
+	}
+	at, err := time.Parse(time.RFC3339, asOf)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range content.CheckIns {
+		if c.Name == checkIn {
+			return c.SpanDue(due).Counts(at), nil
+		}
+	}
+	return false, nil
 }
 
 func knownPieces(posts []content.Post) string {

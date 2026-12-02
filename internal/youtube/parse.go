@@ -243,7 +243,7 @@ func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, erro
 
 	var out []raw.Read
 	for _, c := range content.CheckIns {
-		through := throughDay(published, c.Age)
+		through := throughDay(c.SpanFrom(published).Due)
 		asOf := content.EndOfDay(through)
 		if !inWindow(through, at) || asOf.After(at) {
 			continue

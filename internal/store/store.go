@@ -361,7 +361,8 @@ func loadCatalog(tx *sql.Tx) error {
 		if c.ViewsOnly {
 			scope = "views"
 		}
-		if _, err := tx.Exec(`INSERT INTO check_ins (name, age_hours, limit_hours, metrics) VALUES (?, ?, ?, ?)`, c.Name, c.Age.Hours(), c.Limit.Hours(), scope); err != nil {
+		age, limit := c.Hours()
+		if _, err := tx.Exec(`INSERT INTO check_ins (name, age_hours, limit_hours, metrics) VALUES (?, ?, ?, ?)`, c.Name, age, limit, scope); err != nil {
 			return err
 		}
 	}
