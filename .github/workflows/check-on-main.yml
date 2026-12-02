@@ -2,7 +2,7 @@ name: check-on-main
 
 on:
   push:
-    branches: [main]
+    branches: [main, scratch/com-base]
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened]
