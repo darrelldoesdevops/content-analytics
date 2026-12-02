@@ -194,3 +194,15 @@ func TestBatchMedianComparesPostsOfOneType(t *testing.T) {
 		t.Fatalf("views medians by type: %v", got)
 	}
 }
+
+func TestPreviousMedianOverZeroViews(t *testing.T) {
+	data := t.TempDir()
+	dec20 := time.Date(2026, 12, 20, 9, 0, 0, 0, content.Pacific)
+	mustCa(t, dec20, "import-sheet", "../../testdata/t09-sheet.csv", "--batch", "t09", "--data", data)
+	mustCa(t, dec20, "import-sheet", "../../testdata/t10-sheet.csv", "--batch", "t10", "--data", data)
+	s := served{t, data}
+	saves := median(t, s.ok(dec20, "/api/batches/t10/check-ins/7d"), "tiktok", "<nil>", "saves_per_view")
+	want(t, saves, "previous_missing", "views is 0")
+	piece := numberOf(t, cell(t, s.ok(dec20, "/api/pieces/t09-Z1"), "t09-Z1-tiktok", "7d"), "saves_per_view")
+	want(t, piece, "value_missing", saves["previous_missing"])
+}

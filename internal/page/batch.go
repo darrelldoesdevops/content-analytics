@@ -297,7 +297,9 @@ func medians(tx *sql.Tx, posts []store.PostRow, batch string, prev *string, c co
 					v := round(content.Median(before))
 					row.Previous, row.PreviousPosts = &v, len(before)
 				} else {
-					row.PreviousMissing = previousMissing(posts, types, previous, pl, t, c, now)
+					if row.PreviousMissing, err = previousMissing(tx, posts, types, previous, pl, t, m, c, now); err != nil {
+						return nil, err
+					}
 				}
 				out = append(out, row)
 			}
@@ -306,25 +308,25 @@ func medians(tx *sql.Tx, posts []store.PostRow, batch string, prev *string, c co
 	return out, nil
 }
 
-func previousMissing(posts []store.PostRow, types map[string]content.PostType, previous string, pl content.Platform, t content.PostType, c content.CheckIn, now time.Time) content.MissingReason {
+func previousMissing(tx *sql.Tx, posts []store.PostRow, types map[string]content.PostType, previous string, pl content.Platform, t content.PostType, metric string, c content.CheckIn, now time.Time) (content.MissingReason, error) {
 	why := content.MissingNoBaseline
 	for _, p := range posts {
 		if previous == "" || p.Batch != previous || p.Platform != string(pl) || (t != "" && types[p.ID] != t) {
 			continue
 		}
-		var due *time.Time
-		if p.Origin != nil {
-			d := c.SpanFrom(*p.Origin).Due
-			due = &d
+		obs, err := store.Observations(tx, p.ID)
+		if err != nil {
+			return why, err
 		}
-		switch r := missingReason(c, due, now); {
+		_, _, _, due := store.CheckInStatus(c, obs, now)
+		switch r := whyMissing(c, metric, obs, due, now); {
 		case r == content.MissingNotYetRead:
-			return r
-		case r == content.MissingPastLimit || why == content.MissingNoBaseline:
+			return r, nil
+		case why == content.MissingNoBaseline || r == content.MissingPastLimit:
 			why = r
 		}
 	}
-	return why
+	return why, nil
 }
 
 func checkoutDuring(tx *sql.Tx, posts []store.PostRow) (*checkoutSpan, error) {
