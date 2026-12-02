@@ -1,11 +1,14 @@
 package store
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 )
+
+var unitWords = regexp.MustCompile(`,\s*|\s+or\s+|[:.](\s+|$)`)
 
 func TestContractUnits(t *testing.T) {
 	t.Run("every unit the store holds is on the fixed list", func(t *testing.T) {
@@ -39,15 +42,21 @@ func TestContractUnits(t *testing.T) {
 	})
 
 	t.Run("the contract documents every unit", func(t *testing.T) {
-		var text strings.Builder
+		documented := map[string]bool{}
 		for _, d := range contract {
 			for _, c := range d.columns {
-				text.WriteString(c.unit.String() + "\n" + c.meaning + "\n")
+				documented[c.unit.String()] = true
+				if c.name != "unit" {
+					continue
+				}
+				for _, word := range unitWords.Split(c.meaning, -1) {
+					documented[strings.TrimSuffix(strings.TrimSpace(word), " (0-100)")] = true
+				}
 			}
 		}
 		for _, u := range content.Units() {
-			if !strings.Contains(text.String(), u.String()) {
-				t.Errorf("unit %q is neither a contract column's unit nor named in a column's meaning", u)
+			if !documented[u.String()] {
+				t.Errorf("unit %q is neither a contract column's unit nor one a unit column's meaning lists", u)
 			}
 		}
 	})

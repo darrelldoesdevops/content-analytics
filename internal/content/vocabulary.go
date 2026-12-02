@@ -6,30 +6,36 @@ import (
 )
 
 // Unit is what a number or time is measured in, from the fixed list Units.
-// Its name is unexported, so a Unit cannot be made from a free string; the
-// zero Unit is no unit (plain text).
+// Its name is unexported and only listUnit makes one, adding it to the list, so a
+// Unit cannot be made from a free string; the zero Unit is no unit (plain text).
 type Unit struct{ name string }
 
+var units []Unit
+
 var (
-	UnitCount             = Unit{"count"}
-	UnitSeconds           = Unit{"seconds"}
-	UnitHours             = Unit{"hours"}
-	UnitDays              = Unit{"days"}
-	UnitPercent           = Unit{"percent"}
-	UnitTimes             = Unit{"times"}
-	UnitViewsPerDay       = Unit{"views per day"}
-	UnitUTC               = Unit{"UTC, RFC 3339"}
-	UnitUTCFractions      = Unit{"UTC, RFC 3339 with fractions"}
-	UnitPacificDay        = Unit{"YYYY-MM-DD, Pacific"}
-	UnitJSONArray         = Unit{"JSON array"}
-	UnitJSONDays          = Unit{"JSON array of YYYY-MM-DD"}
-	UnitOfMetric          = Unit{"metrics.unit"}
-	UnitOfMetricOrPerView = Unit{"metrics.unit, or percent for a per-view rate"}
-	UnitOfValue           = Unit{"same as value"}
-	UnitOfRow             = Unit{"unit"}
+	UnitCount             = listUnit("count")
+	UnitSeconds           = listUnit("seconds")
+	UnitHours             = listUnit("hours")
+	UnitDays              = listUnit("days")
+	UnitPercent           = listUnit("percent")
+	UnitTimes             = listUnit("times")
+	UnitViewsPerDay       = listUnit("views per day")
+	UnitUTC               = listUnit("UTC, RFC 3339")
+	UnitUTCFractions      = listUnit("UTC, RFC 3339 with fractions")
+	UnitPacificDay        = listUnit("YYYY-MM-DD, Pacific")
+	UnitJSONArray         = listUnit("JSON array")
+	UnitJSONDays          = listUnit("JSON array of YYYY-MM-DD")
+	UnitOfMetric          = listUnit("metrics.unit")
+	UnitOfMetricOrPerView = listUnit("metrics.unit, or percent for a per-view rate")
+	UnitOfValue           = listUnit("same as value")
+	UnitOfRow             = listUnit("unit")
 )
 
-var units = []Unit{UnitCount, UnitSeconds, UnitHours, UnitDays, UnitPercent, UnitTimes, UnitViewsPerDay, UnitUTC, UnitUTCFractions, UnitPacificDay, UnitJSONArray, UnitJSONDays, UnitOfMetric, UnitOfMetricOrPerView, UnitOfValue, UnitOfRow}
+func listUnit(name string) Unit {
+	u := Unit{name}
+	units = append(units, u)
+	return u
+}
 
 // Units is every Unit there is.
 func Units() []Unit { return slices.Clone(units) }
@@ -50,21 +56,29 @@ func (u Unit) MarshalText() ([]byte, error) { return []byte(u.name), nil }
 
 // MissingReason says why a number is missing, from the fixed list
 // MissingReasons, or in a source's own words through RefusedBy. Its text is
-// unexported, so a reason cannot be made from a free string; the zero
-// MissingReason means nothing is missing.
+// unexported and only listReason makes one, adding it to the list, so a reason
+// cannot be made from a free string; the zero MissingReason means nothing is
+// missing.
 type MissingReason struct{ text string }
 
+var missingReasons []MissingReason
+
 var (
-	MissingNotYetRead    = MissingReason{"not yet read"}
-	MissingPastLimit     = MissingReason{string(PastLimit)}
-	MissingNoBaseline    = MissingReason{"no baseline yet"}
-	MissingNoPublishTime = MissingReason{"no publish time"}
-	MissingNoViews       = MissingReason{"views is 0"}
-	MissingNotRegistered = MissingReason{"not registered"}
-	MissingTypeUnknown   = MissingReason{"type unknown"}
+	MissingNotYetRead    = listReason("not yet read")
+	MissingPastLimit     = listReason(string(PastLimit))
+	MissingNoBaseline    = listReason("no baseline yet")
+	MissingNoPublishTime = listReason("no publish time")
+	MissingNoViews       = listReason("views is 0")
+	MissingNotRegistered = listReason("not registered")
+	MissingTypeUnknown   = listReason("type unknown")
+	MissingNeverRead     = listReason("never read")
 )
 
-var missingReasons = []MissingReason{MissingNotYetRead, MissingPastLimit, MissingNoBaseline, MissingNoPublishTime, MissingNoViews, MissingNotRegistered, MissingTypeUnknown}
+func listReason(text string) MissingReason {
+	r := MissingReason{text}
+	missingReasons = append(missingReasons, r)
+	return r
+}
 
 // MissingReasons is every fixed MissingReason there is.
 func MissingReasons() []MissingReason { return slices.Clone(missingReasons) }

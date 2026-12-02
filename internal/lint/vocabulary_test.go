@@ -11,9 +11,11 @@ import (
 )
 
 func TestRefusedOnlyForCheckoutDays(t *testing.T) {
+	const allowed = "internal/page/home.go checkoutPace"
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
 	checked := 0
+	var calls []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -27,7 +29,7 @@ func TestRefusedOnlyForCheckoutDays(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || rel == "internal/page/home.go" {
+		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, path, nil, 0)
@@ -35,12 +37,21 @@ func TestRefusedOnlyForCheckoutDays(t *testing.T) {
 			return err
 		}
 		checked++
-		ast.Inspect(f, func(n ast.Node) bool {
-			if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "RefusedBy" {
-				t.Errorf("%s: content.RefusedBy carries a source's own words and is only for a checkout day Vercel refused (internal/page/home.go); use a fixed content.Missing... reason", fset.Position(s.Pos()))
+		for _, decl := range f.Decls {
+			where := rel
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				where += " " + fn.Name.Name
 			}
-			return true
-		})
+			ast.Inspect(decl, func(n ast.Node) bool {
+				if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "RefusedBy" {
+					calls = append(calls, where)
+					if where != allowed {
+						t.Errorf("%s: content.RefusedBy carries Vercel's own words for a refused checkout day, only in %s; use a fixed content.Missing... reason", fset.Position(s.Pos()), allowed)
+					}
+				}
+				return true
+			})
+		}
 		return nil
 	})
 	if err != nil {
@@ -48,5 +59,8 @@ func TestRefusedOnlyForCheckoutDays(t *testing.T) {
 	}
 	if checked < 5 {
 		t.Fatalf("checked only %d Go files; the walk is not reaching the module", checked)
+	}
+	if len(calls) != 1 {
+		t.Errorf("content.RefusedBy is used %d times (%v); want once, in %s", len(calls), calls, allowed)
 	}
 }

@@ -33,7 +33,7 @@ One **Post**'s numbers at one **Check-in**, taken from the first read after the 
 _Avoid_: Reading, measurement, data point
 
 **Missing reason**:
-Why a number is missing, shown beside it, from a fixed list: `not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered` or `type unknown`. Only a checkout day Vercel refused gives Vercel's own words instead. A new reason joins the list in code and here first.
+Why a number is missing, shown beside it, from a fixed list: `not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown` or `never read` (a source with no read at all, in `ca pass`). Only a checkout day Vercel refused gives Vercel's own words instead. A new reason joins the list in code and here first.
 _Avoid_: missed, as read
 
 **Unit**:
