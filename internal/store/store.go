@@ -80,7 +80,7 @@ func HoldsRecord(dataDir string) (bool, error) {
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'raw_reads'`).Scan(&n); err != nil || n == 0 {
 		return false, err
 	}
-	for _, t := range recordTables {
+	for _, t := range dumpTables {
 		if err := db.QueryRow(`SELECT count(*) FROM ` + t).Scan(&n); err != nil {
 			return false, err
 		}

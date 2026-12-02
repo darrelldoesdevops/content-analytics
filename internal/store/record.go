@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,9 +23,34 @@ import (
 // DumpFile is the plain-text dump of the record tables, beside store.sqlite.
 const DumpFile = "store.sql"
 
-var recordTables = []string{
-	"schema_migrations", "raw_reads", "raw_read_numbers", "sheet_posts", "registered_pieces", "registered_links",
-	"listed_posts", "account_totals", "daily_passes", "run_records", "calls", "checkout_reads", "post_links",
+var (
+	recordTables = recordOrder()
+	dumpTables   = append([]string{"schema_migrations"}, recordTables...)
+	insertOnly   = regexp.MustCompile(`CREATE TRIGGER (\w+)_no_update `)
+)
+
+func recordOrder() []string {
+	said := map[string]bool{}
+	for _, d := range contract {
+		if strings.HasPrefix(d.meaning, "The record") {
+			said[d.name] = true
+		}
+	}
+	var out []string
+	for _, m := range migrations {
+		for _, g := range insertOnly.FindAllStringSubmatch(m.sql, -1) {
+			if said[g[1]] {
+				out = append(out, g[1])
+				delete(said, g[1])
+			}
+		}
+	}
+	for _, d := range contract {
+		if said[d.name] {
+			out = append(out, d.name)
+		}
+	}
+	return out
 }
 
 type queryer interface {
@@ -711,7 +737,7 @@ func Dump(db *sql.DB) ([]byte, error) {
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	for _, t := range recordTables {
+	for _, t := range dumpTables {
 		if err := dumpRows(db, &b, t); err != nil {
 			return nil, err
 		}
@@ -799,7 +825,7 @@ func WriteDump(db *sql.DB, dataDir string, shrink bool) (string, error) {
 	path := filepath.Join(dataDir, DumpFile)
 	if old, err := os.ReadFile(path); err == nil && !shrink {
 		was, now := insertCounts(old), insertCounts(b)
-		for _, t := range recordTables {
+		for _, t := range dumpTables {
 			if now[t] < was[t] {
 				return "", fmt.Errorf("%w: %s has %d rows, %s has %d; run ca restore, or pass --force to keep the smaller store", ErrShrink, t, now[t], DumpFile, was[t])
 			}

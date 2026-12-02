@@ -1,0 +1,244 @@
+table_name	column_name	unit	meaning
+contract_tables			Every contract table and what it holds. Query this and contract_columns first. PRAGMA user_version is the contract version; it goes up only when a column is renamed or removed (schema_migrations tracks migrations). Tables whose meaning starts with The record are the record of truth; every other table is worked out from them by ca recompute and must not be edited by hand.
+contract_tables	table_name		Table name.
+contract_tables	meaning		What one row is.
+contract_columns			Every column of every contract table, with its meaning and unit.
+contract_columns	table_name		Table name.
+contract_columns	column_name		Column name.
+contract_columns	meaning		What the column holds.
+contract_columns	unit		Unit or format, NULL for plain text.
+metrics			One row per metric a Post can be read for.
+metrics	name		Metric name, as used in numbers.metric and observations.metric.
+metrics	unit		count, seconds, hours or percent (0-100).
+metrics	meaning		What the platform means by it.
+platform_metrics			Which metrics exist on which Platform. A metric missing here does not exist on that Platform (status not_on_platform), which is different from not yet read.
+platform_metrics	platform		youtube, tiktok or instagram.
+platform_metrics	metric		metrics.name.
+check_ins			The Check-ins every Post is judged at.
+check_ins	name		24h, 7d or 28d.
+check_ins	age_hours	hours	Post age at which the Check-in falls due.
+check_ins	limit_hours	hours	Latest Post age at which a number still counts for the Check-in. A later number stays in numbers but does not count; with no number in between, the Check-in stays not_yet_read.
+check_ins	metrics		views: only views are judged; all: every metric.
+pieces			One row per Piece: one item Darrell made, published as one or more Posts.
+pieces	id		Piece id: <batch>-<name>, for example sc01-D3.
+pieces	batch		Batch the Piece belongs to; NULL when outside any Batch.
+pieces	name		The Piece's name within its Batch, for example D3.
+posts			One row per Post: one Piece on one Platform.
+posts	id		Post id: <piece id>-<platform>, for example sc01-D3-tiktok.
+posts	piece_id		pieces.id.
+posts	platform		youtube, tiktok or instagram.
+posts	url		Public link; NULL when not yet known.
+posts	planned_publish_at	UTC, RFC 3339	Scheduled publish time; NULL when unknown.
+posts	published_at	UTC, RFC 3339	Actual publish time; NULL when not yet confirmed.
+posts	age_from		What ages are measured from: published (published_at), planned (planned_publish_at) or unknown.
+posts	post_type		What the Platform says the Post is: short, long_form or live, from the latest listing that said; NULL when the Platform has not said.
+numbers			Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours) stay here.
+numbers	post_id		posts.id.
+numbers	metric		metrics.name.
+numbers	value	metrics.unit	The running total (or average, or percent) the platform showed.
+numbers	kind		poll: a running total as of read_at. daily: a total built from whole Pacific days, as of as_of.
+numbers	source		api, studio_export or manual (typed by hand, including the batch sheets).
+numbers	read_at	UTC, RFC 3339	When the number was read.
+numbers	as_of	UTC, RFC 3339	The moment the number stands at: read_at for a poll, midnight Pacific after the last day for a daily bucket.
+numbers	age_hours	hours	Post age at as_of, from the time posts.age_from names; NULL when unknown.
+numbers	raw_path		The Raw read it came from, relative to data/.
+observations			One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and no later than its limit_hours, with the age it was actually read at.
+observations	post_id		posts.id.
+observations	check_in		check_ins.name.
+observations	metric		metrics.name.
+observations	due_at	UTC, RFC 3339	When the Check-in falls due; NULL when the publish time is unknown.
+observations	status		read; not_yet_read (exists on the Platform, no number between the Check-in's age and its limit_hours yet); not_on_platform (the Platform has no such number).
+observations	value	metrics.unit	The number; NULL unless status is read. Never 0 for a missing number.
+observations	read_at	UTC, RFC 3339	When the number was actually read; NULL unless read.
+observations	as_of	UTC, RFC 3339	The moment the number stands at; NULL unless read.
+observations	age_hours	hours	Post age at as_of, which can be later than the Check-in's age but never past its limit_hours; NULL unless read.
+observations	kind		poll or daily; NULL unless read.
+observations	source		api, studio_export or manual; NULL unless read.
+observations	raw_path		The Raw read it came from, relative to data/; NULL unless read.
+per_view_metrics			One row per rate derived from two read numbers at the same Check-in: a metric per 100 views. It exists only where both numbers are read and views is above 0.
+per_view_metrics	name		Per-view metric name, as used in multiples.metric.
+per_view_metrics	numerator		metrics.name divided by views.
+per_view_metrics	unit		percent (0-100): the numerator per 100 views.
+per_view_metrics	meaning		What the rate is.
+multiples			One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recent Posts of the same type published before this one (by planned date when no publish time is known) with that metric known at the same Check-in, leaving out the Post's Batch. A Post with no type is compared with every Post on its Platform. Newer Posts never enter it, so a Multiple does not shift as they arrive. Not-read Observations never enter a Baseline.
+multiples	post_id		posts.id.
+multiples	check_in		check_ins.name.
+multiples	metric		metrics.name or per_view_metrics.name.
+multiples	value	metrics.unit, or percent for a per-view rate	The Post's number: observations.value, or the per-view rate.
+multiples	baseline	same as value	Median of the other Posts' numbers; with an even count, the mean of the two middle values. NULL when no other Post has the number.
+multiples	baseline_posts	count	How many Posts the Baseline rests on, 0 to 30.
+multiples	multiple	times	value divided by baseline. NULL unless status is multiple; never 0 or infinity for a missing Baseline.
+multiples	status		multiple: the Baseline is above 0 and rests on at least 5 Posts. no_baseline_yet: show the raw value with "no baseline yet".
+multiples	baseline_type		posts.post_type of this Post: short, long_form or live, the only type its Baseline takes. NULL when the type is unknown (shown as "type unknown"): the Baseline then takes every Post on the Platform.
+benchmarks			Outside reference values from a teacher's material (Maria Wendt, Lana Kearney). Shown beside a Multiple, never used to compute one or to judge.
+benchmarks	name		What is measured, for example comments per view.
+benchmarks	metric		metrics.name or per_view_metrics.name it sits beside; NULL when the store does not hold that number yet.
+benchmarks	applies_to		Which Posts it is meant for, for example videos 30 seconds or shorter; NULL for any.
+benchmarks	relation		about (low is the value), at_least, above (low is the bound) or between (low to high).
+benchmarks	low	unit	The value, or the lower bound.
+benchmarks	high	unit	The upper bound; NULL unless relation is between.
+benchmarks	unit		percent (0-100) or views per day.
+benchmarks	as_written		The value as the teacher gave it.
+benchmarks	source		Maria Wendt or Lana Kearney.
+benchmarks	reference		Where in the source material, when known.
+piece_labels			One row per Piece in a registered Batch: its six Labels and its Tactic, from the Batch's latest registered pieces.json. An alias is stored as its value; a Label left out is NULL (unlabelled), never an empty string. A Piece with no row here has no Labels: its Batch was never registered, or its Batch's latest pieces.json leaves it out.
+piece_labels	piece_id		pieces.id.
+piece_labels	job		Job: what the Piece is meant to do. A value from labels.yaml, for example growth, trust or sales; NULL when unlabelled.
+piece_labels	topic		Topic Label, a value from labels.yaml; NULL when unlabelled.
+piece_labels	format		Format Label, a value from labels.yaml; NULL when unlabelled.
+piece_labels	look		Look Label: how Darrell's own cut looks on screen, a value from labels.yaml; NULL when unlabelled.
+piece_labels	opening		Opening Label, a value from labels.yaml; NULL when unlabelled.
+piece_labels	call_to_action		Call to action Label, a value from labels.yaml; NULL when unlabelled.
+piece_labels	tactic		Tactic: the one thing the Piece tries on purpose, in Darrell's words; NULL when none was given.
+piece_labels	raw_path		The registered pieces.json it came from, relative to data/. The labels.yaml it was checked against sits beside it.
+account_totals			The record: one row per account-wide number a collector read for a Platform over a range of whole Pacific days, insert-only. The same range read twice keeps both rows; the latest read_at is the current one.
+account_totals	platform		youtube, tiktok or instagram.
+account_totals	metric		The collector's name for the number, for example followers or net_follows. Not a metrics.name: account numbers are not Post numbers.
+account_totals	value		The number the Platform showed for the whole range. Can be negative for a net change. A number not read has no row, never 0.
+account_totals	from_day	YYYY-MM-DD, Pacific	First Pacific day the number covers.
+account_totals	through_day	YYYY-MM-DD, Pacific	Last Pacific day the number covers, inclusive.
+account_totals	read_at	UTC, RFC 3339	When the number was read.
+account_totals	source		api, studio_export or manual.
+account_totals	raw_path		The archived response it came from, relative to data/.
+daily_pass_sources			One row per Daily pass and source, worked out from run_records: whether the source was read or skipped and why. A skipped source with days_unread is what the page shows as, for example, log in to TikTok again.
+daily_pass_sources	pass_date	YYYY-MM-DD, Pacific	Pacific day of the Daily pass.
+daily_pass_sources	source		The collector, named as its raw/<source>/ folder, for example tiktok.
+daily_pass_sources	status		read, or skipped (for example an expired login).
+daily_pass_sources	reason		Why the source was skipped; NULL when read.
+daily_pass_sources	last_read_on	YYYY-MM-DD, Pacific	Last Pacific day the source was read, this pass included; NULL when never read.
+daily_pass_sources	days_unread	days	Whole days from last_read_on to pass_date: 0 when read this pass; NULL when never read.
+daily_pass_sources	listed	count	Posts the source listed this pass.
+daily_pass_sources	due_reads	count	Post Check-ins that were due when the source was asked to read.
+daily_pass_sources	raw_reads	count	Raw reads the source inserted into raw_reads that day.
+daily_pass_sources	archived_responses	count	Responses the source archived under data/raw/ that day.
+daily_pass_sources	run_path		Where the day's attempts are: run_records/<pass_date>.
+raw_reads			The record: one row per Raw read, insert-only (UPDATE and DELETE are refused). A wrong read is corrected by inserting one whose replaces_id names it; numbers and observations then leave the replaced one out. Platform responses behind a read are archived under data/raw/.
+raw_reads	id		Read id, in the order reads were recorded.
+raw_reads	post_id		posts.id the read is of; NULL when a collector names the Post by link.
+raw_reads	link		The Post's link as a collector gave it; NULL when post_id is set. Resolved to a Post on recompute.
+raw_reads	kind		poll or daily, as in numbers.kind.
+raw_reads	source		api, studio_export or manual.
+raw_reads	read_at	UTC, RFC 3339 with fractions	When the numbers were read.
+raw_reads	as_of	UTC, RFC 3339 with fractions	The moment the numbers stand at, as in numbers.as_of.
+raw_reads	entered_at	UTC, RFC 3339 with fractions	When a hand-typed read was entered; NULL otherwise. Orders the links and publish times typed with reads.
+raw_reads	published_at	UTC, RFC 3339 with fractions	The Post's actual publish time typed with this read; NULL when not given.
+raw_reads	url		The Post's link typed with this read (ca read --url); NULL when not given.
+raw_reads	replaces_id		raw_reads.id of an earlier read this one corrects; NULL otherwise.
+raw_reads	raw_path		Where the read came from, relative to data/: an archived file under raw/, or a short note for a read inserted by SQL.
+raw_reads	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+raw_read_numbers			The record: each number a Raw read holds, insert-only. A number not read has no row, never 0.
+raw_read_numbers	read_id		raw_reads.id.
+raw_read_numbers	metric		metrics.name.
+raw_read_numbers	value	metrics.unit	The number as read.
+sheet_posts			The record: one row per row of an imported batch sheet, as the Post it names. Insert-only.
+sheet_posts	raw_path		The sheet, archived under raw/sheet/, relative to data/.
+sheet_posts	sheet_row		The row's place in the sheet, from 1.
+sheet_posts	post_id		posts.id.
+sheet_posts	piece_id		pieces.id.
+sheet_posts	batch		The Batch the sheet was imported for.
+sheet_posts	piece_name		The Piece's name within its Batch.
+sheet_posts	platform		youtube, tiktok or instagram.
+sheet_posts	url		The link in the sheet; NULL when blank.
+sheet_posts	planned_publish_at	UTC, RFC 3339 with fractions	Scheduled publish time; NULL when blank.
+sheet_posts	published_at	UTC, RFC 3339 with fractions	Actual publish time; NULL when blank.
+sheet_posts	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+registered_pieces			The record: one row per Piece in each registered pieces.json, aliases turned into values. Insert-only; piece_labels shows each Batch's latest registration.
+registered_pieces	raw_path		The registered pieces.json, archived under raw/labels/, relative to data/.
+registered_pieces	registered_at	UTC, RFC 3339 with fractions	When the Batch was registered.
+registered_pieces	piece_id		pieces.id.
+registered_pieces	batch		The Batch.
+registered_pieces	piece_name		The Piece's name within its Batch.
+registered_pieces	job		Job Label; NULL when unlabelled.
+registered_pieces	topic		Topic Label; NULL when unlabelled.
+registered_pieces	format		Format Label; NULL when unlabelled.
+registered_pieces	look		Look Label; NULL when unlabelled.
+registered_pieces	opening		Opening Label; NULL when unlabelled.
+registered_pieces	call_to_action		Call to action Label; NULL when unlabelled.
+registered_pieces	tactic		Tactic; NULL when none was given.
+registered_pieces	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+registered_links			The record: each Post link a registered pieces.json gives. Insert-only.
+registered_links	raw_path		registered_pieces.raw_path.
+registered_links	piece_id		registered_pieces.piece_id.
+registered_links	platform		youtube, tiktok or instagram.
+registered_links	url		The Post's link.
+listed_posts			The record: one row per Post a collector listed, insert-only. A link matching a known Post is that Post; any other is the Post of the one Piece on that Platform planned within 15 minutes of its publish time, or else the only Post of its own Piece outside any Batch.
+listed_posts	id		Listing id, in the order recorded.
+listed_posts	platform		youtube, tiktok or instagram.
+listed_posts	listed_key		The Platform's own id for the Post.
+listed_posts	url		The Post's link.
+listed_posts	published_at	UTC, RFC 3339 with fractions	Publish time the Platform gave; NULL when not given.
+listed_posts	raw_path		The archived response it came from, relative to data/.
+listed_posts	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+listed_posts	post_type		short, long_form or live, as the Platform gave it (YouTube creatorContentType); NULL when not given.
+daily_passes			The record: one row per Pacific day that had its full Daily pass, insert-only. A day with a row only gets short passes.
+daily_passes	pass_date	YYYY-MM-DD, Pacific	Pacific day of the Daily pass.
+daily_passes	started_at	UTC, RFC 3339 with fractions	When the full pass started.
+daily_passes	finished_at	UTC, RFC 3339 with fractions	When the full pass finished collecting.
+daily_passes	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+run_records			The record: one row per attempt at one source in one pass, insert-only. A source's state for a day is its full or retry attempt, plus the reads of later late_reads attempts; daily_pass_sources is worked out from it.
+run_records	id		Attempt id, in the order recorded.
+run_records	pass_date	YYYY-MM-DD, Pacific	daily_passes.pass_date.
+run_records	pass_started_at	UTC, RFC 3339 with fractions	When the pass this attempt belongs to started.
+run_records	attempted_at	UTC, RFC 3339 with fractions	When the attempt started.
+run_records	pass		full; retry (a short pass retrying a source skipped earlier that day); late_reads (a short pass reading Check-ins newly due or closing before the next morning).
+run_records	source		The collector, named as its raw/<source>/ folder.
+run_records	status		read or skipped.
+run_records	reason		Why it was skipped; NULL when read.
+run_records	last_read_on	YYYY-MM-DD, Pacific	Last Pacific day the source was read, as of this attempt; NULL when never read.
+run_records	listed	count	Posts the source listed in this attempt.
+run_records	new_posts	JSON array	posts.id of the Posts first seen in this attempt.
+run_records	due	JSON array	The Check-ins the source was asked to read, as {post, check_in}.
+run_records	reads	count	Raw reads this attempt inserted into raw_reads.
+run_records	archived	JSON array	Responses this attempt archived under data/raw/, relative to data/.
+run_records	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+post_links			The record: one row per link given to a Post with ca link, or by a pass that matched a listed Post to the one Piece planned within 15 minutes of its publish time; insert-only. A Post's latest entered link, here or with a typed read, is its link, and a later link of the same URL to another Post takes it over; a listed Post with that link is then that Post.
+post_links	id		Link id, in the order recorded.
+post_links	post_id		posts.id of the Post linked.
+post_links	piece_id		pieces.id.
+post_links	platform		youtube, tiktok or instagram.
+post_links	url		The Post's link.
+post_links	source		by_hand: ca link; planned_time: a pass matched it by planned publish time.
+post_links	entered_at	UTC, RFC 3339 with fractions	When the link was entered.
+post_links	raw_path		The archived entry under raw/link/, relative to data/.
+post_links	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+schema_migrations			One row per migration applied to this store, in order. ca applies any it lacks when it opens the store.
+schema_migrations	version		Migration number: 1 to 5 for the five made before one file per migration, then the migration file's UTC time as YYYYMMDDHHMM.
+schema_migrations	applied_at	UTC, RFC 3339 with fractions	When it was applied.
+calls			The record: Darrell's dated Calls, insert-only. A later Call whose replaces_id names an earlier one supersedes it.
+calls	id		Call id, in the order recorded.
+calls	made_on	YYYY-MM-DD, Pacific	Pacific day the Call was made.
+calls	batch		The Batch judged.
+calls	check_in		check_ins.name it was judged at, or packaging.
+calls	worked		What worked, in Darrell's words; NULL when not said.
+calls	did_not_work		What didn't work; NULL when not said.
+calls	to_repeat		What to repeat; NULL when not said.
+calls	replaces_id		calls.id of an earlier Call this one supersedes; NULL otherwise.
+calls	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+checkout_reads			The record: one row per Vercel Web Analytics read of the checkout page (requestPath /), insert-only. Each covers one whole Pacific day, or the range from 2026-11-23 to the moment it was read. A row with a reason is a day Vercel refused. Counts include Darrell's own and QA visits.
+checkout_reads	id		Read id, in the order reads were recorded.
+checkout_reads	span		day: one whole Pacific day; since: from 2026-11-23 00:00 Pacific to until_at.
+checkout_reads	endpoint		aggregate: visits/aggregate, which reaches back only through the plan's reporting window; count: visits/count, which is not bounded by it.
+checkout_reads	since_at	UTC, RFC 3339 with fractions	Start of the window asked for, inclusive.
+checkout_reads	until_at	UTC, RFC 3339 with fractions	End of the window asked for, inclusive.
+checkout_reads	visitors	count	Vercel visitors in the window: a request hash that resets daily, so one person on three days counts three times. 0 when Vercel answered with no row for /; NULL when not read.
+checkout_reads	pageviews	count	Vercel page views in the window. 0 when Vercel answered with no row for /; NULL when not read.
+checkout_reads	vercel_since		The query.since Vercel echoed back, as written: shows whether Vercel moved the start, for example to a UTC day. NULL when none was echoed.
+checkout_reads	reason		Why a day has no numbers: Vercel's refusal of the visits/count for it. NULL for a read.
+checkout_reads	read_at	UTC, RFC 3339 with fractions	When Vercel was asked.
+checkout_reads	raw_path		The archived response it came from, relative to data/.
+checkout_reads	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+checkout_visits			Checkout page visits worked out from checkout_reads: one row per Pacific day from 2026-11-23 through the day before the latest Daily pass or checkout read, and one since row counted against the goal. Every count includes Darrell's own and QA visits; nothing is subtracted.
+checkout_visits	span		day, or since: the whole range from 2026-11-23.
+checkout_visits	from_day	YYYY-MM-DD, Pacific	First Pacific day covered.
+checkout_visits	through_day	YYYY-MM-DD, Pacific	Last Pacific day covered, inclusive. For a since row with basis vercel_count it is the day of as_of, which may be partial.
+checkout_visits	status		read, or not_read: no read covers it, so its numbers stay NULL.
+checkout_visits	visitors	count	Visitors: for a day, its latest read; for since, see basis. NULL when not read, never 0.
+checkout_visits	pageviews	count	Page views, as visitors. NULL when not read, never 0.
+checkout_visits	as_of	UTC, RFC 3339	The moment the numbers stand at: the end of the window read. NULL when not read.
+checkout_visits	basis		since only: where the total came from. vercel_count: Vercel's visits/count of the whole range, taken with the latest checkout read; sum_of_days: that count is missing or older than the latest read, so the read days are added up. NULL for a day.
+checkout_visits	days_missing	JSON array of YYYY-MM-DD	since only: the days a sum_of_days total lacks because they were never read; [] for vercel_count. NULL for a day.
+checkout_visits	goal_visitors	count	since only: the visitors the count is measured against. NULL for a day.
+checkout_visits	includes_own_traffic		Always 1: the counts include Darrell's own and QA visits, which Vercel cannot separate.
+checkout_visits	reason		Why a not_read day stays missing, when Vercel refused it; NULL otherwise.
+checkout_visits	read_at	UTC, RFC 3339	When the latest read behind the numbers was taken. NULL when not read.
+checkout_visits	raw_path		The archived response behind the numbers, relative to data/. NULL when not read, or when summed from several days.

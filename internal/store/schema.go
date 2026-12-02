@@ -118,7 +118,7 @@ var contract = []tableDoc{
 		{"tactic", "Tactic: the one thing the Piece tries on purpose, in Darrell's words; NULL when none was given.", ""},
 		{"raw_path", "The registered pieces.json it came from, relative to data/. The labels.yaml it was checked against sits beside it.", ""},
 	}},
-	{"account_totals", "One row per account-wide number a collector read for a Platform over a range of whole Pacific days. The same range read twice keeps both rows; the latest read_at is the current one.", []columnDoc{
+	{"account_totals", "The record: one row per account-wide number a collector read for a Platform over a range of whole Pacific days, insert-only. The same range read twice keeps both rows; the latest read_at is the current one.", []columnDoc{
 		{"platform", "youtube, tiktok or instagram.", ""},
 		{"metric", "The collector's name for the number, for example followers or net_follows. Not a metrics.name: account numbers are not Post numbers.", ""},
 		{"value", "The number the Platform showed for the whole range. Can be negative for a net change. A number not read has no row, never 0.", ""},
