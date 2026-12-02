@@ -18,10 +18,19 @@ import (
 )
 
 var (
-	caCommandRE = regexp.MustCompile(`^ca ([a-z][a-z0-9-]*)(\s|$)`)
-	skillNameRE = regexp.MustCompile(`^/?([a-z0-9][a-z0-9-]*)`)
-	kebabRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	placeholder = regexp.MustCompile(`<[^>]*>|…`)
+	madeBySetup     = []string{"data"}
+	notRepoPaths    = []string{"origin/main", "research/<name>", "darrelldoesdevops/content-analytics"}
+	builtinCommands = []string{"code-review", "loop", "schedule", "steward"}
+)
+
+var (
+	caCommandRE  = regexp.MustCompile(`^ca ([a-z][a-z0-9-]*)(\s|$)`)
+	slashNameRE  = regexp.MustCompile(`^/([a-z0-9][a-z0-9-]*)`)
+	kebabRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	placeholder  = regexp.MustCompile(`<[^>]*>|…`)
+	lineSuffixRE = regexp.MustCompile(`:\d+(-\d+)?$`)
+	linkRE       = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)>?(\s+"[^"]*")?\s*\)`)
+	separatorRE  = regexp.MustCompile(`^\|[\s:|-]+$`)
 )
 
 func TestDocsPointAtWhatExists(t *testing.T) {
@@ -89,43 +98,90 @@ func checksPaths(rel string) bool {
 }
 
 func docProblems(docs map[string]string, tracked, commands []string) []string {
-	top := map[string]bool{}
-	for _, f := range tracked {
-		first, _, _ := strings.Cut(f, "/")
-		top[first] = true
-	}
 	var problems []string
 	for _, rel := range slices.Sorted(maps.Keys(docs)) {
-		for _, s := range codeSpans(docs[rel]) {
+		spans, links := scanMarkdown(docs[rel])
+		for _, s := range spans {
 			at := fmt.Sprintf("%s:%d: `%s`", rel, s.line, s.text)
 			if m := caCommandRE.FindStringSubmatch(s.text); m != nil && !slices.Contains(commands, m[1]) {
 				problems = append(problems, fmt.Sprintf("%s: ca has no command %q; the commands registered with addCommand in cmd/ca are %s. Name one of them, or `ca help`", at, m[1], strings.Join(commands, ", ")))
 			}
 			if checksPaths(rel) {
-				if p, ok := docPath(s, top); ok && !tracks(tracked, p) {
-					problems = append(problems, fmt.Sprintf("%s names a path git does not track. Point it at a tracked file or folder, or drop it", at))
+				if p, ok := spanPath(s); ok && !tracksAll(tracked, p) {
+					problems = append(problems, fmt.Sprintf("%s names a path git does not track. Point it at a tracked file or folder, or drop it. A folder `just setup` makes goes in madeBySetup, a git ref or repo name in notRepoPaths (internal/lint/docrefs_test.go)", at))
 				}
 			}
 			if rel == "docs/agents/factory.md" {
-				if name, ok := skillName(s); ok && !slices.Contains(tracked, ".agents/skills/"+name+"/SKILL.md") {
-					problems = append(problems, fmt.Sprintf("%s names the skill %q, but .agents/skills/%s/SKILL.md is not tracked. Use a skill from .agents/skills/, or add it", at, name, name))
+				if name, ok := skillName(s); ok && !slices.Contains(tracked, ".agents/skills/"+name+"/SKILL.md") && !slices.Contains(builtinCommands, name) {
+					problems = append(problems, fmt.Sprintf("%s names the skill %q, but .agents/skills/%s/SKILL.md is not tracked. Use a skill from .agents/skills/ or add it; a Claude Code built-in command goes in builtinCommands (internal/lint/docrefs_test.go)", at, name, name))
 				}
+			}
+		}
+		if !checksPaths(rel) {
+			continue
+		}
+		for _, l := range links {
+			target, _, _ := strings.Cut(l.target, "#")
+			if target == "" || strings.Contains(target, ":") {
+				continue
+			}
+			p := path.Join(path.Dir(rel), target)
+			if p == ".." || strings.HasPrefix(p, "../") || madeBySetupPath(p) {
+				continue
+			}
+			if !tracksAll(tracked, p) {
+				problems = append(problems, fmt.Sprintf("%s:%d: the link to %s points at %s, which git does not track. Fix the link or drop it", rel, l.line, l.target, p))
 			}
 		}
 	}
 	return problems
 }
 
-func docPath(s mdSpan, top map[string]bool) (string, bool) {
+func madeBySetupPath(p string) bool {
+	first, _, _ := strings.Cut(p, "/")
+	return slices.Contains(madeBySetup, first)
+}
+
+func spanPath(s mdSpan) (string, bool) {
 	text := s.text
-	if text == "" || strings.ContainsAny(text, " \t") || strings.Contains(text, "://") {
+	switch {
+	case text == "" || strings.ContainsAny(text, " \t") || strings.Contains(text, "://"),
+		strings.HasPrefix(text, "/") || strings.HasPrefix(text, "~") || strings.HasPrefix(text, "$") || strings.HasPrefix(text, "../"),
+		slices.Contains(notRepoPaths, text),
+		!strings.Contains(text, "/") && s.column != "Path":
 		return "", false
 	}
-	first, _, slash := strings.Cut(text, "/")
-	if !top[first] && (!s.pathColumn || slash) {
+	text, _, _ = strings.Cut(text, "#")
+	text = lineSuffixRE.ReplaceAllString(text, "")
+	text = strings.ReplaceAll(placeholder.ReplaceAllString(text, "*"), "...", "**")
+	text = strings.TrimSuffix(text, "/")
+	if text == "" || madeBySetupPath(text) {
 		return "", false
 	}
-	return strings.TrimSuffix(placeholder.ReplaceAllString(text, "*"), "/"), true
+	return text, true
+}
+
+func tracksAll(tracked []string, p string) bool {
+	for _, alt := range expandBraces(p) {
+		if !tracks(tracked, alt) {
+			return false
+		}
+	}
+	return true
+}
+
+func expandBraces(p string) []string {
+	open := strings.Index(p, "{")
+	end := strings.Index(p[open+1:], "}")
+	if open < 0 || end < 0 {
+		return []string{p}
+	}
+	end += open + 1
+	var out []string
+	for _, alt := range strings.Split(p[open+1:end], ",") {
+		out = append(out, expandBraces(p[:open]+alt+p[end+1:])...)
+	}
+	return out
 }
 
 func tracks(tracked []string, p string) bool {
@@ -153,29 +209,34 @@ func tracks(tracked []string, p string) bool {
 }
 
 func skillName(s mdSpan) (string, bool) {
-	switch {
-	case s.table && strings.Contains(strings.ToLower(s.heading), "skill") && kebabRE.MatchString(s.text),
-		s.table && strings.HasPrefix(s.text, "/"),
-		strings.HasPrefix(s.after, " skill") && kebabRE.MatchString(s.text):
-		if m := skillNameRE.FindStringSubmatch(s.text); m != nil {
-			return m[1], true
-		}
+	if m := slashNameRE.FindStringSubmatch(s.text); m != nil {
+		return m[1], true
 	}
-	return "", false
+	named := strings.HasPrefix(s.after, " skill") || strings.HasSuffix(s.before, "skill ") ||
+		strings.HasPrefix(s.column, "Run by") || s.table && strings.Contains(strings.ToLower(s.heading), "skill")
+	return s.text, named && kebabRE.MatchString(s.text)
 }
 
 type mdSpan struct {
-	line              int
-	text, after       string
-	heading           string
-	table, pathColumn bool
+	line                int
+	text, before, after string
+	heading, column     string
+	table               bool
 }
 
-func codeSpans(md string) []mdSpan {
+type mdLink struct {
+	line   int
+	target string
+}
+
+func scanMarkdown(md string) ([]mdSpan, []mdLink) {
 	var spans []mdSpan
+	var links []mdLink
 	var fence, heading string
-	pathColumn := false
+	var columns []string
+	inComment := false
 	for i, line := range strings.Split(md, "\n") {
+		line, inComment = dropComments(line, inComment)
 		s := strings.TrimLeft(line, " \t")
 		if fence != "" {
 			if strings.HasPrefix(s, fence) && strings.TrimSpace(strings.TrimLeft(s, fence[:1])) == "" {
@@ -193,19 +254,19 @@ func codeSpans(md string) []mdSpan {
 		if strings.HasPrefix(s, "#") {
 			heading = s
 		}
-		table := strings.HasPrefix(s, "|")
-		firstCellEnd := -1
-		if table {
-			if end := strings.Index(s[1:], "|"); end >= 0 {
-				firstCellEnd = end + 1
-				if strings.TrimSpace(s[1:firstCellEnd]) == "Path" {
-					pathColumn = true
-					continue
-				}
+		table, header := strings.HasPrefix(s, "|"), false
+		switch {
+		case !table:
+			columns = nil
+		case separatorRE.MatchString(strings.TrimSpace(s)):
+			continue
+		case columns == nil:
+			for _, c := range strings.Split(strings.Trim(strings.TrimSpace(s), "|"), "|") {
+				columns = append(columns, strings.TrimSpace(c))
 			}
-		} else {
-			pathColumn = false
+			header = true
 		}
+		plain := []byte(s)
 		for j := 0; j < len(s); {
 			if s[j] != '`' {
 				j++
@@ -221,18 +282,42 @@ func codeSpans(md string) []mdSpan {
 			if len(text) >= 2 && text[0] == ' ' && text[len(text)-1] == ' ' && strings.TrimSpace(text) != "" {
 				text = text[1 : len(text)-1]
 			}
-			spans = append(spans, mdSpan{
-				line:       i + 1,
-				text:       text,
-				after:      s[end+n:],
-				heading:    heading,
-				table:      table,
-				pathColumn: pathColumn && j < firstCellEnd,
-			})
+			column := ""
+			if idx := strings.Count(s[:j], "|") - 1; table && !header && idx >= 0 && idx < len(columns) {
+				column = columns[idx]
+			}
+			spans = append(spans, mdSpan{line: i + 1, text: text, before: s[:j], after: s[end+n:], heading: heading, column: column, table: table})
+			for k := j; k < end+n; k++ {
+				plain[k] = ' '
+			}
 			j = end + n
 		}
+		for _, m := range linkRE.FindAllStringSubmatch(string(plain), -1) {
+			links = append(links, mdLink{i + 1, m[1]})
+		}
 	}
-	return spans
+	return spans, links
+}
+
+func dropComments(line string, inComment bool) (string, bool) {
+	var out strings.Builder
+	for {
+		if inComment {
+			end := strings.Index(line, "-->")
+			if end < 0 {
+				return out.String(), true
+			}
+			line, inComment = line[end+3:], false
+			continue
+		}
+		start := strings.Index(line, "<!--")
+		if start < 0 {
+			out.WriteString(line)
+			return out.String(), false
+		}
+		out.WriteString(line[:start])
+		line, inComment = line[start+4:], true
+	}
 }
 
 func closingRun(s string, from, n int) int {
@@ -254,8 +339,9 @@ func TestDocProblems(t *testing.T) {
 	tracked := []string{
 		"AGENTS.md", "CONTEXT.md", "GLOSSARY.md", "justfile",
 		"docs/agents/factory.md", "docs/agents/issue-tracker.md", "docs/rules.md",
-		"docs/_archive/decisions-so-far.md", "internal/pass/pass.go",
-		".agents/skills/interrogate/SKILL.md", ".agents/skills/tdd/SKILL.md",
+		"docs/_archive/decisions-so-far.md", "internal/pass/pass.go", "internal/youtube/youtube.go", "internal/instagram/instagram.go",
+		"testdata/pass/fake/a.json", ".agents/skills/interrogate/SKILL.md", ".agents/skills/tdd/SKILL.md",
+		".agents/skills/read-browser-numbers/SKILL.md", ".agents/skills/blast-radius/SKILL.md",
 	}
 	commands := []string{"help", "pass", "read"}
 	for _, c := range []struct {
@@ -275,6 +361,12 @@ func TestDocProblems(t *testing.T) {
 			want: []string{"AGENTS.md:3: `internal/tiktok/` names a path git does not track"},
 		},
 		{
+			name: "a typo in a folder git does not track",
+			rel:  "AGENTS.md",
+			md:   "| Path | What |\n|---|---|\n| `testdat/` | Made-up data |\n\nRead `testdat/pass/fake`.\n",
+			want: []string{"AGENTS.md:3: `testdat/`", "AGENTS.md:5: `testdat/pass/fake`"},
+		},
+		{
 			name: "a ca command nobody registered",
 			rel:  "GLOSSARY.md",
 			md:   "Run `ca bogus --data DIR` first.\n",
@@ -287,35 +379,53 @@ func TestDocProblems(t *testing.T) {
 			want: []string{"AGENTS.md:3: `GLOSARY.md` names a path git does not track"},
 		},
 		{
-			name: "a glob that matches nothing",
+			name: "globs, braces and package patterns that match nothing",
 			rel:  "docs/agents/issue-tracker.md",
-			md:   "See `docs/agents/*.md` and `docs/nothing/*.md`.\n",
-			want: []string{"docs/agents/issue-tracker.md:1: `docs/nothing/*.md` names a path git does not track"},
+			md:   "See `docs/agents/*.md`, `docs/nothing/*.md`, `internal/{youtube,tiktok}/` and `tools/...`.\n",
+			want: []string{
+				"docs/agents/issue-tracker.md:1: `docs/nothing/*.md`",
+				"docs/agents/issue-tracker.md:1: `internal/{youtube,tiktok}/`",
+				"docs/agents/issue-tracker.md:1: `tools/...`",
+			},
 		},
 		{
-			name: "a skill that does not exist",
+			name: "a link to a file that moved",
 			rel:  "docs/agents/factory.md",
-			md:   "## Who can run a skill\n\n| Agent | User |\n|---|---|\n| `tdd` | `nosuch` |\n\n## Stages\n\n| Run by |\n|---|\n| Darrell types `/interrogate <PR>`, then `/gone` |\n\nRun the `missing` skill.\n",
+			md:   "Rules: [rules](../rules.md), [map](issue-tracker.md#wayfinding), [seed](../decisions-so-far.md), [code](`../x.md`).\n",
+			want: []string{"docs/agents/factory.md:1: the link to ../decisions-so-far.md points at docs/decisions-so-far.md"},
+		},
+		{
+			name: "skills that do not exist",
+			rel:  "docs/agents/factory.md",
+			md: "## Who can run a skill\n\n| Agent | User |\n|---|---|\n| `tdd` | `nosuch` |\n\n## Stages\n\n" +
+				"| # | Run by | Writes |\n|---|---|---|\n| 1 | Darrell types `/interrogate <PR>`, then `/gone` | `ready-for-agent` |\n| 2 | `read-browser-numbrs`; see notes | `answer` |\n\n" +
+				"Run the `missing` skill, or the skill `blast-radus`. Add `/blast-radus` the same way.\n",
 			want: []string{
 				"docs/agents/factory.md:5: `nosuch` names the skill \"nosuch\"",
 				"docs/agents/factory.md:11: `/gone` names the skill \"gone\"",
-				"docs/agents/factory.md:13: `missing` names the skill \"missing\"",
+				"docs/agents/factory.md:12: `read-browser-numbrs` names the skill \"read-browser-numbrs\"",
+				"docs/agents/factory.md:14: `missing` names the skill \"missing\"",
+				"docs/agents/factory.md:14: `blast-radus` names the skill \"blast-radus\"",
+				"docs/agents/factory.md:14: `/blast-radus` names the skill \"blast-radus\"",
 			},
 		},
 		{
 			name: "what is not a path, a command or a skill",
 			rel:  "docs/agents/factory.md",
-			md: "Not a path: `origin/main`, `research/<name>`, `data/raw/<source>/…`, `~/Library/Logs/x.log`, `../other/x.md`, `https://github.com/o/r/internal/tiktok`.\n" +
+			md: "Not a path: `origin/main`, `research/<name>`, `darrelldoesdevops/content-analytics`, `data/raw/<source>/…`, `data/`, `~/Library/Logs/x.log`, `../other/x.md`, `https://github.com/o/r/internal/tiktok`.\n" +
 				"Commands with arguments: `ca pass --fake DIR`, `ca help`, `launchd/install.sh remove`.\n" +
-				"Escaped: `` `ca <word>` ``. Words: `ca`, `ready-for-agent`, `SKILL.md`. No `/loop` outside a table.\n" +
-				"Real paths: `internal/pass`, `internal/pass/`, `docs/agents/*.md`, `.agents/skills/tdd/SKILL.md`, `docs/_archive/<name>.md`.\n" +
+				"Escaped: `` `ca <word>` ``. Words: `ca`, `ready-for-agent`, `SKILL.md`, the skill's `SKILL.md`.\n" +
+				"Built in: `/loop`, `/schedule`, `/steward`, `/code-review`, and `read-browser-numbers` skill.\n" +
+				"Real paths: `internal/pass`, `internal/pass/`, `internal/...`, `docs/agents/*.md`, `internal/{youtube,instagram}/`, `docs/rules.md#what-only-darrell-approves`, `internal/pass/pass.go:12`, `internal/pass/pass.go:3-9`, `.agents/skills/tdd/SKILL.md`, `docs/_archive/<name>.md`.\n" +
+				"Links: [x](https://example.com/a), [y](#stages), [z](../../data/store.sql), [w](mailto:a@b.c).\n" +
+				"<!-- `ca bogus` and `internal/tiktok/` in a comment -->\n<!--\n`/gone`\n-->\n" +
 				"```\n$ ca bogus\n`internal/tiktok/` and `ca bogus` in example output\n```\n" +
 				"~~~md\n`/gone`\n~~~\n",
 		},
 		{
 			name: "paths are checked only in the agent docs",
 			rel:  "docs/collectors/youtube.md",
-			md:   "Reads `internal/tiktok/`.\n",
+			md:   "Reads `internal/tiktok/` and [x](nowhere.md).\n",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
