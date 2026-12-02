@@ -1,0 +1,133 @@
+name: check-on-main
+
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: check-on-main-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      statuses: write
+    outputs:
+      prs: ${{ steps.list.outputs.prs }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}
+          MAIN: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR" ]; then
+            prs=$(jq -c '[{number: .pull_request.number, sha: .pull_request.head.sha}]' "$GITHUB_EVENT_PATH")
+          else
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq '.[] | {number, sha: .head.sha}' | jq -sc .)
+          fi
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "\(.number) \(.sha)"' <<< "$prs" | while read -r number sha; do
+            gh api -X POST "repos/$REPO/statuses/$sha" --silent -f state=pending -f context=check-on-main \
+              -f description="Running just check with main ${MAIN:0:7} merged in" < /dev/null \
+              || echo "::warning::could not set check-on-main pending on #$number"
+          done
+
+  check:
+    needs: list
+    if: needs.list.outputs.prs != '[]'
+    name: "#${{ matrix.number }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.prs) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          path: .pr-head
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request head
+        run: git fetch --quiet --no-tags .pr-head HEAD
+      - name: Merge into main
+        env:
+          MAIN: ${{ github.sha }}
+          HEAD_SHA: ${{ matrix.sha }}
+        run: .github/scripts/check_on_main.sh merge "$MAIN" "$HEAD_SHA" "$RUNNER_TEMP/merged"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: extractions/setup-just@v4
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          install-only: true
+          skip-cache: true
+      - name: just check with main's check tooling
+        env:
+          MAIN: ${{ github.sha }}
+        run: .github/scripts/check_on_main.sh check main "$MAIN" "$RUNNER_TEMP/merged"
+      - name: just check with the pull request's check tooling
+        env:
+          MAIN: ${{ github.sha }}
+        run: .github/scripts/check_on_main.sh check pr "$MAIN" "$RUNNER_TEMP/merged"
+
+  status:
+    needs: [list, check]
+    if: ${{ !cancelled() && needs.list.result == 'success' && needs.list.outputs.prs != '[]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}
+          MAIN: ${{ github.sha }}
+          PRS: ${{ needs.list.outputs.prs }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$REPO/commits/$BASE" --jq .sha)" != "$MAIN" ]; then
+            echo "$BASE moved past ${MAIN:0:7}; the run for the newer commit sets check-on-main"
+            exit 0
+          fi
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '.jobs[]' | jq -sc .)
+          jq -r '.[] | "\(.number) \(.sha)"' <<< "$PRS" | while read -r number sha; do
+            read -r verdict url < <(jq -r --arg name "#$number" '
+              (map(select(.name == $name)) | .[0] // {}) as $job
+              | (if $job.conclusion == "success" then "success"
+                 elif any($job.steps[]?; .name == "Merge into main" and .conclusion == "failure") then "conflict"
+                 else "failure" end) + " " + ($job.html_url // "")' <<< "$jobs")
+            case $verdict in
+              success) state=success description="just check passes with main ${MAIN:0:7} merged in" ;;
+              conflict) state=failure description="merge conflict with main ${MAIN:0:7}; merge main into the branch" ;;
+              *) state=failure description="just check fails with main ${MAIN:0:7} merged in; merge main and fix" ;;
+            esac
+            echo "#$number ${sha:0:7}: $verdict"
+            gh api -X POST "repos/$REPO/statuses/$sha" --silent -f state="$state" -f context=check-on-main \
+              -f description="$description" ${url:+-f target_url="$url"} < /dev/null \
+              || echo "::warning::could not set check-on-main on #$number"
+          done
