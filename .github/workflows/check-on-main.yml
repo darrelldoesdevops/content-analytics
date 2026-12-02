@@ -65,6 +65,13 @@ jobs:
           path: .pr-head
           fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the pull request head
+        run: git fetch --quiet --no-tags .pr-head HEAD
+      - name: Merge into main
+        env:
+          MAIN: ${{ github.sha }}
+          HEAD_SHA: ${{ matrix.sha }}
+        run: .github/scripts/check_on_main.sh merge "$MAIN" "$HEAD_SHA" "$RUNNER_TEMP/merged"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -75,16 +82,14 @@ jobs:
           version: v2.15.0
           install-only: true
           skip-cache: true
-      - name: Fetch the pull request head
-        run: git fetch --quiet --no-tags .pr-head HEAD
-      - name: Merge into main
+      - name: just check with main's check tooling
         env:
           MAIN: ${{ github.sha }}
-          HEAD_SHA: ${{ matrix.sha }}
-        run: .github/scripts/check_on_main.sh "$MAIN" "$HEAD_SHA" "$RUNNER_TEMP/merged"
-      - name: just check
-        working-directory: ${{ runner.temp }}/merged
-        run: just check
+        run: .github/scripts/check_on_main.sh check main "$MAIN" "$RUNNER_TEMP/merged"
+      - name: just check with the pull request's check tooling
+        env:
+          MAIN: ${{ github.sha }}
+        run: .github/scripts/check_on_main.sh check pr "$MAIN" "$RUNNER_TEMP/merged"
 
   status:
     needs: [list, check]
