@@ -38,8 +38,7 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	_ "time/tzdata"
 )
 
 const (
@@ -49,6 +48,14 @@ const (
 	ProcessedLag = 3
 	pageSize     = 2
 )
+
+var pacific = func() *time.Location {
+	l, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}()
 
 type Server struct {
 	*httptest.Server
@@ -291,8 +298,8 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 	types := name == "video-types.json"
 	video := strings.TrimPrefix(q.Get("filters"), "video==")
 	maxResults, _ := strconv.Atoi(q.Get("maxResults"))
-	y, m, d := s.now().In(content.Pacific).Date()
-	processed := time.Date(y, m, d-ProcessedLag, 0, 0, 0, 0, content.Pacific).Format(time.DateOnly)
+	y, m, d := s.now().In(pacific).Date()
+	processed := time.Date(y, m, d-ProcessedLag, 0, 0, 0, 0, pacific).Format(time.DateOnly)
 	last := min(q.Get("endDate"), processed)
 	var rows [][]any
 	for _, row := range fixture.Rows {

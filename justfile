@@ -44,5 +44,20 @@ check:
     fi
     go vet ./...
     golangci-lint run
-    go test ./...
+    export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)"
+    test_home=$(mktemp -d)
+    trap 'rm -rf "$test_home"' EXIT
+    test_path=""
+    IFS=: read -ra path_dirs <<< "$PATH"
+    for d in "${path_dirs[@]}"; do
+        if [ -e "$d/vercel" ] || [ -e "$d/gh" ] || [ -e "$d/chrome" ]; then
+            shim=$(mktemp -d "$test_home/path.XXXXXX")
+            for f in "$d"/*; do
+                case "${f##*/}" in vercel|gh|chrome) ;; *) ln -s "$f" "$shim/" ;; esac
+            done
+            d=$shim
+        fi
+        test_path="${test_path:+$test_path:}$d"
+    done
+    HOME="$test_home" VERCEL_CLI=/usr/bin/false PATH="$test_path" go test ./...
     echo "just check passed"

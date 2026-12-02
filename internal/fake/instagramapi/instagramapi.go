@@ -12,7 +12,10 @@
 // rejected.json ({"<media id>": {"<metric>": "<message>"}}, or "media" and a
 // field name for the media list) makes a request naming that metric or field
 // fail with error 100 and the message. A file holding "error" is sent with status 400. A
-// missing file, or a request for a deprecated metric, gets error 100. The text
+// missing file, a request for a metric Meta removed (plays, impressions,
+// video_views, clips_replays_count, ig_reels_aggregated_all_plays_count) or a
+// Graph API version other than v27.0 gets error 100. These come from Meta's
+// docs, never from the collector's constants. The text
 // {{access_token}} in a file becomes the request's token, as in Meta's paging
 // links.
 package instagramapi
@@ -31,10 +34,20 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/darrelldoesdevops/content-analytics/internal/content"
-	"github.com/darrelldoesdevops/content-analytics/internal/instagram"
+	_ "time/tzdata"
 )
+
+const graphVersion = "v27.0"
+
+var removedMetrics = []string{"plays", "impressions", "video_views", "clips_replays_count", "ig_reels_aggregated_all_plays_count"}
+
+var pacific = func() *time.Location {
+	l, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}()
 
 // Server is the made-up API. Requests lists every request it was sent, token
 // included.
@@ -79,7 +92,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	metrics := strings.Split(q.Get("metric"), ",")
 	for _, m := range metrics {
-		if slices.Contains(instagram.Deprecated, m) {
+		if slices.Contains(removedMetrics, m) {
 			graphError(w, "(#100) "+m+" metric is no longer supported", "OAuthException", 100)
 			return
 		}
@@ -178,7 +191,7 @@ func only(body []byte, metrics []string) []byte {
 }
 
 func fixture(path string, q url.Values) (name, media string, ok bool) {
-	rest, ok := strings.CutPrefix(path, "/"+instagram.Version+"/")
+	rest, ok := strings.CutPrefix(path, "/"+graphVersion+"/")
 	if !ok {
 		return "", "", false
 	}
@@ -199,7 +212,7 @@ func fixture(path string, q url.Values) (name, media string, ok bool) {
 		if err != nil {
 			return "", "", false
 		}
-		day := time.Unix(since, 0).In(content.Pacific).Format(time.DateOnly)
+		day := time.Unix(since, 0).In(pacific).Format(time.DateOnly)
 		if q.Get("metric") == "follows_and_unfollows" {
 			return "follows-" + day + ".json", "", true
 		}
