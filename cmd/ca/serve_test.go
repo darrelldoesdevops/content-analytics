@@ -28,7 +28,7 @@ func servedData(t *testing.T) string {
 	mustCa(t, apr, "read", "t03-Q1", "youtube", "--thumbnail-impressions", "5000", "--thumbnail-ctr-percent", "4.2", "--at", "2026-03-27 19:00", "--data", data)
 	nov27 := time.Date(2026, 11, 27, 9, 0, 0, 0, content.Pacific)
 	mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
-	mustCa(t, nov27.AddDate(0, 0, 1), "pass", "--checkout-fake", checkoutFake+"rejected", "--data", data)
+	mustCa(t, nov27.AddDate(0, 0, 1), "pass", "--checkout-fake", checkoutFake+"expired", "--data", data)
 	return data
 }
 
@@ -150,7 +150,7 @@ func TestServeHome(t *testing.T) {
 			t.Fatalf("sources_skipped: %v", skipped)
 		}
 		want(t, skipped[0].(map[string]any), "source", "checkout", "skipped_on", "2026-11-28", "last_read_on", "2026-11-27", "days_unread", 3,
-			"reason", "Vercel refused the VERCEL_TOKEN in .env (403 forbidden: Not authorized)")
+			"reason", "Vercel refused the Vercel CLI's login (403); run `vercel login` as an account that can read the checkout project")
 		earlier := list(t, s.ok(time.Date(2026, 3, 28, 9, 0, 0, 0, content.Pacific), "/api/home"), "sources_skipped")
 		want(t, earlier[0].(map[string]any), "days_unread", 0)
 	})

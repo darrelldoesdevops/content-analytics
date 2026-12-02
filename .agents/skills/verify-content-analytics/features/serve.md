@@ -26,7 +26,7 @@ export CA_NOW="2026-04-20 09:00"
 "$RUN/ca" read t03-Q1 youtube --views 300 --at "2026-03-22 07:00" --no-push --data "$DATA"
 "$RUN/ca" read t03-Q1 youtube --thumbnail-impressions 5000 --thumbnail-ctr-percent 4.2 --at "2026-03-27 19:00" --no-push --data "$DATA"
 CA_NOW="2026-11-27 09:00" "$RUN/ca" pass --checkout-fake testdata/checkout/vercel --no-push --data "$DATA"
-CA_NOW="2026-11-28 09:00" "$RUN/ca" pass --checkout-fake testdata/checkout/rejected --no-push --data "$DATA"
+CA_NOW="2026-11-28 09:00" "$RUN/ca" pass --checkout-fake testdata/checkout/expired --no-push --data "$DATA"
 unset CA_NOW
 ```
 
