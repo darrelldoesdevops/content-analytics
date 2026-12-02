@@ -1,0 +1,3 @@
+# testdata files allowed over 400 lines or 16 KB. One per line: the path, a space, then the reason.
+testdata/youtube/raw/youtube/2026-01-13/180000-list.json Whole archived YouTube list responses from #63, before the fields-used rule; trim to the fields the pass reads in a later PR
+testdata/youtube/raw/youtube/2026-01-20/090000-list.json Whole archived YouTube list responses from #63, before the fields-used rule; trim to the fields the pass reads in a later PR
