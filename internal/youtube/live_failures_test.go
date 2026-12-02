@@ -79,6 +79,21 @@ func TestRefusedHistoryKeepsConcurrents(t *testing.T) {
 	}
 }
 
+func TestRefusedConcurrentsNameTheVideo(t *testing.T) {
+	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": [""]}`}))
+	w.pass(t, firstPass)
+	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads != 8 {
+		t.Fatalf("second pass %+v", s)
+	}
+	const want = "the Analytics report dimensions= metrics=averageConcurrentViewers,peakConcurrentViewers filters=video==Live0000003 failed"
+	if !strings.Contains(w.log.String(), want) {
+		t.Fatalf("log %q does not name the video", w.log.String())
+	}
+	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "views"); o.status != "read" {
+		t.Fatalf("a refused concurrents report dropped the daily views: %+v", o)
+	}
+}
+
 func TestNoConcurrentsReportStaysMissing(t *testing.T) {
 	w := newWorld(t, fixturesWith(t, map[string]string{"live-Live0000003.json": ""}))
 	w.pass(t, firstPass)
