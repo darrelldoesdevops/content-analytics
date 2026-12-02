@@ -28,6 +28,7 @@ var migrationSums = map[string]string{
 	"20261202T0148-baseline-types.sql":  "8e608419708b250e419214e33e274a0b892ee7b92a42d9b91810ac85d0e67d1a",
 	"20261202T0153-post-links.sql":      "0dee8db2b9916a35356c25ca41e55643d1f9797850f8d8f97f251c6c397be19e",
 	"20261202T0520-cta-delivery.sql":    "af402a525ef1d12ee641ca60b989cb6657180c14935fdea3fea4c8c78b65fd6c",
+	"20261202T0740-youtube-reach.sql":   "ef7c539953dd6670dc24df6c44cbcdf63a2a0a7008965869e2a18763ea68d9ee",
 }
 
 func storeWithEveryRecordTable(t *testing.T) *sql.DB {
@@ -55,6 +56,8 @@ func storeWithEveryRecordTable(t *testing.T) *sql.DB {
 		`INSERT INTO calls (made_on, batch, check_in, worked, recorded_at) VALUES ('2026-01-13', 't01', '7d', 'the hook', '2026-01-13T00:00:00Z')`,
 		`INSERT INTO checkout_reads (span, endpoint, since_at, until_at, visitors, pageviews, read_at, raw_path, recorded_at) VALUES ('day', 'aggregate', '2026-11-23T08:00:00Z', '2026-11-24T07:59:59.999Z', 30, 41, '2026-11-24T17:00:00Z', 'sql', '2026-11-24T17:00:00Z')`,
 		`INSERT INTO post_links (post_id, piece_id, platform, url, source, entered_at, raw_path, recorded_at) VALUES ('t01-A1-instagram', 't01-A1', 'instagram', 'https://example.com/instagram/a1', 'by_hand', '2026-01-08T00:00:00Z', 'sql', '2026-01-08T00:00:00Z')`,
+		`INSERT INTO youtube_reach_reports (report_id, job_id, start_time, end_time, create_time, read_at, raw_path, recorded_at) VALUES ('r1', 'j1', '2026-01-05T08:00:00Z', '2026-01-06T08:00:00Z', '2026-01-06T20:00:00Z', '2026-01-07T00:00:00Z', 'sql', '2026-01-07T00:00:00Z')`,
+		`INSERT INTO youtube_reach_rows (report_id, day, video_id, traffic_source_type, traffic_source_detail, operating_system, device_type, impressions, ctr) VALUES ('r1', '2026-01-05', 'v1', '3', '', '21', '2', 100, 0.05)`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)

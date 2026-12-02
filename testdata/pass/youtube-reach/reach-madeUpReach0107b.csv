@@ -1,0 +1,2 @@
+date,channel_id,video_id,traffic_source_type,traffic_source_detail,operating_system,device_type,video_thumbnail_impressions,video_thumbnail_impressions_ctr
+20260107,UCmadeUpChannel00000001,Rch00000001,5,made up search,21,1,300,0.04

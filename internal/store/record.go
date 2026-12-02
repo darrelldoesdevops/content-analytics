@@ -187,12 +187,15 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 	if err := insertVisits(tx, p.Visits, now); err != nil {
 		return err
 	}
+	if err := insertReach(tx, p.Reach, now); err != nil {
+		return err
+	}
 	return insertTotals(tx, p.Totals)
 }
 
 // Knows reports whether any record row came from the archived file rel.
 func Knows(db *sql.DB, rel string) (bool, error) {
-	for _, t := range []string{"raw_reads", "sheet_posts", "registered_pieces", "listed_posts", "account_totals", "checkout_reads", "post_links"} {
+	for _, t := range []string{"raw_reads", "sheet_posts", "registered_pieces", "listed_posts", "account_totals", "checkout_reads", "post_links", "youtube_reach_reports"} {
 		var n int
 		if err := db.QueryRow(`SELECT count(*) FROM `+t+` WHERE raw_path = ?`, rel).Scan(&n); err != nil {
 			return false, err
@@ -475,6 +478,9 @@ func loadParts(q queryer) (raw.Parts, error) {
 		return raw.Parts{}, err
 	}
 	if err := loadLinks(q, &p); err != nil {
+		return raw.Parts{}, err
+	}
+	if err := loadReach(q, &p); err != nil {
 		return raw.Parts{}, err
 	}
 	return p, loadTotals(q, &p)

@@ -1,0 +1,5 @@
+date,channel_id,video_id,traffic_source_type,traffic_source_detail,operating_system,device_type,video_thumbnail_impressions,video_thumbnail_impressions_ctr
+20260105,UCmadeUpChannel00000001,Rch00000001,3,,21,2,400,0.05
+20260105,UCmadeUpChannel00000001,Rch00000001,3,,5,1,100,0.1
+20260105,UCmadeUpChannel00000001,Rch00000001,24,,21,2,1000,0.02
+20260105,UCmadeUpChannel00000001,,3,,21,2,50,0.04

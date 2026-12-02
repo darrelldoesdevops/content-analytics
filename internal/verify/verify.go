@@ -95,8 +95,9 @@ func YouTubeFlag(parse func(string) (time.Time, error)) func(fs *flag.FlagSet) f
 			if err != nil {
 				return nil, err
 			}
-			c.TokenURL, c.DataURL, c.AnalyticsURL = server.TokenURL(), server.DataURL(), server.AnalyticsURL()
+			c.TokenURL, c.DataURL, c.AnalyticsURL, c.ReportingURL = server.TokenURL(), server.DataURL(), server.AnalyticsURL(), server.ReportingURL()
 			c.Typed = youtube.TypedIn(fs.Lookup("data").Value.String())
+			c.KeptReach = youtube.KeptReachIn(fs.Lookup("data").Value.String())
 			return []pass.Collector{c}, nil
 		}
 	}
