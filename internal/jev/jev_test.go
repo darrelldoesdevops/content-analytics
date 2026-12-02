@@ -169,10 +169,8 @@ func TestOneThing(t *testing.T) {
 			if req == nil {
 				t.Fatal("no request")
 			}
-			for _, k := range []string{"PR-001#1", "PR-001#2", "PR-001#3"} {
-				if _, ok := req.Questions[k]; !ok {
-					t.Errorf("did not ask %s; a blocking question is asked %d times", k, jev.Runs)
-				}
+			if _, ok := req.Questions["PR-001"]; !ok {
+				t.Errorf("asked %v, want PR-001", req.Questions)
 			}
 			if _, ok := req.Questions["PAGE-001"]; ok {
 				t.Error("asked PAGE-001 of a diff that does not touch internal/page")

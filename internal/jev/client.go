@@ -24,6 +24,10 @@ const DefaultURL = "https://api.typesafe.ai"
 
 const CacheFor = 24 * time.Hour
 
+// ErrUnavailable marks a missing key or a JEV API failure. Those never fail
+// the pull request check; every other error does.
+var ErrUnavailable = errors.New("JEV unavailable")
+
 type Client struct {
 	URL      string
 	Key      string
@@ -65,7 +69,14 @@ type Answer struct {
 	Probabilities json.RawMessage `json:"probabilities"`
 	Model         string          `json:"model"`
 	Blocking      bool            `json:"blocking,omitempty"`
-	Runs          []string        `json:"runs,omitempty"`
+	Runs          []Run           `json:"runs,omitempty"`
+}
+
+// Run is one of the separate requests that ask a blocking question.
+type Run struct {
+	Choice     string  `json:"choice"`
+	Confidence float64 `json:"confidence"`
+	Model      string  `json:"model"`
 }
 
 type Result struct {
@@ -76,6 +87,68 @@ type Result struct {
 	Cached      bool     `json:"-"`
 	Summarized  bool     `json:"-"`
 	Overridden  bool     `json:"-"`
+}
+
+// AskAll asks the advisory questions in one cached request, and each
+// blocking question in Runs separate requests that skip the cache.
+func (c *Client) AskAll(req *Request) (*Result, error) {
+	res := &Result{}
+	var advisory []Question
+	for _, q := range req.Asked {
+		if !q.Blocking {
+			advisory = append(advisory, q)
+		}
+	}
+	if len(advisory) > 0 {
+		r, err := c.Ask(req.only(advisory...))
+		if err != nil {
+			return nil, err
+		}
+		res = r
+	}
+	fresh := *c
+	fresh.Cache = ""
+	for _, q := range req.Asked {
+		if !q.Blocking {
+			continue
+		}
+		var runs []Run
+		for range Runs {
+			r, err := fresh.Ask(req.only(q))
+			if err != nil {
+				return nil, err
+			}
+			a := r.Answers[0]
+			runs = append(runs, Run{Choice: a.Choice, Confidence: a.Confidence, Model: a.Model})
+		}
+		res.Answers = append(res.Answers, blockingAnswer(q, runs))
+		if res.Model == "" {
+			res.Model = runs[0].Model
+		}
+	}
+	slices.SortFunc(res.Answers, func(a, b Answer) int { return strings.Compare(a.ID, b.ID) })
+	return res, nil
+}
+
+func (req *Request) only(qs ...Question) *Request {
+	one := &Request{Model: req.Model, State: req.State, Questions: map[string]APIQuestion{}, Asked: qs, Summarized: req.Summarized}
+	for _, q := range qs {
+		one.Questions[q.ID] = req.Questions[q.ID]
+	}
+	return one
+}
+
+func blockingAnswer(q Question, runs []Run) Answer {
+	counts := map[string]int{}
+	best := runs[0]
+	for _, r := range runs {
+		counts[r.Choice]++
+		if counts[r.Choice] > counts[best.Choice] {
+			best = r
+		}
+	}
+	return Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: best.Choice, Confidence: best.Confidence,
+		Model: best.Model, Blocking: true, Runs: runs}
 }
 
 type apiResponse struct {
@@ -95,7 +168,7 @@ func (c *Client) Ask(req *Request) (*Result, error) {
 	if err := CheckURL(c.URL); err != nil {
 		return nil, err
 	}
-	if err := Scan(evidence(req), c.Key); err != nil {
+	if err := ScanRequest(req, c.Key); err != nil {
 		return nil, err
 	}
 	known := c.knownModel()
@@ -121,17 +194,6 @@ func (c *Client) Ask(req *Request) (*Result, error) {
 	return res, nil
 }
 
-func evidence(req *Request) string {
-	parts := []string{req.State.Instruction, req.State.Glossary, req.State.Diff}
-	for _, q := range req.Questions {
-		parts = append(parts, q.Instructions)
-		for _, v := range q.Criteria {
-			parts = append(parts, v)
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
 func (c *Client) post(body []byte) ([]byte, error) {
 	hc := c.HTTP
 	if hc == nil {
@@ -147,19 +209,19 @@ func (c *Client) post(body []byte) ([]byte, error) {
 		r.Header.Set("Content-Type", "application/json")
 		resp, err := hc.Do(r)
 		if err != nil {
-			return nil, fmt.Errorf("JEV request failed and was not retried: %w", err)
+			return nil, fmt.Errorf("%w: JEV request failed and was not retried: %w", ErrUnavailable, err)
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		_ = resp.Body.Close()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		if resp.StatusCode == http.StatusOK {
 			return raw, nil
 		}
 		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if !retryable || attempt >= attempts {
-			return nil, fmt.Errorf("JEV returned HTTP %d after %d attempt(s): %.200s", resp.StatusCode, attempt, raw)
+			return nil, fmt.Errorf("%w: JEV returned HTTP %d after %d attempt(s): %.200s", ErrUnavailable, resp.StatusCode, attempt, raw)
 		}
 		c.sleep(backoff(attempt, resp.Header.Get("Retry-After")))
 	}
@@ -184,32 +246,19 @@ func (c *Client) sleep(d time.Duration) {
 func parse(raw []byte, req *Request) (*Result, error) {
 	var r apiResponse
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("JEV response is not JSON: %w", err)
+		return nil, fmt.Errorf("%w: JEV response is not JSON: %w", ErrUnavailable, err)
 	}
 	if r.Model == "" {
-		return nil, errors.New("JEV response has no model")
+		return nil, fmt.Errorf("%w: JEV response has no model", ErrUnavailable)
 	}
 	res := &Result{Model: r.Model, InputTokens: r.Usage.InputTokens}
 	for _, q := range req.Asked {
-		var answer *Answer
-		var runs []string
-		counts := map[string]int{}
-		for _, k := range q.Keys() {
-			a, ok := r.Answers[k]
-			if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
-				return nil, fmt.Errorf("JEV answer for %s is missing or not one of %v", k, Choices)
-			}
-			counts[a.Choice]++
-			if answer == nil || counts[a.Choice] > counts[answer.Choice] {
-				answer = &Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
-					Confidence: a.Confidence, Probabilities: a.Probabilities, Model: r.Model, Blocking: q.Blocking}
-			}
-			runs = append(runs, a.Choice)
+		a, ok := r.Answers[q.ID]
+		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
+			return nil, fmt.Errorf("%w: JEV answer for %s is missing or not one of %v", ErrUnavailable, q.ID, Choices)
 		}
-		if q.Blocking {
-			answer.Runs = runs
-		}
-		res.Answers = append(res.Answers, *answer)
+		res.Answers = append(res.Answers, Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
+			Confidence: a.Confidence, Probabilities: a.Probabilities, Model: r.Model})
 	}
 	return res, nil
 }

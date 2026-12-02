@@ -1,8 +1,8 @@
 // Package jev asks JEV the docs/jev questions whose paths a pull request's
 // diff touches, in one request, and renders the answers as one collapsed
 // comment. A diff over MaxDiff bytes is sent as a summary. A blocking
-// question is asked Runs times; it blocks when most answers are violation.
-// Every other answer, and any error, is advisory.
+// question is asked in Runs separate requests; it blocks when most answers
+// are violation. Every other answer is advisory.
 package jev
 
 import (
@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -33,21 +32,8 @@ type Question struct {
 	Blocking     bool              `json:"blocking"`
 }
 
-// Runs is how many times one request asks a blocking question.
+// Runs is how many separate requests ask a blocking question.
 const Runs = 3
-
-// Keys are the request keys a question is asked under: its ID, or ID#1 to
-// ID#Runs for a blocking question.
-func (q Question) Keys() []string {
-	if !q.Blocking {
-		return []string{q.ID}
-	}
-	keys := make([]string, Runs)
-	for i := range keys {
-		keys[i] = fmt.Sprintf("%s#%d", q.ID, i+1)
-	}
-	return keys
-}
 
 type APIQuestion struct {
 	Type         string            `json:"type"`
@@ -168,10 +154,8 @@ func Build(bank []Question, diff, glossary string) (*Request, error) {
 		for _, q := range bank {
 			if applies(q, f.path) {
 				ok = true
-				if !slices.ContainsFunc(req.Asked, func(a Question) bool { return a.ID == q.ID }) {
-					for _, k := range q.Keys() {
-						req.Questions[k] = APIQuestion{Type: "choice", Instructions: q.Instructions, Criteria: q.Criteria}
-					}
+				if _, ok := req.Questions[q.ID]; !ok {
+					req.Questions[q.ID] = APIQuestion{Type: "choice", Instructions: q.Instructions, Criteria: q.Criteria}
 					req.Asked = append(req.Asked, q)
 				}
 			}
@@ -268,8 +252,8 @@ func Blocked(res *Result) []string {
 
 func violations(a Answer) int {
 	n := 0
-	for _, c := range a.Runs {
-		if c == "violation" {
+	for _, r := range a.Runs {
+		if r.Choice == "violation" {
 			n++
 		}
 	}
@@ -285,7 +269,11 @@ func Comment(res *Result, failure error) string {
 			reason = failure.Error()
 		}
 		b.WriteString("<summary>JEV: no answers this run</summary>\n\n")
-		b.WriteString(reason + "\n\nNo answers never fails the check.\n</details>\n")
+		effect := "This fails the check."
+		if errors.Is(failure, ErrUnavailable) {
+			effect = "A missing key or a JEV error never fails the check."
+		}
+		b.WriteString(reason + "\n\n" + effect + "\n</details>\n")
 		return b.String()
 	}
 	blocked := Blocked(res)
@@ -301,7 +289,11 @@ func Comment(res *Result, failure error) string {
 	for _, a := range res.Answers {
 		choice := "`" + a.Choice + "`"
 		if a.Blocking {
-			choice = "blocking, " + strconv.Itoa(len(a.Runs)) + " runs: `" + strings.Join(a.Runs, "`, `") + "`"
+			runs := make([]string, len(a.Runs))
+			for i, r := range a.Runs {
+				runs[i] = fmt.Sprintf("`%s` %.2f %s", r.Choice, r.Confidence, r.Model)
+			}
+			choice = fmt.Sprintf("blocking, %d requests: %s", len(a.Runs), strings.Join(runs, "; "))
 		}
 		fmt.Fprintf(&b, "| %s v%d | %s | %s | %.2f | %s |\n", a.ID, a.Version, a.Property, choice, a.Confidence, a.Model)
 	}

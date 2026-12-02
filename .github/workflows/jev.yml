@@ -21,32 +21,43 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Read the jev-override label now, so a re-run sees a label set after the push
+      - name: Read the jev-override label now; new commits remove it, a re-run keeps it
         id: label
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
           if gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -qx jev-override; then
-            echo "override=true" >> "$GITHUB_OUTPUT"
+            if [ "$ACTION" = synchronize ] && [ "$ATTEMPT" = 1 ]; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/jev-override" --silent
+              echo "removed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "override=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
       - name: Ask JEV the questions whose paths the diff touches
-        continue-on-error: true
+        id: ask
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           BASE: ${{ github.event.pull_request.base.sha }}
           OVERRIDE: ${{ steps.label.outputs.override }}
+          REMOVED: ${{ steps.label.outputs.removed }}
         run: |
           git diff --no-color --no-ext-diff "$BASE...HEAD" > "$RUNNER_TEMP/pr.diff"
-          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" ${OVERRIDE:+--override}
+          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" \
+            ${OVERRIDE:+--override} ${REMOVED:+--override-removed}
       - name: Post one collapsed comment
+        if: ${{ !cancelled() && (steps.ask.outcome == 'success' || steps.ask.outcome == 'failure') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          ASK: ${{ steps.ask.outcome }}
         run: |
           set -euo pipefail
           marker='<!-- jev-answers -->'
@@ -54,6 +65,10 @@ jobs:
           comment_id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
           if [ ! -f "$file" ]; then
+            if [ "$ASK" != success ]; then
+              echo "The jev tool failed before writing a comment; keeping any earlier one"
+              exit 0
+            fi
             echo "No question's paths match this pull request"
             if [ -n "$comment_id" ]; then
               gh api -X DELETE "repos/$REPO/issues/comments/$comment_id" --silent

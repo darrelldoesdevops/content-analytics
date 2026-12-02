@@ -18,16 +18,18 @@
 | Locally | `git diff origin/main...HEAD \| go run ./tools/jev --diff /dev/stdin` | `TYPESAFE_API_KEY` in the ignored `.env`; a tracked or non-ignored `.env` is refused |
 | Pull request | `.github/workflows/jev.yml` posts one collapsed comment; the `answer` check fails only on a block | Repository secret `TYPESAFE_API_KEY` |
 
-One request per pull request goes to `jev-latest`: the diff of files matching an applicable question as state, with `GLOSSARY.md` as reference, and every applicable question. Since `PR-001` applies to every path, only an empty diff sends nothing. A diff over 60,000 bytes (about 20k tokens; JEV allows 32k for the state plus one question) is sent as a summary: every file with its lines added and removed, then each file's hunks cut to an equal share; the comment says so. A secret-pattern scan runs first and refuses to send on a hit. Answers are cached in `_work/jev/` by hash of evidence, question versions and model version, for at most 24 hours so a moved `jev-latest` is picked up daily; the versioned `model` is stored beside each answer. The key goes only to `https://api.typesafe.ai` (or loopback, for tests).
+One request per pull request goes to `jev-latest` for the advisory questions: the diff of files matching an applicable question as state, with `GLOSSARY.md` as reference, and every applicable advisory question. Each blocking question gets 3 more requests of its own, never cached, so the 3 answers are separate judgments. Since `PR-001` applies to every path, only an empty diff sends nothing. A diff over 60,000 bytes (about 20k tokens; JEV allows 32k for the state plus one question) is sent as a summary: every file with its lines added and removed, then each file's hunks cut to an equal share; the comment says so. A secret-pattern scan runs first; a hit sends nothing and fails the check with `possible secret in the diff: <file>:<line> (<pattern>)`, never the matched text. Answers are cached in `_work/jev/` by hash of evidence, question versions and model version, for at most 24 hours so a moved `jev-latest` is picked up daily; the versioned `model` is stored beside each answer. The key goes only to `https://api.typesafe.ai` (or loopback, for tests).
 
 ## Blocking
 
 | Case | `answer` check |
 |---|---|
-| A blocking question is asked 3 times in the one request; 2 or 3 answers are `violation` | Fails |
+| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` | Fails |
 | 0 or 1 `violation`; `not_applicable` and `insufficient_context` never count | Passes |
 | The pull request has the `jev-override` label (Darrell sets it, then re-runs the check) | Passes; the comment says it was overridden, to count as a possible false block |
+| New commits arrive while `jev-override` is set | The workflow removes the label and the comment says so; it must be set again for the new code |
 | No key, or JEV errors | Passes with a warning; the comment gives the reason |
+| A possible secret, a broken question bank, or the tool fails to build or run | Fails |
 
 Locally, without `--comment`, a block fails the command so the writing agent sees it.
 

@@ -1,7 +1,8 @@
 // Command jev asks JEV the docs/jev questions whose paths a pull request's
 // diff touches and prints the answers, or writes them as one collapsed
 // comment with --comment. A blocking question that blocks fails the command,
-// or with --comment is written to --blocked, unless --override is set.
+// or with --comment is written to --blocked, unless --override is set. With
+// --comment, only a missing key or a JEV API failure succeeds without answers.
 package main
 
 import (
@@ -16,7 +17,7 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
-const usage = "usage: jev --diff FILE [--comment FILE [--blocked FILE]] [--override]"
+const usage = "usage: jev --diff FILE [--comment FILE [--blocked FILE] [--override-removed]] [--override]"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -38,7 +39,7 @@ func (p *printer) printf(format string, args ...any) {
 
 type jevFlags struct {
 	diff, bank, glossary, env, cache, api, comment, blocked *string
-	override                                                *bool
+	override, overrideRemoved                               *bool
 }
 
 func run(args []string, w io.Writer) error {
@@ -62,6 +63,8 @@ func jevCommand(args []string, out *printer) error {
 		comment:  fs.String("comment", "", "write one collapsed pull request comment to FILE and never fail"),
 		blocked:  fs.String("blocked", "", "with --comment, write the IDs of blocking questions that block to FILE"),
 		override: fs.Bool("override", false, "the jev-override label is set: report a block but do not fail"),
+		overrideRemoved: fs.Bool("override-removed", false,
+			"new commits removed the jev-override label; say so in the comment"),
 	}
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w\n%s", err, usage)
@@ -116,8 +119,15 @@ func jevCommand(args []string, out *printer) error {
 		}
 		return err
 	}
-	if werr := os.WriteFile(*f.comment, []byte(jev.Comment(res, err)), 0o644); werr != nil {
+	body := jev.Comment(res, err)
+	if *f.overrideRemoved {
+		body += "\nNew commits arrived, so the `jev-override` label was removed. Set it again to override this code.\n"
+	}
+	if werr := os.WriteFile(*f.comment, []byte(body), 0o644); werr != nil {
 		return werr
+	}
+	if err != nil && !errors.Is(err, jev.ErrUnavailable) {
+		return err
 	}
 	if *f.blocked != "" && len(blocked) > 0 {
 		if werr := os.WriteFile(*f.blocked, []byte(strings.Join(blocked, "\n")+"\n"), 0o644); werr != nil {
@@ -151,6 +161,9 @@ func jevAsk(f jevFlags, req *jev.Request) (*jev.Result, error) {
 	if err := jev.CheckURL(*f.api); err != nil {
 		return nil, err
 	}
+	if err := jev.ScanRequest(req, ""); err != nil {
+		return nil, err
+	}
 	key := os.Getenv(jev.KeyName)
 	if key == "" {
 		var err error
@@ -159,5 +172,5 @@ func jevAsk(f jevFlags, req *jev.Request) (*jev.Result, error) {
 		}
 	}
 	c := &jev.Client{URL: *f.api, Key: key, Cache: *f.cache, Attempts: 4}
-	return c.Ask(req)
+	return c.AskAll(req)
 }
