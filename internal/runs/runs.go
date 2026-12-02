@@ -34,6 +34,7 @@ type Source struct {
 	Due        []DueRead `json:"due,omitempty"`
 	Reads      int       `json:"reads"`
 	Archived   []string  `json:"archived,omitempty"`
+	Notes      []string  `json:"notes,omitempty"`
 }
 
 // Attempt is one try at one source in one pass that day: the full pass, a

@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `pass-due` reads only Posts with a link whose Check-in has passed its age, is inside its limit, and is not served by a collector read; a hand-typed read that lacks numbers leaves them due.
-- `pass-new-post` attaches a listed Post with a known link to that Post, and makes any other Post its own Piece outside any Batch.
+- `pass-new-post` attaches a listed Post with a known link to that Post, then one with no known link to the one unlinked Piece on its Platform planned within 15 minutes of its publish time, and makes any other Post its own Piece outside any Batch, with a `note:` line saying why ([link.md](link.md)).
 - `pass-record` inserts one `run_records` row per attempt (listed, new Posts, due Check-ins, Raw reads inserted, archived responses) and the day's `daily_passes` row.
 - `pass-short` makes a later pass the same day retry skipped sources and read only Check-ins newly due since the full pass or closing before 9:00 tomorrow, printing only what it did and writing nothing when there is nothing to do.
 - `pass-catch-up` records and commits archived responses an earlier run left uncommitted, dumps and commits the store, and pushes a data repo that is ahead of its remote, before anything else.

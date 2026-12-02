@@ -127,8 +127,27 @@ func write(at target, rec runs.Record, res Result, when time.Time) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
+	keeps, err := store.KeepsNotes(at.db)
+	if err != nil {
+		return Result{}, err
+	}
+	if !keeps {
+		rec = withoutNotes(rec)
+	}
 	res.Record, res.Summary = rec, sum
 	return res, nil
+}
+
+func withoutNotes(r runs.Record) runs.Record {
+	r.Sources = slices.Clone(r.Sources)
+	for i := range r.Sources {
+		r.Sources[i].Notes = nil
+	}
+	r.Attempts = slices.Clone(r.Attempts)
+	for i := range r.Attempts {
+		r.Attempts[i].Notes = nil
+	}
+	return r
 }
 
 func short(at target, collectors []Collector, now func() time.Time, rec runs.Record, records []runs.Record) (Result, error) {
@@ -230,6 +249,32 @@ func collect(at target, c Collector, now func() time.Time, day, lastRead string)
 	known := map[content.PostID]bool{}
 	for _, p := range before.Posts {
 		known[p.ID] = true
+	}
+	var matched raw.Parts
+	for _, p := range raw.PlaceStrays(set) {
+		if !slices.Contains(c.Platforms(), p.Platform) {
+			continue
+		}
+		if p.Matched || !known[p.Stray] {
+			s.Notes = append(s.Notes, fmt.Sprintf("%s %s: %s", p.Post, p.URL, p.Note))
+		}
+		if !p.Matched {
+			continue
+		}
+		l := raw.Link{Piece: p.Piece, Platform: p.Platform, URL: p.URL, Source: raw.PlannedTime, EnteredAt: now()}
+		if l.Path, err = raw.WriteLink(at.dir, l); err != nil {
+			return fail(err)
+		}
+		matched.Links = append(matched.Links, l)
+		s.Archived = append(s.Archived, l.Path)
+	}
+	if len(matched.Links) > 0 {
+		if _, err := store.Write(at.db, store.Change{Parts: matched}, now()); err != nil {
+			return fail(err)
+		}
+		if set, err = store.LoadSet(at.db); err != nil {
+			return fail(err)
+		}
 	}
 	for _, p := range set.Posts {
 		if !known[p.ID] {

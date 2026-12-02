@@ -36,6 +36,9 @@ type Read struct {
 	Numbers     content.Numbers
 }
 
+// Set is the record put together. Strays are the listed Posts that matched
+// no known link on their Platform, each the only Post of its own Piece;
+// Links are every Link given, in record order.
 type Set struct {
 	Posts  []content.Post
 	Reads  []Read
@@ -43,6 +46,8 @@ type Set struct {
 	Totals []AccountTotal
 	Visits []Visits
 	Runs   []runs.Record
+	Strays []Stray
+	Links  []Link
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -71,7 +76,8 @@ type SheetPost struct {
 // Parts are the facts the archived responses hold, before they are put together:
 // what the store keeps as its record tables, and what LoadParts reads from
 // the archive under data/raw/. Reads with no Post are a collector's, found by
-// their URL. Registrations are in the order they were made.
+// their URL. Registrations are in the order they were made; Links are those
+// entered with ca link.
 type Parts struct {
 	Sheets        []SheetPost
 	Reads         []Read
@@ -79,6 +85,7 @@ type Parts struct {
 	Listed        []Listed
 	Totals        []AccountTotal
 	Visits        []Visits
+	Links         []Link
 }
 
 func Load(dataDir string) (Set, error) {
@@ -148,7 +155,13 @@ func (p *Parts) addFile(dataDir string, f rawFile) error {
 			return err
 		}
 		p.Registrations = append(p.Registrations, pieces)
-	case f.source == "sheet" || f.source == "manual" || f.source == "labels":
+	case f.source == "link" && strings.HasSuffix(f.rel, ".json"):
+		l, err := ParseLink(b, f.rel)
+		if err != nil {
+			return err
+		}
+		p.Links = append(p.Links, l)
+	case f.source == "sheet" || f.source == "manual" || f.source == "labels" || f.source == "link":
 		return fmt.Errorf("%s: no reader for this archived response", f.rel)
 	default:
 		c, err := Parse(f.source, b, f.rel)
@@ -203,16 +216,20 @@ func Assemble(p Parts) (Set, error) {
 	}
 	sortPieces(set.Labels)
 	var err error
-	if set.Reads, err = dropReplaced(set.Reads); err != nil {
+	if set.Reads, err = dropReplaced(set.Reads, Moves(p.Listed, p.Links)); err != nil {
 		return Set{}, err
 	}
 	posts, links := piecePosts(p.Registrations)
-	set.Posts = mergePosts(append(set.Posts, posts...), set.Reads, links...)
-	posts, linked, err := attach(set.Posts, collected)
+	posts = append(set.Posts, posts...)
+	byHand, entered := linkedPosts(posts, p.Links)
+	set.Posts = mergePosts(append(posts, byHand...), set.Reads, append(links, entered...)...)
+	settleLinks(set.Posts, p.Links)
+	set.Links = p.Links
+	posts, linked, strays, err := attach(set.Posts, collected)
 	if err != nil {
 		return Set{}, err
 	}
-	set.Posts, set.Reads = posts, append(set.Reads, linked...)
+	set.Posts, set.Reads, set.Strays = posts, append(set.Reads, linked...), strays
 	return set, nil
 }
 
@@ -258,7 +275,7 @@ func list(dataDir string) ([]rawFile, error) {
 	return files, err
 }
 
-func dropReplaced(reads []Read) ([]Read, error) {
+func dropReplaced(reads []Read, moved map[[2]content.PostID]bool) ([]Read, error) {
 	byPath := map[string]Read{}
 	for _, r := range reads {
 		byPath[r.Path] = r
@@ -272,8 +289,8 @@ func dropReplaced(reads []Read) ([]Read, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s replaces %s, which is not a Raw read", r.Path, r.Replaces)
 		}
-		if old.Post != r.Post {
-			return nil, fmt.Errorf("%s replaces %s, a read of another Post", r.Path, r.Replaces)
+		if old.Post != r.Post && !moved[[2]content.PostID{old.Post, r.Post}] {
+			return nil, fmt.Errorf("%s replaces %s, a read of another Post that no link moved here", r.Path, r.Replaces)
 		}
 		replaced[r.Replaces] = true
 	}

@@ -24,7 +24,7 @@ const DumpFile = "store.sql"
 
 var recordTables = []string{
 	"schema_migrations", "raw_reads", "raw_read_numbers", "sheet_posts", "registered_pieces", "registered_links",
-	"listed_posts", "account_totals", "daily_passes", "run_records", "calls", "checkout_reads",
+	"listed_posts", "account_totals", "daily_passes", "run_records", "calls", "checkout_reads", "post_links",
 }
 
 type queryer interface {
@@ -90,10 +90,29 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 			return fmt.Errorf("%s row %d: %w", s.Path, s.Row, err)
 		}
 	}
+	for _, l := range p.Listed {
+		if _, err := tx.Exec(`INSERT INTO listed_posts (platform, listed_key, url, published_at, raw_path, recorded_at, post_type) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			string(l.Platform), l.Key, l.URL, recTimeOrNull(l.PublishedAt), l.Path, now, nullable(string(l.Type))); err != nil {
+			return fmt.Errorf("%s: %w", l.Path, err)
+		}
+	}
+	for _, l := range p.Links {
+		if _, err := tx.Exec(`INSERT INTO post_links (post_id, piece_id, platform, url, source, entered_at, raw_path, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(l.Post()), string(l.Piece), string(l.Platform), l.URL, string(l.By()), recTime(l.EnteredAt), l.Path, now); err != nil {
+			return fmt.Errorf("%s: %w", l.Path, err)
+		}
+	}
+	var moved map[[2]content.PostID]bool
 	for _, r := range p.Reads {
 		var replaces any
 		if r.Replaces != "" {
-			id, err := readNamed(tx, r.Replaces, r.Post)
+			if moved == nil {
+				var err error
+				if moved, err = recordedMoves(tx); err != nil {
+					return err
+				}
+			}
+			id, err := readNamed(tx, r.Replaces, r.Post, moved)
 			if err != nil {
 				return fmt.Errorf("%s: %w", r.Path, err)
 			}
@@ -139,12 +158,6 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 			}
 		}
 	}
-	for _, l := range p.Listed {
-		if _, err := tx.Exec(`INSERT INTO listed_posts (platform, listed_key, url, published_at, raw_path, recorded_at, post_type) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			string(l.Platform), l.Key, l.URL, recTimeOrNull(l.PublishedAt), l.Path, now, nullable(string(l.Type))); err != nil {
-			return fmt.Errorf("%s: %w", l.Path, err)
-		}
-	}
 	if err := insertVisits(tx, p.Visits, now); err != nil {
 		return err
 	}
@@ -153,7 +166,7 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 
 // Knows reports whether any record row came from the archived file rel.
 func Knows(db *sql.DB, rel string) (bool, error) {
-	for _, t := range []string{"raw_reads", "sheet_posts", "registered_pieces", "listed_posts", "account_totals", "checkout_reads"} {
+	for _, t := range []string{"raw_reads", "sheet_posts", "registered_pieces", "listed_posts", "account_totals", "checkout_reads", "post_links"} {
 		var n int
 		if err := db.QueryRow(`SELECT count(*) FROM `+t+` WHERE raw_path = ?`, rel).Scan(&n); err != nil {
 			return false, err
@@ -165,7 +178,18 @@ func Knows(db *sql.DB, rel string) (bool, error) {
 	return false, nil
 }
 
-func readNamed(q queryer, path string, post content.PostID) (int64, error) {
+func recordedMoves(q queryer) (map[[2]content.PostID]bool, error) {
+	var p raw.Parts
+	if err := loadListed(q, &p); err != nil {
+		return nil, err
+	}
+	if err := loadLinks(q, &p); err != nil {
+		return nil, err
+	}
+	return raw.Moves(p.Listed, p.Links), nil
+}
+
+func readNamed(q queryer, path string, post content.PostID, moved map[[2]content.PostID]bool) (int64, error) {
 	rows, err := q.Query(`SELECT id, COALESCE(post_id, '') FROM raw_reads WHERE raw_path = ?`, path)
 	if err != nil {
 		return 0, err
@@ -188,8 +212,8 @@ func readNamed(q queryer, path string, post content.PostID) (int64, error) {
 		return 0, fmt.Errorf("replaces %s, which is not a Raw read", path)
 	case n > 1:
 		return 0, fmt.Errorf("replaces %s, which holds %d reads; name one by raw_reads.id", path, n)
-	case of != string(post):
-		return 0, fmt.Errorf("replaces %s, a read of another Post", path)
+	case of != string(post) && !moved[[2]content.PostID{content.PostID(of), post}]:
+		return 0, fmt.Errorf("replaces %s, a read of another Post that no recorded link moved to %s", path, post)
 	}
 	return id, nil
 }
@@ -209,6 +233,10 @@ func putPass(tx *sql.Tx, r runs.Record, attempts []runs.Attempt, at time.Time) e
 		return err
 	}
 	now := recTime(at)
+	notes, err := hasNotes(tx)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT INTO daily_passes (pass_date, started_at, finished_at, recorded_at)
 		SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM daily_passes WHERE pass_date = ?)`,
 		r.Date, recTime(r.StartedAt), recTime(r.FinishedAt), now, r.Date); err != nil {
@@ -227,12 +255,30 @@ func putPass(tx *sql.Tx, r runs.Record, attempts []runs.Attempt, at time.Time) e
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO run_records (pass_date, pass_started_at, attempted_at, pass, source, status, reason, last_read_on, listed, new_posts, due, reads, archived, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.Date, recTime(a.PassStarted), recTime(a.At), a.Pass, a.Source.Source, string(a.Status), nullable(a.Reason), nullable(a.LastReadOn), a.Listed, string(newPosts), string(due), a.Reads, string(reads), now); err != nil {
+		args := []any{r.Date, recTime(a.PassStarted), recTime(a.At), a.Pass, a.Source.Source, string(a.Status), nullable(a.Reason), nullable(a.LastReadOn), a.Listed, string(newPosts), string(due), a.Reads, string(reads), now}
+		cols := "pass_date, pass_started_at, attempted_at, pass, source, status, reason, last_read_on, listed, new_posts, due, reads, archived, recorded_at"
+		if notes {
+			b, err := json.Marshal(nonNil(a.Notes))
+			if err != nil {
+				return err
+			}
+			cols, args = cols+", notes", append(args, string(b))
+		}
+		if _, err := tx.Exec(`INSERT INTO run_records (`+cols+`) VALUES (?`+strings.Repeat(", ?", len(args)-1)+`)`, args...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// KeepsNotes reports whether the store has run_records.notes; a pass's
+// notes are printed either way and kept only where it does.
+func KeepsNotes(db *sql.DB) (bool, error) { return hasNotes(db) }
+
+func hasNotes(q queryer) (bool, error) {
+	var n int
+	err := q.QueryRow(`SELECT count(*) FROM pragma_table_info('run_records') WHERE name = 'notes'`).Scan(&n)
+	return n > 0, err
 }
 
 func nonNil[T any](s []T) []T {
@@ -300,7 +346,15 @@ func loadRuns(q queryer, only ...string) ([]runs.Record, error) {
 }
 
 func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
-	rows, err := q.Query(`SELECT pass_started_at, attempted_at, pass, source, status, COALESCE(reason, ''), COALESCE(last_read_on, ''), listed, new_posts, due, reads, archived FROM run_records WHERE pass_date = ? ORDER BY id`, date)
+	notes, err := hasNotes(q)
+	if err != nil {
+		return nil, err
+	}
+	col := `'[]'`
+	if notes {
+		col = `COALESCE(notes, '[]')`
+	}
+	rows, err := q.Query(`SELECT pass_started_at, attempted_at, pass, source, status, COALESCE(reason, ''), COALESCE(last_read_on, ''), listed, new_posts, due, reads, archived, `+col+` FROM run_records WHERE pass_date = ? ORDER BY id`, date)
 	if err != nil {
 		return nil, err
 	}
@@ -308,8 +362,8 @@ func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
 	var out []runs.Attempt
 	for rows.Next() {
 		var a runs.Attempt
-		var started, at, status, newPosts, due, reads string
-		if err := rows.Scan(&started, &at, &a.Pass, &a.Source.Source, &status, &a.Reason, &a.LastReadOn, &a.Listed, &newPosts, &due, &a.Reads, &reads); err != nil {
+		var started, at, status, newPosts, due, reads, notes string
+		if err := rows.Scan(&started, &at, &a.Pass, &a.Source.Source, &status, &a.Reason, &a.LastReadOn, &a.Listed, &newPosts, &due, &a.Reads, &reads, &notes); err != nil {
 			return nil, err
 		}
 		a.Status = runs.Status(status)
@@ -322,7 +376,7 @@ func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
 		for _, f := range []struct {
 			text string
 			into any
-		}{{newPosts, &a.NewPosts}, {due, &a.Due}, {reads, &a.Archived}} {
+		}{{newPosts, &a.NewPosts}, {due, &a.Due}, {reads, &a.Archived}, {notes, &a.Notes}} {
 			if err := json.Unmarshal([]byte(f.text), f.into); err != nil {
 				return nil, fmt.Errorf("run_records %s %s: %w", date, a.Source.Source, err)
 			}
@@ -335,6 +389,9 @@ func loadAttempts(q queryer, date string) ([]runs.Attempt, error) {
 		}
 		if len(a.Archived) == 0 {
 			a.Archived = nil
+		}
+		if len(a.Notes) == 0 {
+			a.Notes = nil
 		}
 		out = append(out, a)
 	}
@@ -391,7 +448,31 @@ func loadParts(q queryer) (raw.Parts, error) {
 	if err := loadVisits(q, &p); err != nil {
 		return raw.Parts{}, err
 	}
+	if err := loadLinks(q, &p); err != nil {
+		return raw.Parts{}, err
+	}
 	return p, loadTotals(q, &p)
+}
+
+func loadLinks(q queryer, p *raw.Parts) error {
+	rows, err := q.Query(`SELECT piece_id, platform, url, source, entered_at, raw_path FROM post_links ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var l raw.Link
+		var piece, platform, source, entered string
+		if err := rows.Scan(&piece, &platform, &l.URL, &source, &entered, &l.Path); err != nil {
+			return err
+		}
+		l.Piece, l.Platform, l.Source = content.PieceID(piece), content.Platform(platform), raw.LinkSource(source)
+		if l.EnteredAt, err = parseRec(entered); err != nil {
+			return err
+		}
+		p.Links = append(p.Links, l)
+	}
+	return rows.Err()
 }
 
 func loadSheets(q queryer, p *raw.Parts) error {
