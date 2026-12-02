@@ -36,7 +36,6 @@ linters:
           pkg: ^github\.com/darrelldoesdevops/content-analytics/internal/content$
           msg: a Check-in's age and limit in hours are only for the store's check_ins table; use CheckIn.SpanFrom or SpanDue, then Span.Counts or Span.At (#86)
     importas:
-      no-extra-aliases: true
       alias:
         - pkg: github.com/darrelldoesdevops/content-analytics/(?:.+/)?(\w+)
           alias: $1

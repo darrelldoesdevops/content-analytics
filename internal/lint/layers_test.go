@@ -58,11 +58,11 @@ type pkg struct {
 	Module                                                *struct{ Path string }
 }
 
-func goList(t *testing.T, flags ...string) []pkg {
+func goList(t *testing.T, dir string, flags ...string) []pkg {
 	t.Helper()
 	args := append([]string{"list", "-e", "-json=ImportPath,Dir,Export,ForTest,ImportMap,Module,Imports,TestImports,XTestImports,GoFiles,CgoFiles"}, flags...)
 	cmd := testexec.Command(t, "go", append(args, "./...")...)
-	cmd.Dir = filepath.Join("..", "..")
+	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -161,7 +161,7 @@ func TestLayers(t *testing.T) {
 	} {
 		t.Run(build.name, func(t *testing.T) {
 			graph, tests := map[string][]string{}, map[string][]string{}
-			for _, p := range goList(t, build.tags...) {
+			for _, p := range goList(t, filepath.Join("..", ".."), build.tags...) {
 				graph[p.ImportPath] = p.Imports
 				tests[p.ImportPath] = slices.Concat(p.TestImports, p.XTestImports)
 			}
