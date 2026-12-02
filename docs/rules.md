@@ -36,3 +36,14 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
 | A unit or a missing-number reason comes only from the fixed lists in `internal/content`: `content.Unit` (`Units`, `ParseUnit`) and `content.MissingReason` (`MissingReasons`). Both hide their text and only `listUnit` and `listReason`, in its var blocks, make one, adding it to the list; so the contract, the store, `ca show`, `ca pass` and `ca serve`'s JSON cannot take a free string. Each value is in GLOSSARY.md; each unit is a contract column's unit or listed in a unit column's meaning, word for word; each reason the page gives is in `internal/page`'s package doc. `content.RefusedBy` (Vercel's own words) is called once, in `checkoutPace` in `internal/page/home.go` | The compiler; `just check` (`go test ./...`: `TestVocabularyInGlossary` and `TestVocabularyMadeOnlyByTheList` in `internal/content/`, `TestContractUnits` in `internal/store/`, `TestMissingReasonsDocumented` in `internal/page/`, `TestRefusedOnlyForCheckoutDays` in `internal/lint/`) | The unexported field; each Unit or MissingReason made outside the list; each value missing from GLOSSARY.md, the contract or the package doc; each stored unit not on the list; each other `RefusedBy` call; and #88 |
 | A test runs a process only through `internal/testexec`: git, go, plutil, bash or a binary `testexec.Build` made, never `vercel`, `gh` or `chrome`, and only while `HOME` is a temp dir, which `testexec.Main` in `TestMain` sets, so plain `go test` is guarded too | `go test` (`testexec.Command` fails the test) | The refused binary, or the HOME that is not a temp dir |
 | Tests never reach a real login or browser: `just check` runs `go test` with `HOME` a temp dir, `VERCEL_CLI=/usr/bin/false` and no `vercel`, `gh` or `chrome` on `PATH` | `just check` | The test that needed one |
+
+## What only Darrell approves
+
+Never change these without Darrell. `.github/protected-paths.txt` maps them to paths. A pull request touching one gets the `needs-darrell` label.
+
+- The checks: lint config, the `justfile` check recipe, `.github/workflows/`, `.github/protected-paths.txt`, and assertions in existing tests. New tests are fine.
+- `AGENTS.md`, `CLAUDE.md` and `docs/rules.md`.
+- Credentials and browser-session handling, including the credential lines in `.gitignore`.
+- The decision page's look.
+- Removing or redefining a contract table.
+- The JEV question bank.

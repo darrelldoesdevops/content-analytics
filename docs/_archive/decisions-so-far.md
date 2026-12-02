@@ -1,3 +1,5 @@
+Superseded by [the map issue #1](https://github.com/darrelldoesdevops/content-analytics/issues/1) and its decision tickets. Kept for history only.
+
 # Decisions so far
 
 Seed from the 2026-11-29 session in `../youtube-research` that led to this repo. It records what Darrell decided and what was measured. It does not plan the work; open questions at the end are his to answer.
