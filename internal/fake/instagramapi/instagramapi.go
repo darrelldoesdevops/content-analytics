@@ -11,19 +11,23 @@
 // are cut down to the metrics requested and media to the fields requested;
 // rejected.json ({"<media id>": {"<metric>": "<message>"}}, or "media" and a
 // field name for the media list) makes a request naming that metric or field
-// fail with error 100 and the message. A file holding "error" is sent with status 400. A
-// missing file, a request for a metric Meta removed (plays, impressions,
-// video_views, clips_replays_count, ig_reels_aggregated_all_plays_count) or a
-// Graph API version other than v27.0 gets error 100. These come from Meta's
-// docs, never from the collector's constants. The text
-// {{access_token}} in a file becomes the request's token, as in Meta's paging
-// links.
+// fail with error 100 and the message. A file holding "error" is sent with status 400.
+//
+// Each edge answers only the parameters, metrics and fields Meta documents for
+// it, listed in edges beside the pages they come from. Anything else, a
+// missing file or a Graph API version other than v27.0 gets error 100. Media
+// insights take the metrics documented for Reels, so a metric Meta removed
+// (plays, video_views) or documents only for feed posts and stories
+// (impressions, profile_visits) is refused. These come from Meta's docs, never
+// from the collector's constants. The text {{access_token}} in a file becomes
+// the request's token, as in Meta's paging links.
 package instagramapi
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,7 +43,48 @@ import (
 
 const graphVersion = "v27.0"
 
-var removedMetrics = []string{"plays", "impressions", "video_views", "clips_replays_count", "ig_reels_aggregated_all_plays_count"}
+type edge struct {
+	docs   []string
+	node   string
+	params []string
+	values map[string][]string
+}
+
+const (
+	paging         = "https://developers.facebook.com/docs/graph-api/results"
+	fieldExpansion = "https://developers.facebook.com/docs/graph-api/guides/field-expansion"
+)
+
+var edges = map[string]edge{
+	"accounts": {
+		docs:   []string{"https://developers.facebook.com/docs/graph-api/reference/system-user/assigned_instagram_accounts/", "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user", fieldExpansion, paging},
+		node:   "IGUser",
+		params: []string{"access_token", "fields", "summary", "after", "before", "limit"},
+		values: map[string][]string{"fields": {"alt_text", "biography", "followers_count", "follows_count", "has_profile_pic", "id", "is_published", "legacy_instagram_user_id", "media_count", "name", "profile_picture_url", "collaborative_media_search", "shopping_product_tag_eligibility", "username", "website", "permitted_roles"}},
+	},
+	"media": {
+		docs:   []string{"https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media", "https://developers.facebook.com/docs/instagram-platform/reference/instagram-media", fieldExpansion, paging},
+		node:   "IGMedia",
+		params: []string{"access_token", "fields", "since", "until", "after", "before", "limit"},
+		values: map[string][]string{"fields": {"alt_text", "boost_ads_list", "boost_eligibility_info", "caption", "comments_count", "copyright_check_information", "id", "is_ai_generated", "is_comment_enabled", "is_shared_to_feed", "legacy_instagram_media_id", "like_count", "media_audio_type", "media_product_type", "media_type", "media_url", "owner", "permalink", "shortcode", "thumbnail_url", "timestamp", "username", "view_count", "reposts_count", "saved_count", "shares_count", "total_comments_count", "total_like_count", "total_views_count"}},
+	},
+	"media insights": {
+		docs:   []string{"https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights"},
+		params: []string{"access_token", "metric", "period", "breakdown"},
+		values: map[string][]string{"metric": {"comments", "crossposted_views", "facebook_views", "ig_reels_avg_watch_time", "ig_reels_video_view_total_time", "likes", "reach", "reels_skip_rate", "reposts", "saved", "shares", "total_interactions", "views", "total_comments", "total_likes", "total_views"}},
+	},
+	"account insights": {
+		docs:   []string{"https://developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights"},
+		params: []string{"access_token", "metric", "period", "metric_type", "breakdown", "since", "until", "timeframe"},
+		values: map[string][]string{
+			"metric":      {"accounts_engaged", "comments", "engaged_audience_demographics", "follows_and_unfollows", "follower_demographics", "likes", "profile_links_taps", "reach", "replies", "reposts", "saves", "shares", "total_interactions", "views"},
+			"period":      {"day", "lifetime"},
+			"metric_type": {"total_value", "time_series"},
+			"breakdown":   {"media_product_type", "follow_type", "follower_type", "contact_button_type", "age", "city", "country", "gender"},
+			"timeframe":   {"this_month", "this_week"},
+		},
+	},
+}
 
 var pacific = func() *time.Location {
 	l, err := time.LoadLocation("America/Los_Angeles")
@@ -90,18 +135,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		graphError(w, "Error validating access token: Session has expired.", "OAuthException", 190)
 		return
 	}
-	metrics := strings.Split(q.Get("metric"), ",")
-	for _, m := range metrics {
-		if slices.Contains(removedMetrics, m) {
-			graphError(w, "(#100) "+m+" metric is no longer supported", "OAuthException", 100)
-			return
-		}
-	}
-	name, media, ok := fixture(r.URL.Path, q)
+	name, media, e, ok := fixture(r.URL.Path, q)
 	if !ok {
 		graphError(w, "Unsupported get request.", "GraphMethodException", 100)
 		return
 	}
+	if msg := e.refuse(q); msg != "" {
+		graphError(w, msg, "OAuthException", 100)
+		return
+	}
+	metrics := strings.Split(q.Get("metric"), ",")
 	var rejected map[string]map[string]string
 	if b, err := os.ReadFile(filepath.Join(s.dir, "rejected.json")); err == nil {
 		_ = json.Unmarshal(b, &rejected)
@@ -190,37 +233,59 @@ func only(body []byte, metrics []string) []byte {
 	return out
 }
 
-func fixture(path string, q url.Values) (name, media string, ok bool) {
+func (e edge) refuse(q url.Values) string {
+	for _, k := range slices.Sorted(maps.Keys(q)) {
+		if !slices.Contains(e.params, k) {
+			return fmt.Sprintf("(#100) Param %s is not supported. See %s", k, strings.Join(e.docs, " "))
+		}
+		allowed, ok := e.values[k]
+		if !ok {
+			continue
+		}
+		for i, v := range strings.Split(q.Get(k), ",") {
+			switch {
+			case slices.Contains(allowed, v):
+			case k == "fields":
+				return fmt.Sprintf("(#100) Tried accessing nonexisting field (%s) on node type (%s)", v, e.node)
+			default:
+				return fmt.Sprintf("(#100) %s[%d] must be one of the following values: %s", k, i, strings.Join(allowed, ", "))
+			}
+		}
+	}
+	return ""
+}
+
+func fixture(path string, q url.Values) (name, media string, e edge, ok bool) {
 	rest, ok := strings.CutPrefix(path, "/"+graphVersion+"/")
 	if !ok {
-		return "", "", false
+		return "", "", edge{}, false
 	}
 	parts := strings.Split(rest, "/")
 	if slices.ContainsFunc(parts, func(p string) bool { return p == "" || p != filepath.Base(p) || strings.HasPrefix(p, ".") }) {
-		return "", "", false
+		return "", "", edge{}, false
 	}
 	switch {
 	case len(parts) == 2 && parts[0] == "me" && parts[1] == "assigned_instagram_accounts":
-		return "accounts.json", "", true
+		return "accounts.json", "", edges["accounts"], true
 	case len(parts) == 2 && parts[1] == "media":
 		if after := q.Get("after"); after != "" {
-			return "media-" + after + ".json", "", true
+			return "media-" + after + ".json", "", edges["media"], true
 		}
-		return "media.json", "", true
+		return "media.json", "", edges["media"], true
 	case len(parts) == 2 && parts[1] == "insights" && q.Get("since") != "":
 		since, err := strconv.ParseInt(q.Get("since"), 10, 64)
 		if err != nil {
-			return "", "", false
+			return "", "", edge{}, false
 		}
 		day := time.Unix(since, 0).In(pacific).Format(time.DateOnly)
 		if q.Get("metric") == "follows_and_unfollows" {
-			return "follows-" + day + ".json", "", true
+			return "follows-" + day + ".json", "", edges["account insights"], true
 		}
-		return "account-" + day + ".json", "", true
+		return "account-" + day + ".json", "", edges["account insights"], true
 	case len(parts) == 2 && parts[1] == "insights":
-		return "insights-" + parts[0] + ".json", parts[0], true
+		return "insights-" + parts[0] + ".json", parts[0], edges["media insights"], true
 	}
-	return "", "", false
+	return "", "", edge{}, false
 }
 
 func graphError(w http.ResponseWriter, message, kind string, code int) {

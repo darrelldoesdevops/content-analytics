@@ -67,7 +67,11 @@ type logged struct {
 // day answers with no rows, as Vercel does for a path with no visits. The
 // made-up CLI refuses to run without CI=1 or with an AI-agent marker or
 // VERCEL_TOKEN in its environment, and refuses a query without --scope or
-// environment=production.
+// environment=production. It answers only the two endpoints and their query
+// parameters listed in vercelEndpoints from Vercel's REST API pages, and
+// answers anything else with 400 or 404 as Vercel does. environment is not on
+// those pages; undocumentedSent holds it as an exception with its reason and
+// expiry date.
 type Vercel struct {
 	Env map[string]string
 
@@ -152,8 +156,39 @@ func readVercelFixture(dir string) (vercelFixture, error) {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+type vercelEndpoint struct {
+	doc    string
+	params []string
+}
+
+var vercelEndpoints = map[string]vercelEndpoint{
+	"aggregate": {"https://vercel.com/docs/rest-api/web-analytics/aggregates-page-views", []string{"projectId", "by", "since", "until", "limit", "filter", "teamId", "slug"}},
+	"count":     {"https://vercel.com/docs/rest-api/web-analytics/counts-page-views", []string{"projectId", "since", "until", "filter", "teamId", "slug"}},
+}
+
+type exception struct {
+	reason, expires, approved string
+}
+
+var undocumentedSent = map[string]exception{
+	"environment": {
+		reason:   "neither page lists it; the checkout collector sends environment=production since #66, and both pages say they count production by default. A documented way is environment eq 'production' in filter",
+		expires:  "2027-01-31",
+		approved: "waiting for Darrell on the pull request that added it",
+	},
+}
+
+func documentedVercel(endpoint string, q url.Values) bool {
+	for k := range q {
+		if _, sent := undocumentedSent[k]; !sent && !slices.Contains(vercelEndpoints[endpoint].params, k) {
+			return false
+		}
+	}
+	return true
+}
+
 var vercelMessages = map[int]string{
-	400: "Invalid query",
+	400: "One of the provided values in the request query is invalid",
 	402: "Upgrade to query this range",
 	403: "Not authorized",
 	404: "Project not found",
@@ -221,8 +256,10 @@ func vercelCLI(dir, log string, args []string, stdout, stderr io.Writer) int {
 	q := u.Query()
 	endpoint, ok := strings.CutPrefix(u.Path, queryPath)
 	switch {
-	case !ok || (endpoint != "aggregate" && endpoint != "count"):
+	case !ok || vercelEndpoints[endpoint].doc == "":
 		return cliError(stderr, 404)
+	case !documentedVercel(endpoint, q):
+		return cliError(stderr, 400)
 	case q.Get("teamId") != f.Env["VERCEL_TEAM_ID"] || q.Get("projectId") != f.Env["VERCEL_PROJECT_ID"]:
 		return cliError(stderr, 404)
 	case q.Get("filter") != "requestPath eq '/'" || q.Get("environment") != "production" || (endpoint == "aggregate") != (q.Get("by") == "requestPath"):
