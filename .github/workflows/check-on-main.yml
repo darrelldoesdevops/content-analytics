@@ -17,6 +17,7 @@ jobs:
   list:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
       statuses: write
     outputs:
@@ -60,10 +61,11 @@ jobs:
 
   status:
     needs: [list, pr]
-    if: ${{ !cancelled() && needs.list.outputs.prs != '[]' }}
+    if: ${{ !cancelled() && needs.list.result == 'success' && needs.list.outputs.prs != '[]' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      contents: read
       statuses: write
     steps:
       - env:
