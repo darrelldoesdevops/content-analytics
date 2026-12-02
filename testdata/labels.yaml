@@ -34,3 +34,8 @@ call_to_action:
   micro-commitment: []
   direct-destination: []
   none: []
+cta_delivery:
+  spoken: []
+  card: []
+  spoken-and-card: []
+  none: []
