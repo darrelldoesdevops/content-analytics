@@ -1,0 +1,10 @@
+{
+  "batch": "t04",
+  "pieces": [
+    {"name": "C1", "cta_delivery": "spoken"},
+    {"name": "C2", "cta_delivery": "card"},
+    {"name": "C3", "cta_delivery": "Spoken-and-card"},
+    {"name": "C4", "cta_delivery": "none"},
+    {"name": "C5", "job": "growth"}
+  ]
+}

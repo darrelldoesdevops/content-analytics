@@ -164,8 +164,8 @@ func TestMigrationsByName(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = db.Close() }()
-		if got := applied(t, db); !slices.Equal(got, []string{"1 then", "2 then", "3 then", "4 then", "5 then"}) {
-			t.Fatalf("schema_migrations %q, want the five numbered rows untouched", got)
+		if got := applied(t, db); len(got) != len(migrations) || !slices.Equal(got[:5], []string{"1 then", "2 then", "3 then", "4 then", "5 then"}) {
+			t.Fatalf("schema_migrations %q, want the five numbered rows untouched, then each later migration once", got)
 		}
 		if got := master(t, db); got != want {
 			t.Fatalf("schema differs from a fresh store's:\n%s\nwant\n%s", got, want)
@@ -179,7 +179,7 @@ func TestMigrationsByName(t *testing.T) {
 		}
 		defer func() { _ = db.Close() }()
 		got := applied(t, db)
-		if len(got) != 5 || got[2] != "3 then" || !strings.HasPrefix(got[3], "4 ") || !strings.HasPrefix(got[4], "5 ") {
+		if len(got) != len(migrations) || got[2] != "3 then" || !strings.HasPrefix(got[3], "4 ") || !strings.HasPrefix(got[4], "5 ") {
 			t.Fatalf("schema_migrations %q", got)
 		}
 		if got := master(t, db); got != want {
@@ -204,8 +204,8 @@ func TestMigrationsByName(t *testing.T) {
 			}
 		}
 		got := applied(t, db)
-		if len(got) != 6 || !strings.HasPrefix(got[5], "202612030905 ") {
-			t.Fatalf("schema_migrations %q, want 202612030905 once after the five", got)
+		if len(got) != len(migrations)+1 || !strings.HasPrefix(got[len(got)-1], "202612030905 ") {
+			t.Fatalf("schema_migrations %q, want 202612030905 once after the others", got)
 		}
 		if err := apply(db, migrations); err == nil || !strings.Contains(err.Error(), "202612030905") || !strings.Contains(err.Error(), "update ca") {
 			t.Fatalf("a ca without the later migration: want a refusal naming it, got %v", err)

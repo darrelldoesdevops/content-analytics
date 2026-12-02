@@ -89,6 +89,7 @@ piece_labels	format		Format Label, a value from labels.yaml; NULL when unlabelle
 piece_labels	look		Look Label: how Darrell's own cut looks on screen, a value from labels.yaml; NULL when unlabelled.
 piece_labels	opening		Opening Label, a value from labels.yaml; NULL when unlabelled.
 piece_labels	call_to_action		Call to action Label, a value from labels.yaml; NULL when unlabelled.
+piece_labels	cta_delivery		Call-to-action delivery Label, the seventh Label: how the call to action that points to the link reaches the viewer in the video. A value from labels.yaml (spoken, card, spoken-and-card or none); NULL when unlabelled.
 piece_labels	tactic		Tactic: the one thing the Piece tries on purpose, in Darrell's words; NULL when none was given.
 piece_labels	raw_path		The registered pieces.json it came from, relative to data/. The labels.yaml it was checked against sits beside it.
 account_totals			The record: one row per account-wide number a collector read for a Platform over a range of whole Pacific days, insert-only. The same range read twice keeps both rows; the latest read_at is the current one.
@@ -154,6 +155,7 @@ registered_pieces	format		Format Label; NULL when unlabelled.
 registered_pieces	look		Look Label; NULL when unlabelled.
 registered_pieces	opening		Opening Label; NULL when unlabelled.
 registered_pieces	call_to_action		Call to action Label; NULL when unlabelled.
+registered_pieces	cta_delivery		Call-to-action delivery Label; NULL when unlabelled.
 registered_pieces	tactic		Tactic; NULL when none was given.
 registered_pieces	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
 registered_links			The record: each Post link a registered pieces.json gives. Insert-only.

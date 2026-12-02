@@ -40,7 +40,10 @@ func ParseVocabulary(b []byte, path string) (Vocabulary, error) {
 	}
 	v := Vocabulary{}
 	for _, d := range content.Dimensions {
-		values := file[string(d)]
+		values, given := file[string(d)]
+		if !given && slices.Contains(content.AddedLater, d) {
+			continue
+		}
 		if len(values) == 0 {
 			return nil, fmt.Errorf("%s: %s has no values", path, d)
 		}
@@ -98,6 +101,7 @@ type pieceEntry struct {
 	Look         string            `json:"look"`
 	Opening      string            `json:"opening"`
 	CallToAction string            `json:"call_to_action"`
+	CTADelivery  string            `json:"cta_delivery"`
 	Tactic       string            `json:"tactic"`
 	Posts        map[string]string `json:"posts"`
 }
@@ -106,6 +110,7 @@ func (e pieceEntry) label(d content.Dimension) string {
 	return map[content.Dimension]string{
 		content.Job: e.Job, content.Topic: e.Topic, content.Format: e.Format,
 		content.Look: e.Look, content.Opening: e.Opening, content.CallToAction: e.CallToAction,
+		content.CTADelivery: e.CTADelivery,
 	}[d]
 }
 

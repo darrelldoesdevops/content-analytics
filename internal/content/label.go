@@ -11,6 +11,11 @@ const (
 	Look         Dimension = "look"
 	Opening      Dimension = "opening"
 	CallToAction Dimension = "call_to_action"
+	CTADelivery  Dimension = "cta_delivery"
 )
 
-var Dimensions = []Dimension{Job, Topic, Format, Look, Opening, CallToAction}
+var Dimensions = []Dimension{Job, Topic, Format, Look, Opening, CallToAction, CTADelivery}
+
+// AddedLater are the Dimensions a labels.yaml registered before them may
+// leave out; any value given on one then stops the Batch.
+var AddedLater = []Dimension{CTADelivery}

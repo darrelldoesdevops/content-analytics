@@ -57,7 +57,7 @@ The one specific thing a **Piece** tries on purpose, named by Darrell in free te
 _Avoid_: Strategy (the plan behind a whole **Batch**), experiment, hypothesis
 
 **Label**:
-A **Piece**'s value on one fixed dimension: **Job**, topic, format, look, opening or call to action.
+A **Piece**'s value on one fixed dimension: **Job**, topic, format, look, opening, call to action or call-to-action delivery (how the call to action that points to the link reaches the viewer in the video: `spoken`, `card`, `spoken-and-card` or `none`).
 _Avoid_: Tag, category
 
 **Baseline**:
