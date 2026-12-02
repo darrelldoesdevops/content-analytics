@@ -24,6 +24,7 @@ type response struct {
 	History  []history         `json:"history,omitempty"`
 	Live     []history         `json:"live,omitempty"`
 	Polls    []json.RawMessage `json:"polls,omitempty"`
+	Reach    *reach            `json:"reach,omitempty"`
 	Failures []failure         `json:"failures,omitempty"`
 }
 
@@ -198,6 +199,11 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 
 	if len(r.Account) > 0 {
 		if c.Totals, err = accountTotals(r.Account, at, path); err != nil {
+			return raw.Collected{}, err
+		}
+	}
+	if r.Reach != nil {
+		if c.Reach, err = reachIn(r.Reach.Files, at); err != nil {
 			return raw.Collected{}, err
 		}
 	}
