@@ -217,16 +217,26 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		if typed[v.id] != content.Live || !ok {
 			continue
 		}
-		body, ok, err := c.tryReport(now, &r, url.Values{
+		q := url.Values{
 			"startDate": {date(dayOf(v.published))}, "endDate": {date(last)},
 			"metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==" + v.id},
-		})
+		}
+		body, ok, err := c.tryReport(now, &r, q)
 		if err != nil {
 			return pass.Response{}, err
 		}
-		if ok {
-			r.Live = append(r.Live, typeReport{Video: v.id, Report: body})
+		if !ok {
+			continue
 		}
+		_, missing, err := concurrents(body)
+		if err != nil {
+			c.fail(&r, q, err.Error())
+			continue
+		}
+		for _, name := range missing {
+			c.fail(&r, q, fmt.Sprintf("%s for %s is not a number, so it stays missing", name, v.id))
+		}
+		r.Live = append(r.Live, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
 	}
 	return encode("list.json", r)
 }
@@ -274,12 +284,16 @@ func (c *Collector) tryReport(now time.Time, r *response, q url.Values) (json.Ra
 	if err == nil || errors.As(err, &skip) {
 		return body, err == nil, err
 	}
-	f := failure{Report: "dimensions=" + q.Get("dimensions") + " metrics=" + q.Get("metrics"), Error: err.Error()}
+	c.fail(r, q, err.Error())
+	return nil, false, nil
+}
+
+func (c *Collector) fail(r *response, q url.Values, reason string) {
+	f := failure{Report: "dimensions=" + q.Get("dimensions") + " metrics=" + q.Get("metrics"), Error: reason}
 	if !slices.Contains(r.Failures, f) {
 		r.Failures = append(r.Failures, f)
 		_, _ = fmt.Fprintf(c.Log, "youtube: the Analytics report %s failed, so its numbers are not read this pass: %s\n", f.Report, f.Error)
 	}
-	return nil, false, nil
 }
 
 func (c *Collector) report(now time.Time, q url.Values) (json.RawMessage, error) {

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +22,7 @@ type response struct {
 	Types    []typeReport      `json:"types,omitempty"`
 	Account  json.RawMessage   `json:"account,omitempty"`
 	History  []history         `json:"history,omitempty"`
-	Live     []typeReport      `json:"live,omitempty"`
+	Live     []history         `json:"live,omitempty"`
 	Polls    []json.RawMessage `json:"polls,omitempty"`
 	Failures []failure         `json:"failures,omitempty"`
 }
@@ -152,12 +154,6 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 			return raw.Collected{}, fmt.Errorf("the type report of %s: %w", t.Video, err)
 		}
 	}
-	live := map[string]content.Numbers{}
-	for _, l := range r.Live {
-		if live[l.Video], err = concurrents(l.Report); err != nil {
-			return raw.Collected{}, fmt.Errorf("the concurrent viewers of %s: %w", l.Video, err)
-		}
-	}
 
 	listed := map[string]bool{}
 	for _, body := range r.Uploads {
@@ -180,11 +176,16 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 		return raw.Collected{}, err
 	}
 	for _, h := range r.History {
-		reads, err := dailyReads(h, at, path, arrived, live[h.Video])
+		reads, err := dailyReads(h, at, path, arrived)
 		if err != nil {
 			return raw.Collected{}, fmt.Errorf("history of %s: %w", h.Video, err)
 		}
 		c.Reads = append(c.Reads, reads...)
+	}
+	for _, l := range r.Live {
+		if c.Reads, err = addConcurrents(c.Reads, l, at, path); err != nil {
+			return raw.Collected{}, fmt.Errorf("the concurrent viewers of %s: %w", l.Video, err)
+		}
 	}
 
 	for _, body := range r.Polls {
@@ -242,28 +243,31 @@ var concurrentMetrics = map[string]content.Metric{
 	"averageConcurrentViewers": "average_concurrent_viewers",
 }
 
-func concurrents(b json.RawMessage) (content.Numbers, error) {
+func concurrents(b json.RawMessage) (content.Numbers, []string, error) {
 	var n content.Numbers
 	rep, err := reportIn(b)
 	if err != nil || len(rep.Rows) == 0 {
-		return n, err
+		return n, nil, err
 	}
 	if len(rep.Rows) > 1 {
-		return n, fmt.Errorf("%d rows, want one for the whole stream", len(rep.Rows))
+		return n, nil, fmt.Errorf("%d rows, want one for the whole stream", len(rep.Rows))
 	}
-	for name, metric := range concurrentMetrics {
-		if col := rep.column(name); col >= 0 {
-			v, err := rep.number(rep.Rows[0], col)
-			if err != nil {
-				return n, err
-			}
-			n.Set(metric, v)
+	var missing []string
+	for _, name := range slices.Sorted(maps.Keys(concurrentMetrics)) {
+		col := rep.column(name)
+		if col < 0 {
+			continue
+		}
+		if v, err := rep.number(rep.Rows[0], col); err == nil {
+			n.Set(concurrentMetrics[name], v)
+		} else {
+			missing = append(missing, name)
 		}
 	}
-	return n, nil
+	return n, missing, nil
 }
 
-func dailyReads(h history, at time.Time, path, arrived string, live content.Numbers) ([]raw.Read, error) {
+func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, error) {
 	published, err := time.Parse(time.RFC3339, h.PublishedAt)
 	if err != nil {
 		return nil, fmt.Errorf("published_at: %w", err)
@@ -339,15 +343,37 @@ func dailyReads(h history, at time.Time, path, arrived string, live content.Numb
 				n.Set(metric, math.Round(weighted/views*100)/100)
 			}
 		}
-		for metric, v := range live.All() {
-			if c.ViewsOnly {
-				break
-			}
-			n.Set(metric, v)
-		}
 		out = append(out, raw.Read{Path: path, URL: WatchURL(h.Video), ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API, Numbers: n})
 	}
 	return out, nil
+}
+
+func addConcurrents(reads []raw.Read, l history, at time.Time, path string) ([]raw.Read, error) {
+	published, err := time.Parse(time.RFC3339, l.PublishedAt)
+	if err != nil {
+		return nil, fmt.Errorf("published_at: %w", err)
+	}
+	live, _, err := concurrents(l.Report)
+	if err != nil || live.Len() == 0 {
+		return reads, err
+	}
+	link := WatchURL(l.Video)
+	for _, c := range content.CheckIns {
+		through := throughDay(c.SpanFrom(published).Due)
+		asOf := content.EndOfDay(through)
+		if c.ViewsOnly || !inWindow(through, at) || asOf.After(at) {
+			continue
+		}
+		i := slices.IndexFunc(reads, func(r raw.Read) bool { return r.URL == link && r.AsOf.Equal(asOf) })
+		if i < 0 {
+			reads = append(reads, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API})
+			i = len(reads) - 1
+		}
+		for metric, v := range live.All() {
+			reads[i].Numbers.Set(metric, v)
+		}
+	}
+	return reads, nil
 }
 
 func lastDay(account json.RawMessage) (string, error) {
