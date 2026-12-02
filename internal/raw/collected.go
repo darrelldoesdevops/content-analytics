@@ -250,18 +250,21 @@ func alnum(s string) string {
 	}, s)
 }
 
-func attach(posts []content.Post, c Collected) ([]content.Post, []Read, error) {
+func attach(posts []content.Post, c Collected) ([]content.Post, []Read, []Stray, error) {
 	byLink := map[string]content.PostID{}
+	onPlatform := map[string]content.PostID{}
 	index := map[content.PostID]int{}
 	for i, p := range posts {
 		index[p.ID] = i
 		if p.URL != "" {
 			byLink[LinkKey(p.URL)] = p.ID
+			onPlatform[string(p.Platform)+" "+LinkKey(p.URL)] = p.ID
 		}
 	}
+	var strays []Stray
 	for _, l := range c.Listed {
 		key := LinkKey(l.URL)
-		if id, ok := byLink[key]; ok {
+		if id, ok := onPlatform[string(l.Platform)+" "+key]; ok {
 			p := &posts[index[id]]
 			if p.Published == nil && l.PublishedAt != nil {
 				p.Published = l.PublishedAt
@@ -276,16 +279,17 @@ func attach(posts []content.Post, c Collected) ([]content.Post, []Read, error) {
 		p := content.Post{ID: piece.Post(l.Platform), Piece: piece, PieceName: name, Platform: l.Platform, Type: l.Type, URL: l.URL, Published: l.PublishedAt}
 		if i, taken := index[p.ID]; taken {
 			if old := posts[i]; old.Batch != "" || old.Platform != l.Platform {
-				return nil, nil, fmt.Errorf("listed Post %s would be %s, which is already a Post in Batch %s", l.URL, p.ID, old.Batch)
+				return nil, nil, nil, fmt.Errorf("listed Post %s would be %s, which is already a Post in Batch %s", l.URL, p.ID, old.Batch)
 			}
 			if l.Type != "" {
 				posts[i].Type = l.Type
 			}
-			byLink[key] = p.ID
+			byLink[key], onPlatform[string(l.Platform)+" "+key] = p.ID, p.ID
 			continue
 		}
+		strays = append(strays, Stray{Post: p.ID, Listed: l})
 		index[p.ID] = len(posts)
-		byLink[key] = p.ID
+		byLink[key], onPlatform[string(l.Platform)+" "+key] = p.ID, p.ID
 		posts = append(posts, p)
 	}
 	sort.Slice(posts, func(i, j int) bool { return posts[i].ID < posts[j].ID })
@@ -294,10 +298,10 @@ func attach(posts []content.Post, c Collected) ([]content.Post, []Read, error) {
 	for _, r := range c.Reads {
 		id, ok := byLink[LinkKey(r.URL)]
 		if !ok {
-			return nil, nil, fmt.Errorf("%s: no Post has the link %s; a collector lists a Post before reading it", r.Path, r.URL)
+			return nil, nil, nil, fmt.Errorf("%s: no Post has the link %s; a collector lists a Post before reading it", r.Path, r.URL)
 		}
 		r.Post = id
 		reads = append(reads, r)
 	}
-	return posts, reads, nil
+	return posts, reads, strays, nil
 }

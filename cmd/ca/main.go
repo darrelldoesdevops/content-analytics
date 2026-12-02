@@ -48,16 +48,18 @@ var usage = `usage:
   ca import-sheet <sheet.csv> --batch <batch> [--no-push]
   ca read <piece> <platform> --views N [--likes N ...] [--at TIME] [--through YYYY-MM-DD] [--source manual|studio_export|api] [--published-at TIME] [--url LINK] [--replaces RAW-PATH] [--no-push]
   ca register <batch folder|pieces.json> [--labels labels.yaml] [--no-push]
+  ca link <piece> <platform> <url> [--no-push]
   ca recompute [--no-push]
   ca restore [--force]
   ca rebuild [--force] [--no-push]
   ca show [batch|piece|post]
   ca serve [--port N]
 every command takes --data DIR (default "data"); times are RFC 3339 or "YYYY-MM-DD HH:MM" Pacific
-store.sqlite is the record: pass, import-sheet, read and register insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
+store.sqlite is the record: pass, import-sheet, read, register and link insert rows, recompute, write DIR/store.sql and, when DIR is a git clone, commit it with the archived files and push; --no-push only commits
 recompute works out observations, Baselines, Multiples and Check-in status again after a fix by SQL, then commits store.sql like any write
 restore makes store.sqlite from store.sql; rebuild imports the archive under DIR/raw/ into a new store (the one-time import, and the second recovery path)
 pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow
+link gives a Post its link with no number; a listed Post with that link is then that Post, and a Piece an earlier pass made of it is merged in. A pass links a listed Post with no known link to the one Piece on its Platform planned within 15 minutes of its publish time; link overrides that
 serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}
 launchd/install.sh installs the LaunchAgent that starts pass every day; launchd/install.sh remove removes it`
 
@@ -106,6 +108,8 @@ func run(args []string, w io.Writer, now func() time.Time) error {
 		err = read(fs, data, args, out, now())
 	case "register":
 		err = register(fs, data, args, out, now())
+	case "link":
+		err = link(fs, data, args, out, now())
 	case "recompute":
 		noPush := fs.Bool("no-push", false, "commit store.sql in --data but do not push it")
 		if _, err = parse(fs, args, 0); err == nil {

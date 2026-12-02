@@ -336,6 +336,23 @@ const baselineTypes = `
 ALTER TABLE multiples ADD COLUMN baseline_type TEXT CHECK (baseline_type IN ('short', 'long_form', 'live'));
 `
 
+const postLinks = `
+CREATE TABLE post_links (
+	id          INTEGER PRIMARY KEY,
+	post_id     TEXT NOT NULL,
+	piece_id    TEXT NOT NULL,
+	platform    TEXT NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram')),
+	url         TEXT NOT NULL,
+	source      TEXT NOT NULL CHECK (source IN ('by_hand', 'planned_time')),
+	entered_at  TEXT NOT NULL,
+	raw_path    TEXT NOT NULL,
+	recorded_at TEXT NOT NULL
+);
+CREATE TRIGGER post_links_no_update BEFORE UPDATE ON post_links BEGIN SELECT RAISE(ABORT, 'post_links is insert-only: insert a later link instead'); END;
+CREATE TRIGGER post_links_no_delete BEFORE DELETE ON post_links BEGIN SELECT RAISE(ABORT, 'post_links is insert-only: insert a later link instead'); END;
+CREATE TRIGGER post_links_no_overwrite BEFORE INSERT ON post_links WHEN EXISTS (SELECT 1 FROM post_links o WHERE o.id = NEW.id) BEGIN SELECT RAISE(ABORT, 'post_links is insert-only: a row with this key is already recorded'); END;
+`
+
 type tableDoc struct {
 	name    string
 	meaning string
@@ -531,7 +548,7 @@ var contract = []tableDoc{
 		{"platform", "youtube, tiktok or instagram.", ""},
 		{"url", "The Post's link.", ""},
 	}},
-	{"listed_posts", "The record: one row per Post a collector listed, insert-only. A link matching a known Post is that Post; any other is the only Post of its own Piece outside any Batch.", []columnDoc{
+	{"listed_posts", "The record: one row per Post a collector listed, insert-only. A link matching a known Post is that Post; any other is the Post of the one Piece on that Platform planned within 15 minutes of its publish time, or else the only Post of its own Piece outside any Batch.", []columnDoc{
 		{"id", "Listing id, in the order recorded.", ""},
 		{"platform", "youtube, tiktok or instagram.", ""},
 		{"listed_key", "The Platform's own id for the Post.", ""},
@@ -562,6 +579,17 @@ var contract = []tableDoc{
 		{"due", "The Check-ins the source was asked to read, as {post, check_in}.", "JSON array"},
 		{"reads", "Raw reads this attempt inserted into raw_reads.", "count"},
 		{"archived", "Responses this attempt archived under data/raw/, relative to data/.", "JSON array"},
+		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
+	}},
+	{"post_links", "The record: one row per link given to a Post with ca link, or by a pass that matched a listed Post to the one Piece planned within 15 minutes of its publish time; insert-only. A Post's latest entered link, here or with a typed read, is its link, and a later link of the same URL to another Post takes it over; a listed Post with that link is then that Post.", []columnDoc{
+		{"id", "Link id, in the order recorded.", ""},
+		{"post_id", "posts.id of the Post linked.", ""},
+		{"piece_id", "pieces.id.", ""},
+		{"platform", "youtube, tiktok or instagram.", ""},
+		{"url", "The Post's link.", ""},
+		{"source", "by_hand: ca link; planned_time: a pass matched it by planned publish time.", ""},
+		{"entered_at", "When the link was entered.", "UTC, RFC 3339 with fractions"},
+		{"raw_path", "The archived entry under raw/link/, relative to data/.", ""},
 		{"recorded_at", "When the row was inserted.", "UTC, RFC 3339 with fractions"},
 	}},
 	{"schema_migrations", "One row per migration applied to this store, in order. ca applies any it lacks when it opens the store.", []columnDoc{

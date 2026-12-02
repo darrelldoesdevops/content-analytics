@@ -96,6 +96,9 @@ func passLocked(data string, collectors []pass.Collector, push bool, out *printe
 			line = strings.Replace(line, ":", " ("+strings.ReplaceAll(a.Pass, "_", " ")+"):", 1)
 		}
 		out.printf("%s\n", line)
+		for _, n := range a.Notes {
+			out.printf("  note: %s\n", n)
+		}
 	}
 	out.printf("recorded the run in run_records for %s\n", res.Record.Date)
 	summary(out, "recomputed", res.Summary)
