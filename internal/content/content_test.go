@@ -106,8 +106,8 @@ func TestObserve(t *testing.T) {
 		if o := find(t, obs, "7d", "completion_percent"); o.Status != NotOnPlatform {
 			t.Fatalf("instagram completion = %+v, want not_on_platform", o)
 		}
-		if o := find(t, obs, "7d", "profile_visits_attributed"); o.Status != NotOnPlatform {
-			t.Fatalf("instagram profile visits = %+v, want not_on_platform", o)
+		if o := find(t, obs, "7d", "profile_visits_attributed"); o.Status != NotYetRead {
+			t.Fatalf("instagram profile visits = %+v, want not_yet_read", o)
 		}
 	})
 

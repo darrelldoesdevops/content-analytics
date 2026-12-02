@@ -38,8 +38,8 @@ func TestDueBrowser(t *testing.T) {
 			"record    ca read d01-D2 tiktok --accounts-reached N --likes N",
 			"d01-D1 instagram 7d",
 			"open      https://www.instagram.com/reel/EXAMPLED1/",
-			"numbers   follows_attributed average_watch_seconds",
-			"record    ca read d01-D1 instagram --follows-attributed N --average-watch-seconds N --published-at 2026-01-05T17:03:00-08:00",
+			"numbers   profile_visits_attributed follows_attributed average_watch_seconds",
+			"record    ca read d01-D1 instagram --profile-visits-attributed N --follows-attributed N --average-watch-seconds N --published-at 2026-01-05T17:03:00-08:00",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing %q in:\n%s", want, out)
@@ -95,7 +95,7 @@ func TestDueBrowser(t *testing.T) {
 		ig := got[3]
 		if ig.Piece != "d01-D1" || ig.Platform != "instagram" || ig.CheckIn != "7d" || ig.Link != "https://www.instagram.com/reel/EXAMPLED1/" ||
 			ig.PublishedAt != "2026-01-05T17:03:00-08:00" || ig.Limit != "2026-01-14T17:03:00-08:00" ||
-			strings.Join(ig.Numbers, " ") != "follows_attributed average_watch_seconds" || !strings.HasPrefix(ig.Command, "ca read d01-D1 instagram ") {
+			strings.Join(ig.Numbers, " ") != "profile_visits_attributed follows_attributed average_watch_seconds" || !strings.HasPrefix(ig.Command, "ca read d01-D1 instagram ") {
 			t.Fatalf("instagram read = %+v", ig)
 		}
 		if got[0].PublishedAt != "" {

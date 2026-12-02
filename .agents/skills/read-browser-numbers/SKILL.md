@@ -1,6 +1,6 @@
 ---
 name: read-browser-numbers
-description: Read the numbers only a signed-in browser shows (TikTok Studio; Instagram follows and watch time) in Darrell's own Chrome with Claude in Chrome, and record each one with `ca read`. Use when Darrell says "do today's reads", "read the browser numbers" or "read TikTok".
+description: Read the numbers only a signed-in browser shows (TikTok Studio; Instagram profile activity and watch time) in Darrell's own Chrome with Claude in Chrome, and record each one with `ca read`. Use when Darrell says "do today's reads", "read the browser numbers" or "read TikTok".
 ---
 
 # Read browser numbers
@@ -39,7 +39,7 @@ Load the Chrome tools in one call: `ToolSearch` with `select:mcp__claude-in-chro
 | Profile views | `--profile-visits-attributed` | whole number, only if shown |
 | Reached audience | `--accounts-reached` | whole number, only if shown |
 
-**Instagram** (the Reel's link): click "View insights" (`find` it, then `computer` to click), then `get_page_text`. Follows is `--follows-attributed`; Average watch time is `--average-watch-seconds`. Profile activity has no flag yet; note its numbers in the report, do not record them.
+**Instagram** (the Reel's link): click "View insights" (`find` it, then `computer` to click), then `get_page_text`. Average watch time is `--average-watch-seconds` (seconds). Under "Profile activity": Profile visits is `--profile-visits-attributed` and Follows is `--follows-attributed`.
 
 A number shown rounded (`1.2K`) is not exact: hover or open its detail for the exact value; if there is none, leave it out and say so.
 

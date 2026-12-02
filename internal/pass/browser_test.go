@@ -16,11 +16,9 @@ func TestBrowserReadsPerNumber(t *testing.T) {
 	post := content.Post{ID: "d01-D1-instagram", Piece: "d01-D1", Platform: content.Instagram, URL: "https://www.instagram.com/reel/EXAMPLED1/", Published: &published}
 	at7d := time.Date(2026, 1, 12, 18, 0, 0, 0, content.Pacific)
 	now := time.Date(2026, 1, 13, 9, 0, 0, 0, content.Pacific)
-	read := func(src content.Source, nums map[content.Metric]float64) raw.Read {
+	read := func(src content.Source, m content.Metric, v float64) raw.Read {
 		r := raw.Read{Post: post.ID, ReadAt: at7d, AsOf: at7d, Kind: content.Poll, Source: src}
-		for m, v := range nums {
-			r.Numbers.Set(m, v)
-		}
+		r.Numbers.Set(m, v)
 		return r
 	}
 	collected := map[content.Platform][]content.Metric{content.Instagram: {"views", "accounts_reached", "likes", "comments", "shares", "saves", "reposts"}}
@@ -32,16 +30,17 @@ func TestBrowserReadsPerNumber(t *testing.T) {
 		return strings.Join(out, "; ")
 	}
 
-	api := read(content.API, map[content.Metric]float64{"views": 900, "likes": 40})
-	if got, want := wanted(api), "d01-D1-instagram 7d: [follows_attributed average_watch_seconds]"; got != want {
+	api := read(content.API, "views", 900)
+	if got, want := wanted(api), "d01-D1-instagram 7d: [profile_visits_attributed follows_attributed average_watch_seconds]"; got != want {
 		t.Fatalf("with an API read: %q, want %q", got, want)
 	}
-	follows := read(content.Manual, map[content.Metric]float64{"follows_attributed": 3})
-	if got, want := wanted(api, follows), "d01-D1-instagram 7d: [average_watch_seconds]"; got != want {
+	follows := read(content.Manual, "follows_attributed", 3)
+	if got, want := wanted(api, follows), "d01-D1-instagram 7d: [profile_visits_attributed average_watch_seconds]"; got != want {
 		t.Fatalf("with follows read: %q, want %q", got, want)
 	}
-	watch := read(content.Manual, map[content.Metric]float64{"average_watch_seconds": 6.5})
-	if got := wanted(api, follows, watch); got != "" {
+	watch := read(content.Manual, "average_watch_seconds", 6.5)
+	visits := read(content.Manual, "profile_visits_attributed", 12)
+	if got := wanted(api, follows, watch, visits); got != "" {
 		t.Fatalf("every browser number read, still listed: %q", got)
 	}
 }
