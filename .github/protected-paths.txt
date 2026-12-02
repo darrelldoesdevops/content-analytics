@@ -19,7 +19,8 @@ justfile
 .github/protected-paths.txt
 .github/scripts/**
 .github/pull_request_template.md
-internal/lint/big-fixtures.txt
+internal/lint/**
+internal/testexec/**
 testdata/protected/**
 **/.gitattributes
 
