@@ -261,16 +261,13 @@ func concurrents(b json.RawMessage) (content.Numbers, []string, error) {
 		}
 		var sum, peak float64
 		read := true
-		for i, row := range rep.Rows {
+		for _, row := range rep.Rows {
 			v, err := rep.number(row, col)
 			if err != nil {
 				read = false
 				break
 			}
-			sum += v
-			if i == 0 || v > peak {
-				peak = v
-			}
+			sum, peak = sum+v, max(peak, v)
 		}
 		switch {
 		case !read:
