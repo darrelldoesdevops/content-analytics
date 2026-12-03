@@ -8,12 +8,12 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 )
 
-func init() { passFlags = append(passFlags, youtubeBesideData) }
+func init() { passFlags = append(passFlags, youtubeCollector) }
 
-func youtubeBesideData(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+func youtubeCollector(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 	return func() ([]pass.Collector, error) {
 		data := filepath.Clean(fs.Lookup("data").Value.String())
-		c, err := youtube.New(filepath.Dir(data))
+		c, err := youtube.New(credentialDir(fs))
 		if c == nil || err != nil {
 			return nil, err
 		}

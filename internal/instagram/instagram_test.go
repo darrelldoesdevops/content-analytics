@@ -57,10 +57,7 @@ func newSetup(t *testing.T, fixtures, gitignore, tokenJSON string) setup {
 	if err := os.Mkdir(data, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	token, err := instagram.TokenPath(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := filepath.Join(repo, instagram.TokenFile)
 	if err := os.WriteFile(token, []byte(tokenJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
