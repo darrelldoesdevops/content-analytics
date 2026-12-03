@@ -23,7 +23,9 @@
 //     lacks a number leaves that number missing, and no minutes leave both
 //     missing; Log and the archived response say why. They join the
 //     Check-in's daily read, or, when its history report failed, wait until
-//     that day has arrived, so they never stand in for the Check-in's poll.
+//     that day has arrived, as Analytics data comes 2 to 3 days late. Only
+//     live Posts have them (content.TypeLimited), so the pass never counts
+//     them as the Check-in's read, and the poll still runs.
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google

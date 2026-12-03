@@ -29,6 +29,9 @@ func TestConcurrentsJoinOnlyTheirOwnVideo(t *testing.T) {
 		t.Fatalf("live read %+v", reads[1])
 	}
 
+	if reads, err := addConcurrents(nil, live, at, "raw/youtube/x.json", "2026-01-14"); err != nil || len(reads) != 1 {
+		t.Fatalf("reads %+v (%v): the 7d day, Jan 14, has arrived", reads, err)
+	}
 	if reads, err := addConcurrents(nil, live, at, "raw/youtube/x.json", "2026-01-13"); err != nil || len(reads) != 0 {
 		t.Fatalf("reads %+v (%v): the 7d day has not arrived, so the concurrents must wait", reads, err)
 	}
