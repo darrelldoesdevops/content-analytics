@@ -1,6 +1,6 @@
 # Instagram collector
 
-`ca pass` reads Instagram through the Instagram API with Unified Login (`graph.facebook.com`) once a token file sits at the repo root beside `data/` (`.ig-token.json`, ignored by git). It finds the account with `/me/assigned_instagram_accounts`, lists the account's Reels from the last 35 days, reads insights for the due ones, and reads yesterday's account totals, then re-reads the day three days back once the 48-hour lag has passed. It only reads the token file and never rewrites it. The verification build's `--instagram-fake DIR` points it at a made-up API over a fixture folder; the token file is still read from beside `$DATA`.
+`ca pass` reads Instagram through the Instagram API with Unified Login (`graph.facebook.com`) once a token file sits in the credential folder (`.ig-token.json`, ignored by git there): `--credentials DIR`, by default the repo root beside `data/`. It finds the account with `/me/assigned_instagram_accounts`, lists the account's Reels from the last 35 days, reads insights for the due ones, and reads yesterday's account totals, then re-reads the day three days back once the 48-hour lag has passed. It only reads the token file and never rewrites it. The verification build's `--instagram-fake DIR` points it at a made-up API over a fixture folder; the token file is still read from the credential folder.
 
 ## Sub-features
 
@@ -33,10 +33,11 @@ Preconditions:
 - **No deprecated metric.** `grep -rhoE 'plays|impressions|video_views|clips_replays_count|ig_reels_aggregated_all_plays_count' "$DATA/raw/instagram"` prints nothing; each archived call keeps its request.
 - **Log in again.** Run `CA_NOW="2026-01-16 09:00" "$RUN/ca" pass --instagram-fake testdata/instagram/api-expired --no-push --data "$DATA"`. Stdout has `instagram: skipped: log in to Instagram again: Instagram refused the token in .ig-token.json: GET /v27.0/me/assigned_instagram_accounts?fields=id,username: Error validating access token: Session has expired.; last read 2026-01-13, 3 day(s) unread`, and `daily_pass_sources` for `2026-01-16` is `skipped` with that reason.
 - **No token file.** Move `$RUN/.ig-token.json` aside and run `CA_NOW="2026-01-17 09:00" "$RUN/ca" pass --instagram-fake testdata/instagram/api --no-push --data "$DATA"`: stdout has `no collectors yet` and no `instagram` line.
+- **Credential folder.** Move the token that was set aside to `$RUN/creds/.ig-token.json` (still under ignored `_work/`) and run `CA_NOW="2026-01-18 09:00" "$RUN/ca" pass --instagram-fake testdata/instagram/api --credentials "$RUN/creds" --no-push --data "$DATA"`. Stdout has `instagram: listed 2 Posts; 0 Check-ins due; 0 Raw reads; 1 archived responses`, and `ls -A "$RUN"` has no `.ig-token.json`.
 
 ## Gotchas
 
-- The token file is read from the folder that holds `$DATA`, so it is `$RUN/.ig-token.json`, never the repo root's. Put only made-up tokens there.
+- Without `--credentials`, the token file is read from the folder that holds `$DATA`, so it is `$RUN/.ig-token.json`, never the repo root's. Put only made-up tokens there.
 - `ca` refuses a token file git does not ignore; outside `_work/` the skip says `not ignored by git`.
 - The made-up API runs inside `ca` for one command and accepts only the tokens in the fixture's `tokens.json`.
 - `--instagram-fake` exists only in the verification build.

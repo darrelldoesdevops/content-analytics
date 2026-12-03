@@ -1,6 +1,6 @@
 # YouTube collector
 
-`ca pass` reads YouTube by API when a `client_secret*.json` sits beside `data/`: it refreshes the access token from `.yt-token.json`, lists the uploads with each Post's type (short, long_form or live), polls views, likes and comments for due 7d and 28d Check-ins, keeps daily history totals (24h views, and the 7d and 28d sums and averages) once every day through the Check-in's day has arrived, and reads the account's daily views, watch minutes and net subscribers. The verification build's `--youtube DIR` runs that same collector, signed in with made-up credentials in a temp folder, against a made-up Google serving `DIR` as of `CA_NOW`, with Analytics rows arriving 3 days late.
+`ca pass` reads YouTube by API when a `client_secret*.json` sits in the credential folder (`--credentials DIR`, by default the folder holding `data/`): it refreshes the access token from `.yt-token.json` there and writes the new one back there, lists the uploads with each Post's type (short, long_form or live), polls views, likes and comments for due 7d and 28d Check-ins, keeps daily history totals (24h views, and the 7d and 28d sums and averages) once every day through the Check-in's day has arrived, and reads the account's daily views, watch minutes and net subscribers. The verification build's `--youtube DIR` runs that same collector, signed in with made-up credentials in a temp folder, against a made-up Google serving `DIR` as of `CA_NOW`, with Analytics rows arriving 3 days late.
 
 ## Sub-features
 
@@ -9,10 +9,12 @@
 - `youtube-daily` keeps a Check-in's daily total only once every day from the publish day through the Check-in's day has arrived; a later pass fills it in. A day has arrived once the same pass's account report has it; a video's day with no row then counts as 0 (Analytics leaves out zero-view days), and a day past the account report stays missing, never 0.
 - `youtube-account` loads one-day `views`, `watch_minutes` and `net_follows` rows into `account_totals`.
 - `youtube-skip` skips YouTube with `log in to YouTube again` when Google refuses the refresh token.
+- `youtube-credentials` reads `client_secret*.json` and `.yt-token.json` from the `--credentials` folder, never from beside `--data`; a `--credentials` that is not a folder stops the pass before it writes.
 
 ## How to get to it (user POV)
 
 - Darrell copies `client_secret*.json` and `.yt-token.json` from the content creation repo to this repo's root, then the LaunchAgent or a hand-run `ca pass` reads YouTube.
+- A real read-only run uses `ca pass --credentials <repo root> --no-push --data <scratch folder>`: the refreshed token goes back to the repo root, so no token lands in scratch.
 - When the token is revoked, the pass prints `youtube: skipped: log in to YouTube again` and Darrell signs in again.
 
 ## Driving it with the ca CLI
@@ -28,11 +30,14 @@ Preconditions: Launch and Doctor from `SKILL.md` passed; `$DATA` holds only `.gi
 - **Baselines by type.** In a fresh `$DATA`, run `CA_NOW="2026-01-10 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube-types --no-push --data "$DATA"` (five live Posts, then a Short, an untyped Post and a sixth live Post). `"$RUN/ca" show youtubeShrt0000006-youtube --data "$DATA"` has `7d  views  3000  —  short  no baseline yet` (the live Posts are not Shorts); `youtubeLive0000008-youtube` has `900  300 (5 posts)  live  3.0×`; `youtubeUnkn0000007-youtube` has `600  350 (6 posts)  type unknown  1.7×` (every earlier Post, as before types). `multiples.baseline_type` is `short`, `live` and NULL.
 - **No token in the archive.** Run `grep -rlE 'Bearer|Authorization|made-up-(access|refresh|client-secret)' "$DATA"`. No output, exit 1.
 - **Revoked token.** Run `CA_NOW="2026-01-21 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube-revoked --no-push --data "$DATA"`. Stdout has `youtube: skipped: log in to YouTube again; last read 2026-01-20, 1 day(s) unread`, and `sqlite3 -readonly "$DATA/store.sqlite" "SELECT reason FROM run_records WHERE pass_date = '2026-01-21'"` is `log in to YouTube again`.
+- **Credential folder.** In a fresh `$DATA`, write a made-up client with no token: `mkdir "$RUN/creds" && printf '{"installed":{"client_id":"made-up","client_secret":"made-up"}}\n' >"$RUN/creds/client_secret.json"`. Run `CA_NOW="2026-01-13 18:00" "$RUN/ca" pass --credentials "$RUN/creds" --no-push --data "$DATA"`. Stdout has `youtube: skipped: log in to YouTube again: .yt-token.json is missing; copy it from the content creation repo or sign in with its scripts/yt-auth.mjs; never read`. `ls -A "$RUN"` shows no `client_secret*.json` or `.yt-token.json`. In another fresh `$DATA`, the pass without `--credentials` has no `youtube` line.
+- **No such folder.** Run `CA_NOW="2026-01-13 18:00" "$RUN/ca" pass --credentials "$RUN/missing" --no-push --data "$DATA"`. Exit 1 and stderr starts `ca: invalid value "$RUN/missing" for flag -credentials: not a folder`; `git -C "$DATA" log -1` has not moved.
 
 ## Gotchas
 
 - `--youtube` and `--fake` are separate sources, so one pass can run both.
 - The made-up Google answers as of `CA_NOW`: uploads published later are left out and Analytics rows stop 3 days before it. Without `CA_NOW` nothing in the January 2026 fixtures is in the 14-day window daily totals are read in.
 - The made-up credentials go to a new `ca-verify-youtube-*` folder under the system temp folder on each run; they are not the real files and nothing reaches Google.
-- Never put a real `client_secret*.json` beside `$DATA`: the real collector would join the pass and call Google.
+- Never put a real `client_secret*.json` beside `$DATA` or in a `--credentials` folder: the real collector would join the pass and call Google. For the same reason the credential-folder recipe has no `.yt-token.json` with a refresh token.
+- `--youtube` always signs in from its own temp folder and ignores `--credentials`. The CLI recipe proves only where the files are read; `go test ./internal/youtube -run 'TestCollector/the_refreshed_token'` proves the refresh writes back only to the folder the collector was given.
 - The made-up Google refuses any Analytics query that is not a documented channel report, as Google does. A refused report prints `youtube: the Analytics report dimensions=… metrics=… failed, so its numbers are not read this pass: …` on stderr and leaves only its own numbers unread. A `fake.json` holding `{"unsupported": ["creatorContentType"]}` in a copy of the fixture folder forces that.

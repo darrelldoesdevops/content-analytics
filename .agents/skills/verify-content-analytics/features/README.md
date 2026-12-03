@@ -29,7 +29,7 @@ Each feature file has an H1, one paragraph, then four H2s in order: `Sub-feature
 ## Features
 
 - [Daily pass](./pass.md): `ca pass` with the fake collector: due reads only, new Posts, skipped sources, run record, commit and push, full and short passes.
-- [YouTube collector](./youtube.md): `ca pass --youtube` against a made-up Google: uploads and their type, polls, daily totals that fill in later or stay missing, account totals, and a revoked token.
+- [YouTube collector](./youtube.md): `ca pass --youtube` against a made-up Google: uploads and their type, polls, daily totals that fill in later or stay missing, account totals, a revoked token, and `ca pass --credentials` naming the folder the credentials are read from.
 - [Instagram collector](./instagram.md): `ca pass --instagram-fake` against a made-up Instagram API: Reels listed, due Reels read, a rejected metric retried, account totals, log in again, and no token in any Raw read.
 - [Link a Post](./link.md): `ca link` gives a Post its link with no number, merges a Piece a pass made of it, and the pass matches a listed Post by planned time.
 - [The store is the record](./store.md): a write, a refused UPDATE, a fix by SQL with `ca recompute`, and `ca restore` from `store.sql`.
