@@ -285,11 +285,7 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "internalError", "An internal error has occurred.")
 		return
 	}
-	var columns []string
-	if q.Get("dimensions") != "" {
-		columns = strings.Split(q.Get("dimensions"), ",")
-	}
-	columns = append(columns, strings.Split(q.Get("metrics"), ",")...)
+	columns := append(strings.Split(q.Get("dimensions"), ","), strings.Split(q.Get("metrics"), ",")...)
 	var fixture struct {
 		Kind          string           `json:"kind"`
 		ColumnHeaders []map[string]any `json:"columnHeaders"`

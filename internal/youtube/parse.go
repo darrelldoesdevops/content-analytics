@@ -378,7 +378,7 @@ func addConcurrents(reads []raw.Read, l history, at time.Time, path, arrived str
 	for _, c := range content.CheckIns {
 		through := throughDay(c.SpanFrom(published).Due)
 		asOf := content.EndOfDay(through)
-		if c.ViewsOnly || !inWindow(through, at) || asOf.After(at) {
+		if c.ViewsOnly || !inWindow(through, at) {
 			continue
 		}
 		i := slices.IndexFunc(reads, func(r raw.Read) bool { return r.URL == link && r.AsOf.Equal(asOf) })
