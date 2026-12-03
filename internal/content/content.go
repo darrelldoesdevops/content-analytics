@@ -176,12 +176,22 @@ func (p Post) Has(m Metric) bool {
 	if !p.Platform.Has(m) {
 		return false
 	}
+	types := typesOf(m)
+	return len(types) == 0 || p.Type == "" || slices.Contains(types, p.Type)
+}
+
+// TypeLimited reports whether only some Post types have the metric, such as
+// a live stream's concurrent viewers. Such a number never stands in for a
+// Check-in's read.
+func TypeLimited(m Metric) bool { return len(typesOf(m)) > 0 }
+
+func typesOf(m Metric) []PostType {
 	for _, info := range metrics {
-		if info.Name == m && len(info.Types) > 0 && p.Type != "" {
-			return slices.Contains(info.Types, p.Type)
+		if info.Name == m {
+			return info.Types
 		}
 	}
-	return true
+	return nil
 }
 
 func (p Platform) Has(m Metric) bool {
