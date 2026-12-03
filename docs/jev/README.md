@@ -24,7 +24,7 @@ One request per pull request goes to `jev-latest` for the advisory questions: th
 
 | Case | `answer` check |
 |---|---|
-| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` with confidence 0.6 or more | Fails |
+| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` with confidence 0.6 or more. A `violation` with no confidence counts as 0.6 or more | Fails |
 | 2 or 3 answers are `violation`, but fewer than 2 of them have confidence 0.6 or more | Passes; the comment says "possible violation" with the table |
 | 0 or 1 `violation`; `not_applicable` and `insufficient_context` never count | Passes |
 | The pull request has the `jev-override` label (Darrell sets it, then re-runs the check) | Passes; the comment says it was overridden, to count as a possible false block |
@@ -32,7 +32,7 @@ One request per pull request goes to `jev-latest` for the advisory questions: th
 | No key, or JEV errors | Passes with a warning; the comment gives the reason |
 | A possible secret, a broken question bank, or the tool fails to build or run | Fails |
 
-Locally, without `--comment`, a block fails the command so the writing agent sees it; a possible violation is printed and passes.
+Locally, without `--comment`, a block fails the command so the writing agent sees it; a possible violation is printed and passes. The comment and the local output show each answer's confidence cut, not rounded, to 2 decimals, so 0.599 shows as 0.59, never 0.60.
 
 Why 0.6 (Darrell, 2026-12-03, #115): #110 and #106 each failed on `violation` answers with confidence under 0.5, and both looked like one thing to the lead agent.
 
