@@ -2,7 +2,9 @@
 // diff touches, in one request, and renders the answers as one collapsed
 // comment. A diff over MaxDiff bytes is sent as a summary. A blocking
 // question is asked in Runs separate requests; it blocks when most answers
-// are violation. Every other answer is advisory.
+// are violation with confidence Confident or more, and is a possible
+// violation when most are violation but fewer are that confident. Every
+// other answer is advisory.
 package jev
 
 import (
@@ -235,29 +237,61 @@ func cut(text string, limit int) string {
 	return b.String()
 }
 
-// Blocked lists the blocking questions most of whose answers are violation.
-// not_applicable and insufficient_context never block.
+// Confident is the least confidence at which a violation answer counts
+// toward a block.
+const Confident = 0.6
+
+const (
+	blocks   = "blocks"
+	possible = "possible violation"
+)
+
+// Blocked lists the blocking questions most of whose answers are violation
+// with confidence Confident or more. not_applicable and insufficient_context
+// never block.
 func Blocked(res *Result) []string {
+	return withVerdict(res, blocks)
+}
+
+// Possible lists the blocking questions most of whose answers are violation,
+// but too few of them confident to block.
+func Possible(res *Result) []string {
+	return withVerdict(res, possible)
+}
+
+func withVerdict(res *Result, want string) []string {
 	if res == nil {
 		return nil
 	}
 	var ids []string
 	for _, a := range res.Answers {
-		if a.Blocking && 2*violations(a) > len(a.Runs) {
+		if verdict(a) == want {
 			ids = append(ids, a.ID)
 		}
 	}
 	return ids
 }
 
-func violations(a Answer) int {
+func verdict(a Answer) string {
+	switch {
+	case !a.Blocking:
+		return ""
+	case mostViolation(a, Confident):
+		return blocks
+	case mostViolation(a, 0):
+		return possible
+	}
+	return ""
+}
+
+func mostViolation(a Answer, confidence float64) bool {
 	n := 0
 	for _, r := range a.Runs {
-		if r.Choice == "violation" {
+		if r.Choice == "violation" && r.Confidence >= confidence {
 			n++
 		}
 	}
-	return n
+	return 2*n > len(a.Runs)
 }
 
 func Comment(res *Result, failure error) string {
@@ -282,7 +316,9 @@ func Comment(res *Result, failure error) string {
 	case len(blocked) > 0 && res.Overridden:
 		status = "overridden"
 	case len(blocked) > 0:
-		status = "blocks"
+		status = blocks
+	case len(Possible(res)) > 0:
+		status = possible
 	}
 	fmt.Fprintf(&b, "<summary>JEV answers, %s (%d questions, %s)</summary>\n\n", status, len(res.Answers), res.Model)
 	b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
@@ -297,11 +333,17 @@ func Comment(res *Result, failure error) string {
 		}
 		fmt.Fprintf(&b, "| %s v%d | %s | %s | %.2f | %s |\n", a.ID, a.Version, a.Property, choice, a.Confidence, a.Model)
 	}
-	for _, id := range blocked {
-		if res.Overridden {
-			fmt.Fprintf(&b, "\n**%s overridden** by the `jev-override` label: most answers are `violation`, but the check passes. Count it as a possible false block.\n", id)
-		} else {
-			fmt.Fprintf(&b, "\n**%s blocks**: most answers are `violation`, so the `jev` check fails. Darrell can set the `jev-override` label and re-run the check.\n", id)
+	for _, a := range res.Answers {
+		switch v := verdict(a); {
+		case v == possible:
+			fmt.Fprintf(&b, "\n**%s possible violation**: most answers are `violation`, but fewer than %d have confidence %g or more, so the check passes. Read the answers in the table.\n",
+				a.ID, len(a.Runs)/2+1, Confident)
+		case v == blocks && res.Overridden:
+			fmt.Fprintf(&b, "\n**%s overridden** by the `jev-override` label: most answers are `violation` with confidence %g or more, but the check passes. Count it as a possible false block.\n",
+				a.ID, Confident)
+		case v == blocks:
+			fmt.Fprintf(&b, "\n**%s blocks**: most answers are `violation` with confidence %g or more, so the `jev` check fails. Darrell can set the `jev-override` label and re-run the check.\n",
+				a.ID, Confident)
 		}
 	}
 	if res.Cached {

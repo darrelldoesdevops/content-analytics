@@ -224,3 +224,57 @@ func TestSummary(t *testing.T) {
 		t.Errorf("the comment does not say JEV judged a summary:\n%s", c)
 	}
 }
+
+func TestConfidentViolations(t *testing.T) {
+	v := func(confidence float64) jev.Run {
+		return jev.Run{Choice: "violation", Confidence: confidence, Model: "jev-1.14.0"}
+	}
+	ok := func(confidence float64) jev.Run {
+		return jev.Run{Choice: "conforms", Confidence: confidence, Model: "jev-1.14.0"}
+	}
+	pr := func(runs ...jev.Run) jev.Answer {
+		return jev.Answer{ID: "PR-001", Version: 1, Property: "p", Choice: runs[0].Choice, Confidence: runs[0].Confidence,
+			Model: "jev-1.14.0", Blocking: true, Runs: runs}
+	}
+	advisory := pr(v(0.9), v(0.9), v(0.9))
+	advisory.Blocking = false
+	for _, c := range []struct {
+		name   string
+		answer jev.Answer
+		status string
+	}{
+		{"3 confident violations block", pr(v(0.9), v(0.8), v(0.7)), "blocks"},
+		{"2 violations at exactly 0.6 block", pr(v(0.6), ok(0.9), v(0.6)), "blocks"},
+		{"#110's answers are a possible violation", pr(v(0.41), ok(0.35), v(0.40)), "possible violation"},
+		{"#106's answers are a possible violation", pr(v(0.49), v(0.41), v(0.35)), "possible violation"},
+		{"1 confident violation of 3 violations is a possible violation", pr(v(0.9), v(0.59), v(0.5)), "possible violation"},
+		{"violations just under 0.6 do not block", pr(v(0.59), v(0.55), ok(0.9)), "possible violation"},
+		{"1 confident violation of 3 answers is advisory", pr(v(0.9), ok(0.9), ok(0.9)), "advisory"},
+		{"half the answers is not most", pr(v(0.9), v(0.9), ok(0.9), ok(0.9)), "advisory"},
+		{"an advisory question never blocks", advisory, "advisory"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{c.answer}}
+			blocked, possible := jev.Blocked(res), jev.Possible(res)
+			if got := len(blocked) > 0; got != (c.status == "blocks") {
+				t.Errorf("Blocked = %v, want blocking %v", blocked, c.status == "blocks")
+			}
+			if got := len(possible) > 0; got != (c.status == "possible violation") {
+				t.Errorf("Possible = %v, want possible %v", possible, c.status == "possible violation")
+			}
+			body := jev.Comment(res, nil)
+			wants := []string{"JEV answers, " + c.status + " (", "| PR-001 v1 |"}
+			if c.status == "possible violation" {
+				wants = append(wants, "**PR-001 possible violation**: most answers are `violation`, but fewer than 2 have confidence 0.6 or more, so the check passes.")
+			}
+			for _, want := range wants {
+				if !strings.Contains(body, want) {
+					t.Errorf("comment is missing %q:\n%s", want, body)
+				}
+			}
+			if c.status != "blocks" && strings.Contains(body, "**PR-001 blocks**") {
+				t.Errorf("comment says PR-001 blocks:\n%s", body)
+			}
+		})
+	}
+}

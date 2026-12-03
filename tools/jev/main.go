@@ -101,7 +101,11 @@ func jevCommand(args []string, out *printer) error {
 		if *f.override {
 			verb = "would block; overridden by jev-override"
 		}
-		out.printf("%s %s: most answers are violation\n", strings.Join(blocked, ", "), verb)
+		out.printf("%s %s: most answers are violation with confidence %g or more\n", strings.Join(blocked, ", "), verb, jev.Confident)
+	}
+	if possible := jev.Possible(res); len(possible) > 0 {
+		out.printf("%s possible violation: most answers are violation, but fewer than %d have confidence %g or more\n",
+			strings.Join(possible, ", "), jev.Runs/2+1, jev.Confident)
 	}
 	if *f.override {
 		blocked = nil

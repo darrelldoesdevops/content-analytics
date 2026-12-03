@@ -348,3 +348,65 @@ func ignoringRepo(t *testing.T) string {
 	}
 	return dir
 }
+
+func fakeConfidence(t *testing.T, runs ...jev.Run) *httptest.Server {
+	t.Helper()
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		answers := map[string]any{}
+		for id := range req.Questions {
+			run := jev.Run{Choice: "conforms", Confidence: 0.9}
+			if id == "PR-001" {
+				run = runs[int(n.Add(1)-1)%len(runs)]
+			}
+			answers[id] = map[string]any{"type": "choice", "choice": run.Choice, "confidence": run.Confidence}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestConfidentBlock(t *testing.T) {
+	v := func(confidence float64) jev.Run { return jev.Run{Choice: "violation", Confidence: confidence} }
+	low := []jev.Run{v(0.41), {Choice: "conforms", Confidence: 0.35}, v(0.40)}
+
+	t.Run("violations under 0.6 pass and the comment says possible violation with the table", func(t *testing.T) {
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, low...), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		body := readComment(t, comment)
+		for _, want := range []string{"JEV answers, possible violation (", "**PR-001 possible violation**",
+			"`violation` 0.41 jev-1.14.0; `conforms` 0.35 jev-1.14.0; `violation` 0.40 jev-1.14.0"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("comment is missing %q:\n%s", want, body)
+			}
+		}
+		if _, err := os.Stat(blocked); !os.IsNotExist(err) {
+			t.Error("wrote a blocked file for violations under 0.6")
+		}
+		if !strings.Contains(out, "PR-001 possible violation: most answers are violation, but fewer than 2 have confidence 0.6 or more\n") {
+			t.Errorf("output does not name the possible violation:\n%s", out)
+		}
+	})
+
+	t.Run("without --comment violations under 0.6 do not fail the command", func(t *testing.T) {
+		if out, err := runJEV(t, jevArgs(t, fakeConfidence(t, low...), "two-features.diff")...); err != nil {
+			t.Errorf("err = %v, want success\n%s", err, out)
+		}
+	})
+
+	t.Run("2 violations at 0.6 or more block", func(t *testing.T) {
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, v(0.6), v(0.59), v(0.6)), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
+			t.Errorf("blocked file %q, %v; want PR-001", ids, err)
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "**PR-001 blocks**") || strings.Contains(body+out, "possible violation") {
+			t.Errorf("want a block, not a possible violation; output:\n%s\ncomment:\n%s", out, body)
+		}
+	})
+}
