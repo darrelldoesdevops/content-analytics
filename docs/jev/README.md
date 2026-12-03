@@ -24,14 +24,17 @@ One request per pull request goes to `jev-latest` for the advisory questions: th
 
 | Case | `answer` check |
 |---|---|
-| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` | Fails |
+| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` with confidence 0.6 or more | Fails |
+| 2 or 3 answers are `violation`, but fewer than 2 of them have confidence 0.6 or more | Passes; the comment says "possible violation" with the table |
 | 0 or 1 `violation`; `not_applicable` and `insufficient_context` never count | Passes |
 | The pull request has the `jev-override` label (Darrell sets it, then re-runs the check) | Passes; the comment says it was overridden, to count as a possible false block |
 | New commits arrive while `jev-override` is set | The workflow removes the label and the comment says so; it must be set again for the new code |
 | No key, or JEV errors | Passes with a warning; the comment gives the reason |
 | A possible secret, a broken question bank, or the tool fails to build or run | Fails |
 
-Locally, without `--comment`, a block fails the command so the writing agent sees it.
+Locally, without `--comment`, a block fails the command so the writing agent sees it; a possible violation is printed and passes.
+
+Why 0.6 (Darrell, 2026-12-03, #115): #110 and #106 each failed on `violation` answers with confidence under 0.5, and both looked like one thing to the lead agent.
 
 ## How Darrell's review becomes the label
 
