@@ -363,7 +363,11 @@ func fakeConfidence(t *testing.T, runs ...jev.Run) *httptest.Server {
 			if id == "PR-001" {
 				run = runs[int(n.Add(1)-1)%len(runs)]
 			}
-			answers[id] = map[string]any{"type": "choice", "choice": run.Choice, "confidence": run.Confidence}
+			answer := map[string]any{"type": "choice", "choice": run.Choice}
+			if !run.NoConfidence {
+				answer["confidence"] = run.Confidence
+			}
+			answers[id] = answer
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
 	}))
@@ -407,6 +411,27 @@ func TestConfidentBlock(t *testing.T) {
 		}
 		if body := readComment(t, comment); !strings.Contains(body, "**PR-001 blocks**") || strings.Contains(body+out, "possible violation") {
 			t.Errorf("want a block, not a possible violation; output:\n%s\ncomment:\n%s", out, body)
+		}
+		for _, want := range []string{"PR-001 blocks: most answers are violation with confidence 0.6 or more\n",
+			"violation 0.60, violation 0.59, violation 0.60"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output is missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("violations with no confidence block, and the output says no confidence", func(t *testing.T) {
+		none := jev.Run{Choice: "violation", NoConfidence: true}
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, none, v(0.3), none), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
+			t.Errorf("blocked file %q, %v; want PR-001", ids, err)
+		}
+		if !strings.Contains(out, "violation no confidence, violation 0.30, violation no confidence") {
+			t.Errorf("output does not show each answer's confidence:\n%s", out)
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "`violation` no confidence jev-1.14.0; `violation` 0.30 jev-1.14.0") {
+			t.Errorf("comment:\n%s", body)
 		}
 	})
 }

@@ -113,7 +113,15 @@ func jevCommand(args []string, out *printer) error {
 	if res != nil {
 		tw := tabwriter.NewWriter(out.w, 0, 4, 2, ' ', 0)
 		for _, a := range res.Answers {
-			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%.2f\t%s\t%s\n", a.ID, a.Version, a.Choice, a.Confidence, a.Model, a.Property)
+			confidence := a.Shown()
+			if a.Blocking {
+				runs := make([]string, len(a.Runs))
+				for i, r := range a.Runs {
+					runs[i] = r.Choice + " " + r.Shown()
+				}
+				confidence = strings.Join(runs, ", ")
+			}
+			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%s\t%s\t%s\n", a.ID, a.Version, a.Choice, confidence, a.Model, a.Property)
 		}
 		_ = tw.Flush()
 	}

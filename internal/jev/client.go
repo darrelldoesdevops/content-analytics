@@ -67,6 +67,7 @@ type Answer struct {
 	Choice        string          `json:"choice"`
 	Confidence    float64         `json:"confidence"`
 	Probabilities json.RawMessage `json:"probabilities"`
+	NoConfidence  bool            `json:"no_confidence,omitempty"`
 	Model         string          `json:"model"`
 	Blocking      bool            `json:"blocking,omitempty"`
 	Runs          []Run           `json:"runs,omitempty"`
@@ -74,9 +75,10 @@ type Answer struct {
 
 // Run is one of the separate requests that ask a blocking question.
 type Run struct {
-	Choice     string  `json:"choice"`
-	Confidence float64 `json:"confidence"`
-	Model      string  `json:"model"`
+	Choice       string  `json:"choice"`
+	Confidence   float64 `json:"confidence"`
+	NoConfidence bool    `json:"no_confidence,omitempty"`
+	Model        string  `json:"model"`
 }
 
 type Result struct {
@@ -119,7 +121,7 @@ func (c *Client) AskAll(req *Request) (*Result, error) {
 				return nil, err
 			}
 			a := r.Answers[0]
-			runs = append(runs, Run{Choice: a.Choice, Confidence: a.Confidence, Model: a.Model})
+			runs = append(runs, Run{Choice: a.Choice, Confidence: a.Confidence, NoConfidence: a.NoConfidence, Model: a.Model})
 		}
 		res.Answers = append(res.Answers, blockingAnswer(q, runs))
 		if res.Model == "" {
@@ -148,7 +150,7 @@ func blockingAnswer(q Question, runs []Run) Answer {
 		}
 	}
 	return Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: best.Choice, Confidence: best.Confidence,
-		Model: best.Model, Blocking: true, Runs: runs}
+		NoConfidence: best.NoConfidence, Model: best.Model, Blocking: true, Runs: runs}
 }
 
 type apiResponse struct {
@@ -156,7 +158,7 @@ type apiResponse struct {
 	Answers map[string]struct {
 		Type          string          `json:"type"`
 		Choice        string          `json:"choice"`
-		Confidence    float64         `json:"confidence"`
+		Confidence    *float64        `json:"confidence"`
 		Probabilities json.RawMessage `json:"probabilities"`
 	} `json:"answers"`
 	Usage struct {
@@ -254,11 +256,18 @@ func parse(raw []byte, req *Request) (*Result, error) {
 	res := &Result{Model: r.Model, InputTokens: r.Usage.InputTokens}
 	for _, q := range req.Asked {
 		a, ok := r.Answers[q.ID]
-		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
+		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) {
 			return nil, fmt.Errorf("%w: JEV answer for %s is missing or not one of %v", ErrUnavailable, q.ID, Choices)
 		}
-		res.Answers = append(res.Answers, Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
-			Confidence: a.Confidence, Probabilities: a.Probabilities, Model: r.Model})
+		answer := Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
+			NoConfidence: a.Confidence == nil, Probabilities: a.Probabilities, Model: r.Model}
+		if a.Confidence != nil {
+			if c := *a.Confidence; math.IsNaN(c) || c < 0 || c > 1 {
+				return nil, fmt.Errorf("%w: JEV answer for %s has confidence %v, not 0 to 1", ErrUnavailable, q.ID, c)
+			}
+			answer.Confidence = *a.Confidence
+		}
+		res.Answers = append(res.Answers, answer)
 	}
 	return res, nil
 }

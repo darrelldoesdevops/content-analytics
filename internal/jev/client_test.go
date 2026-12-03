@@ -275,3 +275,58 @@ func TestComment(t *testing.T) {
 		t.Errorf("failure comment:\n%s", failed)
 	}
 }
+
+func TestMissingConfidence(t *testing.T) {
+	for _, c := range []struct {
+		name, answer     string
+		missing, blocked bool
+		confidence       float64
+	}{
+		{"null", `{"type": "choice", "choice": "violation", "confidence": null}`, true, true, 0},
+		{"omitted", `{"type": "choice", "choice": "violation"}`, true, true, 0},
+		{"zero", `{"type": "choice", "choice": "violation", "confidence": 0}`, false, false, 0},
+		{"one", `{"type": "choice", "choice": "violation", "confidence": 1}`, false, true, 1},
+		{"0.59", `{"type": "choice", "choice": "violation", "confidence": 0.59}`, false, false, 0.59},
+	} {
+		t.Run("a confidence that is "+c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"model": "jev-1.14.0", "answers": {"PR-001": ` + c.answer + `}}`))
+			}))
+			t.Cleanup(srv.Close)
+			req, err := jev.Build(bank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "two-features.diff")), "glossary")
+			if err != nil || req == nil || len(req.Asked) != 1 {
+				t.Fatalf("Build: %v, %v", req, err)
+			}
+			res, err := (&jev.Client{URL: srv.URL, Key: fakeKey}).AskAll(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := res.Answers[0]
+			if a.NoConfidence != c.missing || a.Runs[0].NoConfidence != c.missing || a.Runs[2].NoConfidence != c.missing {
+				t.Errorf("answer %+v; want no confidence %v on the answer and each run", a, c.missing)
+			}
+			if a.Confidence != c.confidence || a.Runs[1].Confidence != c.confidence {
+				t.Errorf("answer %+v; want confidence %v", a, c.confidence)
+			}
+			if blocked := len(jev.Blocked(res)) > 0; blocked != c.blocked {
+				t.Errorf("blocked %v, want %v", blocked, c.blocked)
+			}
+		})
+	}
+
+	for _, confidence := range []string{"1.5", "-0.1"} {
+		t.Run("a confidence of "+confidence+" is refused", func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"model": "jev-1.14.0", "answers": {"PR-001": {"type": "choice", "choice": "violation", "confidence": ` + confidence + `}}}`))
+			}))
+			t.Cleanup(srv.Close)
+			req, err := jev.Build(bank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "two-features.diff")), "glossary")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := (&jev.Client{URL: srv.URL, Key: fakeKey}).AskAll(req); err == nil {
+				t.Errorf("accepted a confidence of %s", confidence)
+			}
+		})
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -238,7 +239,7 @@ func cut(text string, limit int) string {
 }
 
 // Confident is the least confidence at which a violation answer counts
-// toward a block.
+// toward a block. A violation with no confidence counts too.
 const Confident = 0.6
 
 const (
@@ -273,25 +274,41 @@ func withVerdict(res *Result, want string) []string {
 }
 
 func verdict(a Answer) string {
-	switch {
-	case !a.Blocking:
+	if !a.Blocking {
 		return ""
-	case mostViolation(a, Confident):
+	}
+	violations, confident := 0, 0
+	for _, r := range a.Runs {
+		if r.Choice != "violation" {
+			continue
+		}
+		violations++
+		if r.NoConfidence || r.Confidence >= Confident {
+			confident++
+		}
+	}
+	switch {
+	case 2*confident > len(a.Runs):
 		return blocks
-	case mostViolation(a, 0):
+	case 2*violations > len(a.Runs):
 		return possible
 	}
 	return ""
 }
 
-func mostViolation(a Answer, confidence float64) bool {
-	n := 0
-	for _, r := range a.Runs {
-		if r.Choice == "violation" && r.Confidence >= confidence {
-			n++
-		}
+// Shown is the answer's confidence as the comment shows it; see showConfidence.
+func (a Answer) Shown() string { return showConfidence(a.Confidence, a.NoConfidence) }
+
+// Shown is the run's confidence cut, not rounded, to 2 decimals, so 0.599
+// shows as 0.59 and never reads as Confident; "no confidence" when JEV sent none.
+func (r Run) Shown() string { return showConfidence(r.Confidence, r.NoConfidence) }
+
+func showConfidence(c float64, none bool) string {
+	if none {
+		return "no confidence"
 	}
-	return 2*n > len(a.Runs)
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(c, 'f', -1, 64), ".")
+	return whole + "." + (frac + "00")[:2]
 }
 
 func Comment(res *Result, failure error) string {
@@ -322,16 +339,21 @@ func Comment(res *Result, failure error) string {
 	}
 	fmt.Fprintf(&b, "<summary>JEV answers, %s (%d questions, %s)</summary>\n\n", status, len(res.Answers), res.Model)
 	b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
+	unscored := false
 	for _, a := range res.Answers {
 		choice := "`" + a.Choice + "`"
 		if a.Blocking {
 			runs := make([]string, len(a.Runs))
 			for i, r := range a.Runs {
-				runs[i] = fmt.Sprintf("`%s` %.2f %s", r.Choice, r.Confidence, r.Model)
+				runs[i] = fmt.Sprintf("`%s` %s %s", r.Choice, r.Shown(), r.Model)
+				unscored = unscored || r.NoConfidence
 			}
 			choice = fmt.Sprintf("blocking, %d requests: %s", len(a.Runs), strings.Join(runs, "; "))
 		}
-		fmt.Fprintf(&b, "| %s v%d | %s | %s | %.2f | %s |\n", a.ID, a.Version, a.Property, choice, a.Confidence, a.Model)
+		fmt.Fprintf(&b, "| %s v%d | %s | %s | %s | %s |\n", a.ID, a.Version, a.Property, choice, a.Shown(), a.Model)
+	}
+	if unscored {
+		fmt.Fprintf(&b, "\nJEV gave no confidence for some answers. A `violation` with no confidence counts as %g or more.\n", Confident)
 	}
 	for _, a := range res.Answers {
 		switch v := verdict(a); {
