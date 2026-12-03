@@ -1,7 +1,9 @@
 // Package testexec is the only way a test runs a process. It runs git, go,
 // plutil and bash, and binaries Build made from this repo, never a real
 // login or browser such as vercel, gh or chrome. Main gives a package's tests
-// a temp HOME, and Command refuses to run while HOME is not a temp dir.
+// a temp HOME, and Command refuses to run while HOME is not a temp dir. The
+// tests keep the real Go module and build caches, so a temp HOME stays small
+// and Main can delete it.
 package testexec
 
 import (
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Tools are the commands a test may run by name.
@@ -23,10 +26,21 @@ var (
 	built []string
 )
 
+const (
+	homePrefix = "testexec-home-"
+	staleAfter = 6 * time.Hour
+)
+
 // Main runs a package's tests with HOME set to a fresh temp dir. Call it from
-// TestMain.
+// TestMain. It first deletes temp HOMEs older than six hours that killed runs
+// left behind.
 func Main(m *testing.M) {
-	home, err := os.MkdirTemp("", "testexec-home-")
+	sweep(os.TempDir(), time.Now().Add(-staleAfter))
+	if err := keepGoCaches(); err != nil {
+		fmt.Fprintln(os.Stderr, "testexec:", err)
+		os.Exit(1)
+	}
+	home, err := os.MkdirTemp("", homePrefix)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "testexec:", err)
 		os.Exit(1)
@@ -36,8 +50,64 @@ func Main(m *testing.M) {
 		os.Exit(1)
 	}
 	code := m.Run()
-	_ = os.RemoveAll(home)
+	if err := removeAll(home); err != nil {
+		fmt.Fprintln(os.Stderr, "testexec: could not delete the temp HOME:", err)
+	}
 	os.Exit(code)
+}
+
+func keepGoCaches() error {
+	names := []string{"GOMODCACHE", "GOCACHE", "GOPATH"}
+	if !slices.ContainsFunc(names, func(n string) bool { return os.Getenv(n) == "" }) {
+		return nil
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		return nil
+	}
+	out, err := exec.Command("go", append([]string{"env"}, names...)...).Output()
+	if err != nil {
+		return fmt.Errorf("go env: %w", err)
+	}
+	values := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(values) != len(names) {
+		return fmt.Errorf("go env printed %d lines, want %d", len(values), len(names))
+	}
+	for i, name := range names {
+		if os.Getenv(name) == "" {
+			if err := os.Setenv(name, values[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func sweep(root string, cutoff time.Time) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), homePrefix) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = removeAll(filepath.Join(root, e.Name()))
+		}
+	}
+}
+
+func removeAll(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // Command is exec.Command for one of Tools or a binary Build made. It fails
