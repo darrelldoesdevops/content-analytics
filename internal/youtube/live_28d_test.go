@@ -72,6 +72,31 @@ func TestConcurrentsAt28d(t *testing.T) {
 	}
 }
 
+func TestConcurrentsWaitWhileNoDayHasArrived(t *testing.T) {
+	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": ["day"]}`}))
+	w.pass(t, firstPass)
+	if s := w.pass(t, secondPass); s.Status != runs.Read {
+		t.Fatalf("second pass %+v", s)
+	}
+	if got := w.concurrentNumbers(t); len(got) != 0 {
+		t.Fatalf("stored %v though the account report, which says which days arrived, was refused", got)
+	}
+}
+
+func TestNoMinutesAndNoHistoryKeepTheRest(t *testing.T) {
+	w := newWorld(t, fixturesWith(t, map[string]string{
+		"fake.json":             `{"fail": ["video-days-Live0000003.json"]}`,
+		"live-Live0000003.json": `{"kind":"youtubeAnalytics#resultTable","columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[]}`,
+	}))
+	w.pass(t, firstPass)
+	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads == 0 {
+		t.Fatalf("second pass %+v: an empty concurrents report must not spoil the response", s)
+	}
+	if got := w.concurrentNumbers(t); len(got) != 0 {
+		t.Fatalf("stored %v from a report with no minutes", got)
+	}
+}
+
 func TestFirstPassReadsConcurrents(t *testing.T) {
 	w := newWorld(t, fixtures)
 	w.pass(t, secondPass)
