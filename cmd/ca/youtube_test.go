@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/fakeyoutube"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
+	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 )
 
 const youtubeDir = "../../testdata/pass/youtube"
@@ -102,4 +104,43 @@ func TestYouTube(t *testing.T) {
 			t.Fatalf("run record reason %q (%v)", reason, err)
 		}
 	})
+
+	t.Run("ca pass --youtube keeps each reach file once", func(t *testing.T) {
+		bin := buildCa(t, "verify")
+		data := t.TempDir()
+		for _, c := range []struct {
+			caNow string
+			kept  int
+		}{{"2026-01-14 09:00", 8}, {"2026-01-17 09:00", 11}} {
+			if out, err := caBinary(t, bin, c.caNow, "pass", "--youtube", "../../testdata/pass/youtube-reach", "--no-push", "--data", data); err != nil || strings.Contains(out, "Reporting API") {
+				t.Fatalf("pass at %s: %v\n%s", c.caNow, err, out)
+			}
+			db, err := store.Open(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept, err := store.KeptReach(db)
+			_ = db.Close()
+			if err != nil || len(kept) != c.kept {
+				t.Fatalf("after the pass at %s the store keeps %d reach files (%v), want %d", c.caNow, len(kept), err, c.kept)
+			}
+		}
+	})
+}
+
+func TestYouTubeBesideDataKeepsReach(t *testing.T) {
+	root := t.TempDir()
+	if err := fakeyoutube.WriteCredentials(root); err != nil {
+		t.Fatal(err)
+	}
+	fs := flag.NewFlagSet("pass", flag.ContinueOnError)
+	fs.String("data", filepath.Join(root, "data"), "")
+	collectors, err := youtubeBesideData(fs)()
+	if err != nil || len(collectors) != 1 {
+		t.Fatalf("%v %v", collectors, err)
+	}
+	c, ok := collectors[0].(*youtube.Collector)
+	if !ok || c.ReportingURL != youtube.ReportingAPI || c.KeptReach == nil {
+		t.Fatalf("the pass's YouTube collector does not keep reach files from %s: %+v", youtube.ReportingAPI, collectors[0])
+	}
 }

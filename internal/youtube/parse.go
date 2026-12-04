@@ -203,8 +203,10 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 		}
 	}
 	if r.Reach != nil {
-		if c.Reach, err = reachIn(r.Reach.Files, at); err != nil {
-			return raw.Collected{}, err
+		for _, f := range r.Reach.Files {
+			if reach, err := reachIn(f, at); err == nil {
+				c.Reach = append(c.Reach, reach)
+			}
 		}
 	}
 	return c, nil

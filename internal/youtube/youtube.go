@@ -51,6 +51,13 @@
 // downloadUrl fetches each file not yet kept, only from the API's own host
 // (developers.google.com/youtube/reporting/v1/reports). Columns are read by
 // the header row; a date may be YYYYMMDD or YYYY-MM-DD, as the docs do not say.
+// A file that fails to download or to read is logged by its report id and not
+// kept, so the next pass tries it again; the rest of the pass goes on. A 401
+// from any API skips the whole List, as the one token is no longer good.
+//
+// Every call follows a redirect only to the same scheme, host and port, so the
+// Authorization header never leaves the API it was sent to. A response over
+// 64 MiB is an error, never cut short.
 // Each response is archived under raw/youtube/ as Google returned it, inside
 // one JSON file per List or Read, and never holds a token or auth header.
 package youtube
@@ -87,6 +94,7 @@ const (
 	accountDays = 14
 	pollBatch   = 50
 	maxPages    = 200
+	maxBody     = 64 << 20
 )
 
 func init() { raw.RegisterParser(Source, Parse) }
@@ -123,7 +131,7 @@ func New(root string) (*Collector, error) {
 	}
 	return &Collector{
 		TokenURL: TokenEndpoint, DataURL: DataAPI, AnalyticsURL: AnalyticsAPI, ReportingURL: ReportingAPI,
-		HTTP: &http.Client{Timeout: time.Minute},
+		HTTP: &http.Client{Timeout: time.Minute, CheckRedirect: sameOrigin},
 		Log:  os.Stderr,
 		root: root,
 	}, nil
@@ -366,7 +374,10 @@ func (c *Collector) send(now time.Time, req *http.Request, path string) ([]byte,
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err == nil && len(body) > maxBody {
+		err = fmt.Errorf("the response is over %d MiB", maxBody>>20)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -384,6 +395,16 @@ func (c *Collector) send(now time.Time, req *http.Request, path string) ([]byte,
 		return nil, fmt.Errorf("%s: HTTP %d %s", path, resp.StatusCode, e.Error.Message)
 	}
 	return body, nil
+}
+
+func sameOrigin(req *http.Request, via []*http.Request) error {
+	if from := via[0].URL; req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+		return fmt.Errorf("refused a redirect off %s", from.Host)
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 func encode(name string, r response) (pass.Response, error) {

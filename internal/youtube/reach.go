@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -60,19 +61,22 @@ func (c *Collector) readReach(now time.Time, r *response) error {
 	r.Reach = &reach{}
 	kept, err := c.KeptReach()
 	if err == nil {
-		err = c.fetchReach(now, r.Reach, kept)
+		err = c.fetchReach(now, r, kept)
 	}
+	return c.reachFailed(r, "report "+ReachReport, err)
+}
+
+func (c *Collector) reachFailed(r *response, what string, err error) error {
 	var skip *pass.SkipError
 	if err == nil || errors.As(err, &skip) {
 		return err
 	}
-	f := failure{Report: "reporting " + ReachReport, Error: err.Error()}
-	r.Failures = append(r.Failures, f)
-	_, _ = fmt.Fprintf(c.Log, "youtube: the Reporting API report %s failed, so its numbers are not read this pass: %s\n", ReachReport, f.Error)
+	r.Failures = append(r.Failures, failure{Report: what, Error: err.Error()})
+	_, _ = fmt.Fprintf(c.Log, "youtube: the Reporting API %s failed, so its numbers are not read this pass: %s\n", what, err)
 	return nil
 }
 
-func (c *Collector) pages(now time.Time, path string, kept *[]json.RawMessage, each func(json.RawMessage) (bool, error)) error {
+func (c *Collector) pages(now time.Time, path string, kept *[]json.RawMessage, each func(json.RawMessage) error) error {
 	q := url.Values{}
 	for range maxPages {
 		body, err := c.get(now, c.ReportingURL, path, q)
@@ -88,7 +92,7 @@ func (c *Collector) pages(now time.Time, path string, kept *[]json.RawMessage, e
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		for _, item := range append(page.Jobs, page.Reports...) {
-			if done, err := each(item); done || err != nil {
+			if err := each(item); err != nil {
 				return err
 			}
 		}
@@ -97,37 +101,42 @@ func (c *Collector) pages(now time.Time, path string, kept *[]json.RawMessage, e
 		}
 		q.Set("pageToken", page.NextPageToken)
 	}
-	return nil
+	return fmt.Errorf("%s: more than %d pages", path, maxPages)
 }
 
-func (c *Collector) fetchReach(now time.Time, rr *reach, kept map[string]bool) error {
+func (c *Collector) fetchReach(now time.Time, r *response, kept map[string]bool) error {
+	rr := r.Reach
 	var job string
-	err := c.pages(now, "/jobs", &rr.Jobs, func(item json.RawMessage) (bool, error) {
+	err := c.pages(now, "/jobs", &rr.Jobs, func(item json.RawMessage) error {
 		var j reportMeta
-		err := json.Unmarshal(item, &j)
-		if j.ReportTypeID == ReachReport && j.ID != "" {
+		if json.Unmarshal(item, &j) == nil && j.ReportTypeID == ReachReport {
 			job = j.ID
 		}
-		return job != "", err
+		return nil
 	})
-	if err == nil && job == "" {
-		job, err = c.createJob(now, rr)
-	}
 	if err != nil {
 		return err
 	}
-	return c.pages(now, "/jobs/"+url.PathEscape(job)+"/reports", &rr.Reports, func(item json.RawMessage) (bool, error) {
+	if job == "" {
+		if job, err = c.createJob(now, rr); err != nil {
+			return err
+		}
+	}
+	return c.pages(now, "/jobs/"+url.PathEscape(job)+"/reports", &rr.Reports, func(item json.RawMessage) error {
 		var m reportMeta
-		if err := json.Unmarshal(item, &m); err != nil || m.ID == "" || kept[m.ID] {
-			return false, err
+		if err := json.Unmarshal(item, &m); err != nil || kept[m.ID] {
+			return err
 		}
 		file, err := c.download(now, m.DownloadURL)
-		if err != nil {
-			return false, fmt.Errorf("report %s: %w", m.ID, err)
+		f := reachFile{Report: item, CSV: string(file)}
+		if err == nil {
+			_, err = reachIn(f, now)
 		}
-		rr.Files = append(rr.Files, reachFile{Report: item, CSV: string(file)})
-		kept[m.ID] = true
-		return false, nil
+		if err != nil {
+			return c.reachFailed(r, "reach file "+m.ID, err)
+		}
+		rr.Files = append(rr.Files, f)
+		return nil
 	})
 }
 
@@ -160,35 +169,42 @@ func (c *Collector) download(now time.Time, link string) ([]byte, error) {
 	return c.send(now, req, "report download")
 }
 
-func reachIn(files []reachFile, at time.Time) ([]raw.Reach, error) {
-	var out []raw.Reach
-	for _, f := range files {
-		var m reportMeta
-		if err := json.Unmarshal(f.Report, &m); err != nil {
-			return nil, fmt.Errorf("reach report: %w", err)
-		}
-		r := raw.Reach{Report: m.ID, Job: m.JobID, ReadAt: at}
-		var errs [4]error
-		r.Start, errs[0] = time.Parse(time.RFC3339, m.StartTime)
-		r.End, errs[1] = time.Parse(time.RFC3339, m.EndTime)
-		r.Created, errs[2] = time.Parse(time.RFC3339, m.CreateTime)
-		r.Rows, errs[3] = reachRows(f.CSV)
-		if err := errors.Join(errs[:]...); err != nil || m.ID == "" || !r.End.After(r.Start) {
-			return nil, fmt.Errorf("reach report %q needs an id, an end after its start and rows (%v)", m.ID, err)
-		}
-		out = append(out, r)
+func reachIn(f reachFile, at time.Time) (raw.Reach, error) {
+	var m reportMeta
+	if err := json.Unmarshal(f.Report, &m); err != nil {
+		return raw.Reach{}, err
 	}
-	return out, nil
+	r := raw.Reach{Report: m.ID, Job: m.JobID, ReadAt: at}
+	var errs [4]error
+	r.Start, errs[0] = rfc3339("startTime", m.StartTime)
+	r.End, errs[1] = rfc3339("endTime", m.EndTime)
+	r.Created, errs[2] = rfc3339("createTime", m.CreateTime)
+	r.Rows, errs[3] = reachRows(f.CSV)
+	if err := errors.Join(errs[:]...); err != nil || m.ID == "" || !r.End.After(r.Start) {
+		return raw.Reach{}, fmt.Errorf("a reach file needs an id, an end after its start and rows (%v)", err)
+	}
+	return r, nil
+}
+
+func rfc3339(name, s string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return t, fmt.Errorf("%s %q is not an RFC 3339 time", name, s)
+	}
+	return t, nil
 }
 
 func reachRows(file string) ([]raw.ReachRow, error) {
-	records, err := csv.NewReader(strings.NewReader(file)).ReadAll()
-	if err != nil || len(records) == 0 {
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(file, "\ufeff"))).ReadAll()
+	if err != nil {
 		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, errors.New("no header row")
 	}
 	col := map[string]int{}
 	for i, h := range records[0] {
-		col[strings.ToLower(strings.TrimSpace(h))] = i
+		col[h] = i
 	}
 	for _, name := range []string{"date", "video_id", "traffic_source_type", "video_thumbnail_impressions", "video_thumbnail_impressions_ctr"} {
 		if _, ok := col[name]; !ok {
@@ -199,16 +215,16 @@ func reachRows(file string) ([]raw.ReachRow, error) {
 	for _, rec := range records[1:] {
 		text := func(name string) string {
 			if i, ok := col[name]; ok {
-				return strings.TrimSpace(rec[i])
+				return rec[i]
 			}
 			return ""
 		}
 		number := func(name string) (*float64, error) {
-			v, err := strconv.ParseFloat(text(name), 64)
 			if text(name) == "" {
 				return nil, nil
 			}
-			if err != nil || v < 0 {
+			v, err := strconv.ParseFloat(text(name), 64)
+			if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 				return nil, fmt.Errorf("%s %q is not a count or rate", name, text(name))
 			}
 			return &v, nil
