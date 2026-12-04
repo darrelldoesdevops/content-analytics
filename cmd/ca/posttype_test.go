@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
@@ -64,14 +65,23 @@ func TestBaselinesByPostType(t *testing.T) {
 }
 
 func TestLiveOnlyNumberTypedForAShortGetsANote(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds ca")
+	jan10 := time.Date(2026, 1, 10, 9, 0, 0, 0, content.Pacific)
+	published := jan10.AddDate(0, 0, -3)
+	var listed []raw.Listed
+	for key, typ := range map[string]content.PostType{"Shrt0000006": content.Short, "Live0000008": content.Live, "Unkn0000007": ""} {
+		listed = append(listed, raw.Listed{Platform: content.YouTube, Type: typ, Key: key, URL: "https://www.youtube.com/watch?v=" + key, PublishedAt: &published, Path: "raw/youtube/2026-01-10/090000-list.json"})
 	}
 	data := t.TempDir()
-	if out, err := caBinary(t, buildCa(t, "verify"), "2026-01-10 09:00", "pass", "--youtube", "../../testdata/pass/youtube-types", "--no-push", "--data", data); err != nil {
-		t.Fatalf("pass: %v\n%s", err, out)
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		t.Fatal(err)
 	}
-	jan10 := time.Date(2026, 1, 10, 9, 0, 0, 0, content.Pacific)
+	if _, err := store.Write(db, store.Change{Parts: raw.Parts{Listed: listed}}, jan10); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	out := mustCa(t, jan10, "read", "youtubeShrt0000006", "youtube", "--peak-concurrent-viewers", "40", "--saves", "3", "--no-push", "--data", data)
 	for _, note := range []string{
 		"note: peak_concurrent_viewers is not listed for youtube short Posts; it is kept anyway",
