@@ -161,6 +161,7 @@ func TestBench(t *testing.T) {
 		{"a case with no Why", Case{Name: "nowhy", Expect: "conforms", Title: "T", Body: "## What changed\nx\n"}, "nowhy states no purpose"},
 		{"an expected answer that is not conforms or violation", Case{Name: "odd", Expect: "not_applicable", Title: "T", Body: "## Why\nx\n"}, "odd expects \"not_applicable\""},
 		{"a diff that is not pinned to a commit", Case{Name: "loose", Expect: "conforms", Title: "T", Body: "## Why\nx\n", Diffs: []Pinned{{Base: "main", Head: sha}}}, "loose: base and head must be full commit SHAs"},
+		{"a head that is not a full commit SHA", Case{Name: "long", Expect: "conforms", Title: "T", Body: "## Why\nx\n", Diffs: []Pinned{{Base: sha, Head: sha + "b"}}}, "long: base and head must be full commit SHAs"},
 		{"a case with no diffs", Case{Name: "empty", Expect: "conforms", Title: "T", Body: "## Why\nx\n", Diffs: []Pinned{}}, "empty has no diffs"},
 	} {
 		t.Run(c.name+" is refused", func(t *testing.T) {
@@ -178,6 +179,22 @@ func TestBench(t *testing.T) {
 		one := Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"}
 		if _, err := bench(t, f, setup(t, one, one)...); err == nil || !strings.Contains(err.Error(), `"one" is empty or repeated`) || f.hits.Load() != 0 {
 			t.Errorf("err = %v after %d requests", err, f.hits.Load())
+		}
+	})
+
+	t.Run("an empty case name is refused", func(t *testing.T) {
+		if _, err := parseCases([]byte(`[{"name":"","expect":"conforms","title":"T","body":"## Why\nx\n","diffs":[]}]`)); err == nil || !strings.Contains(err.Error(), `"" is empty or repeated`) {
+			t.Errorf("err = %v, want the empty name refused", err)
+		}
+	})
+
+	t.Run("no --diffs, or an argument, prints the usage", func(t *testing.T) {
+		f := newFake(t)
+		args := setup(t, Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"})
+		for _, bad := range [][]string{append(args, "--diffs", ""), append(args, "extra")} {
+			if _, err := bench(t, f, bad...); err == nil || !strings.Contains(err.Error(), "usage: bench") || f.hits.Load() != 0 {
+				t.Errorf("bench %v: err = %v after %d requests, want the usage", bad, err, f.hits.Load())
+			}
 		}
 	})
 
@@ -199,8 +216,9 @@ func TestBench(t *testing.T) {
 		}
 	})
 
-	t.Run("a host other than JEV is refused before the key is sent", func(t *testing.T) {
+	t.Run("a host other than JEV is refused before the key is read", func(t *testing.T) {
 		args := setup(t, Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"})
+		t.Setenv(jev.KeyName, "")
 		var out bytes.Buffer
 		if err := run(append(args, "--api", "https://example.com"), &out); err == nil || !strings.Contains(err.Error(), "example.com") {
 			t.Errorf("err = %v, want example.com refused", err)

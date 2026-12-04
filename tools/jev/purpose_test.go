@@ -65,7 +65,7 @@ func TestStatedPurpose(t *testing.T) {
 			if len(f.got) != 0 {
 				t.Errorf("asked %v", f.got)
 			}
-			if !strings.Contains(out, "PR-001 not asked: the pull request states no purpose") {
+			if !strings.Contains(out, "PR-001 not asked: the pull request states no purpose") || strings.Contains(out, "asking") {
 				t.Errorf("output:\n%s", out)
 			}
 			if body := readComment(t, comment); !strings.Contains(body, "**PR-001 not asked**") || !strings.Contains(body, "does not block") {
