@@ -86,7 +86,7 @@ func mutants(name string, src []byte, changed map[int]bool) (ms []mutant, excuse
 		return nil, 0, err
 	}
 	if ast.IsGenerated(f) {
-		return nil, 0, nil
+		return nil, 0, errGenerated
 	}
 	g := &generator{fset: fset, tf: fset.File(f.Pos()), name: name, src: src, changed: changed, made: map[int][]string{}}
 	if g.excused, err = exceptions(fset, f, src); err != nil {

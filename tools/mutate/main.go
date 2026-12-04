@@ -31,7 +31,10 @@ import (
 
 const usage = "usage: mutate [-base REF] [-tags TAGS] [-workers N], N at least 1"
 
-var errStopped = errors.New("stopped by a signal")
+var (
+	errStopped   = errors.New("stopped by a signal")
+	errGenerated = errors.New("generated code")
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -73,10 +76,8 @@ func run(ctx context.Context, args []string, w io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	all, excused, outside, err := collect(lines, pkgs)
-	for _, file := range outside {
-		err = errors.Join(err, printf(w, nil, "%s: not mutated: no package in the default build or -tags %q includes this file\n", file, o.tags))
-	}
+	all, excused, skipped, err := collect(lines, pkgs, o.tags)
+	err = errors.Join(err, printf(w, nil, "%s", lineList(skipped)))
 	if err != nil || len(all) == 0 {
 		return printf(w, err, "mutate: no mutants in %s; %d excused\n", since, excused)
 	}
@@ -149,11 +150,11 @@ func printf(w io.Writer, err error, format string, args ...any) error {
 	return err
 }
 
-func collect(lines map[string]map[int]bool, pkgs *packages) (all []mutant, excused int, outside []string, err error) {
+func collect(lines map[string]map[int]bool, pkgs *packages, tags string) (all []mutant, excused int, skipped []string, err error) {
 	for _, file := range sortedKeys(lines) {
 		p := pkgs.of(file)
 		if p == nil {
-			outside = append(outside, file)
+			skipped = append(skipped, fmt.Sprintf("%s: not mutated: no package in the default build or -tags %q includes this file", file, tags))
 			continue
 		}
 		src, err := os.ReadFile(file)
@@ -161,6 +162,10 @@ func collect(lines map[string]map[int]bool, pkgs *packages) (all []mutant, excus
 			return nil, 0, nil, err
 		}
 		ms, n, err := mutants(file, src, lines[file])
+		if errors.Is(err, errGenerated) {
+			skipped = append(skipped, fmt.Sprintf("%s: not mutated: generated code", file))
+			continue
+		}
 		if err != nil {
 			return nil, 0, nil, err
 		}
@@ -169,7 +174,7 @@ func collect(lines map[string]map[int]bool, pkgs *packages) (all []mutant, excus
 		}
 		all, excused = append(all, ms...), excused+n
 	}
-	return all, excused, outside, nil
+	return all, excused, skipped, nil
 }
 
 func output(ctx context.Context, name string, args ...string) (string, error) {
