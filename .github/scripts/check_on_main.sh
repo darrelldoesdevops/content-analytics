@@ -4,9 +4,10 @@
 #        check_on_main.sh check main|pr <main> <dir>       just check in dir with main's or the pull request's check tooling
 # just check runs first with main's check tooling, so a pull request cannot switch its own checks off.
 # It runs again with the pull request's tooling when that differs, so a check the pull request adds still counts (#81).
+# The tooling includes the fixtures that only test it, so main's rules run on main's fixtures and the pull request's on its own (#129).
 set -euo pipefail
 export GIT_NO_REPLACE_OBJECTS=1
-tooling=(justfile .golangci.yml .github internal/lint)
+tooling=(justfile .golangci.yml .github internal/lint testdata/protected testdata/prbody)
 
 merge() {
     local main head
