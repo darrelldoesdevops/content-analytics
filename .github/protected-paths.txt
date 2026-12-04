@@ -24,6 +24,7 @@ internal/testexec/**
 internal/fake/exceptions.go
 testdata/protected/**
 **/.gitattributes
+**/.gitignore
 
 [darrell:test-assertion]
 tests:**/*_test.go
