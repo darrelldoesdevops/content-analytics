@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
 const sheetHeader = "post,platform,planned_publish_at,actual_publish_at,url,observed_at"
@@ -49,9 +50,6 @@ func TestPreviousBatch(t *testing.T) {
 		"A1,tiktok,2026-11-12T17:00:00-08:00,,https://example.com/tiktok/xa1,",
 		"B1,tiktok,2026-11-06T17:00:00-08:00,,https://example.com/tiktok/xb1,")
 	importRows(t, dec5, data, "tw", sheetHeader, "W1,tiktok,2026-11-08T17:00:00-08:00,,https://example.com/tiktok/xw1,")
-	importRows(t, dec5, data, "tz", sheetHeader, "Z1,tiktok,2026-11-20T17:00:00-08:00,,https://example.com/tiktok/xz1,")
-	importRows(t, dec5, data, "ty", sheetHeader, "Y1,tiktok,2026-11-20T17:00:00-08:00,,https://example.com/tiktok/xy1,")
-	importRows(t, dec5, data, "tl", sheetHeader, "L1,tiktok,2026-11-21T17:00:00-08:00,,https://example.com/tiktok/xl1,")
 	s := served{t, data}
 
 	t.Run("a Batch starts at its earliest Post, not its first-listed or latest", func(t *testing.T) {
@@ -63,17 +61,25 @@ func TestPreviousBatch(t *testing.T) {
 		}
 	})
 
-	t.Run("two Batches that start at the same time are ordered by name, every time", func(t *testing.T) {
-		for range 20 {
-			if got := previousOf(t, s, dec5, "tl"); got != "tz" {
-				t.Fatalf("tl's previous Batch is %s, want tz (ty and tz tie; tz sorts last)", got)
+	t.Run("Batches that start at the same time are ordered by name, every time", func(t *testing.T) {
+		tied := []string{"ka", "kb", "kc", "kd", "ke", "kf"}
+		data := t.TempDir()
+		for i, b := range append(tied, "kz") {
+			at := "2026-11-20T17:00:00-08:00"
+			if b == "kz" {
+				at = "2026-11-21T17:00:00-08:00"
 			}
+			importRows(t, dec5, data, b, sheetHeader, fmt.Sprintf("P%d,tiktok,%s,,https://example.com/tiktok/k%d,", i, at, i))
 		}
-		if got := previousOf(t, s, dec5, "tz"); got != "ty" {
-			t.Errorf("tz's previous Batch is %s, want ty", got)
-		}
-		if got := previousOf(t, s, dec5, "ty"); got != "tw" {
-			t.Errorf("ty's previous Batch is %s, want tw", got)
+		s := served{t, data}
+		for range 10 {
+			prev := "<nil>"
+			for _, b := range append(tied, "kz") {
+				if got := previousOf(t, s, dec5, b); got != prev {
+					t.Fatalf("%s's previous Batch is %s, want %s (%v all start at the same time)", b, got, prev, tied)
+				}
+				prev = b
+			}
 		}
 	})
 }
@@ -297,10 +303,75 @@ func TestBatchCheckoutRefusedDay(t *testing.T) {
 	importRows(t, dec5, data, "tk", sheetHeader,
 		"K1,tiktok,2026-11-28T09:00:00-08:00,,https://example.com/tiktok/k1,",
 		"K2,tiktok,2026-11-28T17:00:00-08:00,,https://example.com/tiktok/k2,")
+	importRows(t, dec5, data, "tm", sheetHeader,
+		"M1,tiktok,2026-11-28T10:00:00-08:00,,https://example.com/tiktok/m1,",
+		"M2,tiktok,2026-11-29T10:00:00-08:00,,https://example.com/tiktok/m2,")
+	importRows(t, dec5, data, "tn", sheetHeader,
+		"N1,tiktok,2026-11-27T10:00:00-08:00,,https://example.com/tiktok/n1,",
+		"N2,tiktok,2026-11-28T10:00:00-08:00,,https://example.com/tiktok/n2,")
 	s := served{t, data}
 	refused := "Vercel answered 402 Upgrade to query this range"
-	visits := field(t, s.ok(dec5, batchRoute("tk")), "checkout_visits").(map[string]any)
-	want(t, visits, "from_day", "2026-11-28", "through_day", "2026-11-28", "visitors", nil, "visitors_missing", refused, "days_missing", []any{"2026-11-28"})
-	day := find(t, list(t, field(t, s.ok(dec5, "/api/home"), "checkout_pace"), "by_day"), "day", "2026-11-28")
-	want(t, day, "visitors_missing", visits["visitors_missing"])
+
+	t.Run("every missing day refused gives Vercel's words, as home does", func(t *testing.T) {
+		visits := field(t, s.ok(dec5, batchRoute("tk")), "checkout_visits").(map[string]any)
+		want(t, visits, "from_day", "2026-11-28", "through_day", "2026-11-28", "visitors", nil, "visitors_missing", refused, "days_missing", []any{"2026-11-28"})
+		day := find(t, list(t, field(t, s.ok(dec5, "/api/home"), "checkout_pace"), "by_day"), "day", "2026-11-28")
+		want(t, day, "visitors_missing", visits["visitors_missing"])
+	})
+
+	t.Run("a refused day beside a day not yet read is not yet read, whichever comes first", func(t *testing.T) {
+		db, err := store.OpenRecord(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Exec(`UPDATE checkout_visits SET status = 'not_read', visitors = NULL, pageviews = NULL, read_at = NULL, raw_path = NULL WHERE span = 'day' AND from_day IN ('2026-11-27', '2026-11-29')`)
+		if cerr := db.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := list(t, field(t, s.ok(dec5, "/api/home"), "checkout_pace"), "by_day")
+		want(t, find(t, home, "day", "2026-11-29"), "visitors", nil, "visitors_missing", "not yet read")
+		want(t, field(t, s.ok(dec5, batchRoute("tm")), "checkout_visits").(map[string]any),
+			"visitors", nil, "visitors_missing", "not yet read", "days_missing", []any{"2026-11-28", "2026-11-29"})
+		want(t, field(t, s.ok(dec5, batchRoute("tn")), "checkout_visits").(map[string]any),
+			"visitors", nil, "visitors_missing", "not yet read", "days_missing", []any{"2026-11-27", "2026-11-28"})
+	})
+}
+
+func TestPerViewLateAndAge(t *testing.T) {
+	data := t.TempDir()
+	importRows(t, dec5, data, "tp", sheetHeader+",views,follows_attributed",
+		"L1,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/l1,2026-11-30T18:00:00-08:00,1000,",
+		"L2,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/l2,2026-11-30T18:00:00-08:00,,40",
+		"L3,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/l3,2026-11-30T19:00:00-08:00,,30",
+		"L4,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/l4,2026-11-30T19:00:00-08:00,1000,",
+		"L5,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/l5,2026-11-30T19:00:00-08:00,,30")
+	for _, r := range []struct{ piece, flag, at string }{
+		{"tp-L1", "--follows-attributed", "2026-12-01 19:00"},
+		{"tp-L2", "--views", "2026-12-01 19:00"},
+		{"tp-L3", "--views", "2026-12-01 05:00"},
+		{"tp-L4", "--follows-attributed", "2026-12-01 06:00"},
+		{"tp-L5", "--views", "2026-12-01 17:00"},
+	} {
+		mustCa(t, dec5, "read", r.piece, "tiktok", r.flag, "50", "--at", r.at, "--data", data)
+	}
+	s := served{t, data}
+	for _, c := range []struct {
+		post, why string
+		late      bool
+		age       float64
+	}{
+		{"L1", "only follows was read late", true, 194},
+		{"L2", "only views was read late", true, 194},
+		{"L3", "views was read later, neither late", false, 180},
+		{"L4", "follows was read later, neither late", false, 181},
+		{"L5", "views was read at exactly 192 hours, the late line", false, 192},
+	} {
+		t.Run(c.why, func(t *testing.T) {
+			n := numberOf(t, cell(t, s.ok(dec5, "/api/pieces/tp-"+c.post), "tp-"+c.post+"-tiktok", "7d"), "follows_per_view")
+			want(t, n, "late", c.late, "age_read_hours", c.age)
+		})
+	}
 }
