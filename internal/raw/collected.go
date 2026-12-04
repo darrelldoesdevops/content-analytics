@@ -113,6 +113,7 @@ type Collected struct {
 	Totals []AccountTotal
 	Visits []Visits
 	Reach  []Reach
+	Curves []RetentionPoint
 }
 
 // Parser parses one response a collector archived under raw/<source>/.
@@ -185,6 +186,9 @@ func Parse(source string, b []byte, path string) (Collected, error) {
 		if err := v.check(); err != nil {
 			return Collected{}, fmt.Errorf("%s: %w", path, err)
 		}
+	}
+	if err := CheckRetention(c.Curves); err != nil {
+		return Collected{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
 }

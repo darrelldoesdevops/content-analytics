@@ -190,6 +190,9 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 	if err := insertReach(tx, p.Reach, now); err != nil {
 		return err
 	}
+	if err := insertRetention(tx, p.Curves, now); err != nil {
+		return err
+	}
 	return insertTotals(tx, p.Totals)
 }
 
@@ -475,6 +478,9 @@ func loadParts(q queryer) (raw.Parts, error) {
 		return raw.Parts{}, err
 	}
 	if err := loadVisits(q, &p); err != nil {
+		return raw.Parts{}, err
+	}
+	if err := loadRetention(q, &p); err != nil {
 		return raw.Parts{}, err
 	}
 	if err := loadLinks(q, &p); err != nil {

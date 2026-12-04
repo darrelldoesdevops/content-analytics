@@ -215,7 +215,7 @@ func Recompute(db *sql.DB) (Summary, error) {
 }
 
 var derived = []string{
-	"multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources", "checkout_visits",
+	"retention_curves", "multiples", "observations", "numbers", "piece_labels", "posts", "pieces", "daily_pass_sources", "checkout_visits",
 	"platform_metrics", "per_view_metrics", "metrics", "check_ins", "benchmarks", "contract_columns", "contract_tables",
 }
 
@@ -265,6 +265,9 @@ func derive(tx *sql.Tx, set raw.Set) (Summary, error) {
 		return Summary{}, err
 	}
 	if err := insertCheckoutVisits(tx, set); err != nil {
+		return Summary{}, err
+	}
+	if err := insertRetentionCurves(tx, set.Curves); err != nil {
 		return Summary{}, err
 	}
 

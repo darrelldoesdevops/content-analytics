@@ -1,0 +1,7 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "items": [
+    {"contentDetails": {"videoId": "Ret0000002", "videoPublishedAt": "2026-01-27T18:00:00Z"}, "status": {"privacyStatus": "public"}},
+    {"contentDetails": {"videoId": "Ret0000001", "videoPublishedAt": "2026-01-06T01:00:00Z"}, "status": {"privacyStatus": "public"}}
+  ]
+}

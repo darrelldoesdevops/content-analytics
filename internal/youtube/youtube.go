@@ -26,7 +26,11 @@
 //     Check-in's daily read, or, when its history report failed, wait until
 //     that day has arrived, as Analytics data comes 2 to 3 days late. Only
 //     live Posts have them (content.TypeLimited), so the pass never counts
-//     them as the Check-in's read, and the poll still runs.
+//     them as the Check-in's read, and the poll still runs. It also asks one
+//     audience retention report per Post and arrived 7d or 28d Check-in day in
+//     those two weeks that Curved does not name, from the publish day through
+//     that day (Audience retention in developers.google.com/youtube/analytics/channel_reports;
+//     100 points per video, per developers.google.com/youtube/analytics/dimensions).
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google
@@ -35,9 +39,10 @@
 //   - Read: views, likes and comments from the Data API for Posts with a due
 //     7d or 28d Check-in. 24h views come from daily history instead.
 //
-// Daily history arrives 2 to 3 days late, so a Check-in's daily total is kept
-// only once every day from the publish day through the day the Check-in falls
-// on has arrived; until then it stays missing, and a later pass fills it in.
+// Daily history arrives 2 to 3 days late, so a Check-in's daily total and
+// retention curve are kept only once every day from the publish day through
+// the day the Check-in falls on has arrived; until then they stay missing,
+// and a later pass fills them in.
 // A day has arrived when the same List's account report has a row for it;
 // Analytics leaves out a video's days with no views, so such a day counts as
 // 0 for that video.
@@ -103,7 +108,8 @@ func init() { raw.RegisterParser(Source, Parse) }
 // verification build point them at a made-up server. Log gets one line per
 // Analytics report that failed, naming its dimensions and metrics. Typed
 // gives the type of each video whose type is already known; nil asks for
-// every video's.
+// every video's. Curved names "<link> <Check-in>" pairs that already have a
+// retention curve; nil asks for every one due.
 // KeptReach names the kept reach reports; nil skips the Reporting API.
 type Collector struct {
 	TokenURL     string
@@ -114,6 +120,7 @@ type Collector struct {
 	Log          io.Writer
 	Typed        func() (map[string]content.PostType, error)
 	KeptReach    func() (map[string]bool, error)
+	Curved       func() (map[string]bool, error)
 
 	root    string
 	access  string
@@ -277,6 +284,9 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		r.Live = append(r.Live, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
 	}
 	if err := c.readReach(now, &r); err != nil {
+		return pass.Response{}, err
+	}
+	if err := c.curves(now, &r, videos); err != nil {
 		return pass.Response{}, err
 	}
 	return encode("list.json", r)

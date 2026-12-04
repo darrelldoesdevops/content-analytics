@@ -14,7 +14,11 @@
 // minute), averageConcurrentViewers and peakConcurrentViewers; a missing file
 // answers with no rows. Asked without livestreamPosition, which the docs
 // allow, it answers HTTP 500 "An internal error has occurred.", as Google did
-// on every real run. The server answers as of
+// on every real run. retention-<id>-<startDate>-<endDate>.json is one video's
+// audience retention report, served only for its video and exact dates; its
+// rows are invented and short (10 points or fewer where Google gives 100),
+// and any other query gets empty rows. Every report needs YYYY-MM-DD dates,
+// the end no earlier than the start. The server answers as of
 // the clock it is given: uploads published later are left out, and Analytics
 // rows stop ProcessedLag days before today (Pacific), as the real data
 // arrives 2 to 3 days late. A report query must match a channel report
@@ -273,7 +277,10 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var name string
+	video := filterValue(q.Get("filters"), "video")
 	switch dims, filters := q.Get("dimensions"), q.Get("filters"); {
+	case dims == "elapsedVideoTimeRatio":
+		name = "retention-" + video + "-" + q.Get("startDate") + "-" + q.Get("endDate") + ".json"
 	case dims == "creatorContentType" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
 		name = "video-types.json"
 	case dims == "day" && filters == "":
@@ -319,7 +326,6 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 	}
 
 	types := name == "video-types.json"
-	video := strings.TrimPrefix(q.Get("filters"), "video==")
 	maxResults, _ := strconv.Atoi(q.Get("maxResults"))
 	y, m, d := s.now().In(pacific).Date()
 	processed := time.Date(y, m, d-ProcessedLag, 0, 0, 0, 0, pacific).Format(time.DateOnly)
@@ -361,6 +367,8 @@ var (
 		"videosRemovedFromPlaylists", "shares", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration",
 		"averageViewPercentage", "subscribersGained", "subscribersLost"}
 	playbackMetrics   = []string{"engagedViews", "views", "redViews", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration", "averageViewPercentage"}
+	retentionMetrics  = []string{"audienceWatchRatio", "relativeRetentionPerformance", "startedWatching", "stoppedWatching", "totalSegmentImpressions"}
+	retentionFilters  = []string{"video", "audienceType", "subscribedStatus", "youtubeProduct"}
 	playbackDims      = []string{"creatorContentType", "liveOrOnDemand", "subscribedStatus", "youtubeProduct"}
 	concurrentDims    = []string{"", "livestreamPosition"}
 	concurrentMetrics = []string{"averageConcurrentViewers", "peakConcurrentViewers"}
@@ -380,6 +388,11 @@ func documented(q url.Values) error {
 	}
 	if q.Get("startDate") == "" || q.Get("endDate") == "" || q.Get("metrics") == "" {
 		return fmt.Errorf("startDate, endDate and metrics are required")
+	}
+	start, serr := time.Parse(time.DateOnly, q.Get("startDate"))
+	end, eerr := time.Parse(time.DateOnly, q.Get("endDate"))
+	if serr != nil || eerr != nil || end.Before(start) {
+		return fmt.Errorf("startDate and endDate must be YYYY-MM-DD, the end no earlier than the start")
 	}
 	metrics := strings.Split(q.Get("metrics"), ",")
 	if len(slices.Compact(slices.Sorted(slices.Values(metrics)))) != len(metrics) {
@@ -441,6 +454,16 @@ func documented(q url.Values) error {
 		if len(filters) != 1 || filters[0] != "video" || strings.Contains(q.Get("filters"), ",") || q.Get("sort") != "" || q.Get("maxResults") != "" {
 			return fmt.Errorf("a concurrent viewers report takes one video filter and no sort or maxResults")
 		}
+	case len(dims) == 1 && dims[0] == "elapsedVideoTimeRatio":
+		videos := 0
+		for _, f := range filters {
+			if f == "video" {
+				videos++
+			}
+		}
+		if videos != 1 || !only(filters, retentionFilters) || strings.Contains(q.Get("filters"), ",") || !only(metrics, retentionMetrics) || q.Get("sort") != "" || q.Get("maxResults") != "" {
+			return fmt.Errorf("an audience retention report takes one video, its own filters and metrics, and no sort or maxResults")
+		}
 	case only(dims, playbackDims):
 		regions, items := 0, 0
 		for _, f := range filters {
@@ -460,6 +483,15 @@ func documented(q url.Values) error {
 		return fmt.Errorf("dimensions %s", q.Get("dimensions"))
 	}
 	return nil
+}
+
+func filterValue(filters, name string) string {
+	for _, f := range strings.Split(filters, ";") {
+		if v, ok := strings.CutPrefix(f, name+"=="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 func sortRows(rows [][]any, columns []string, sort string) error {

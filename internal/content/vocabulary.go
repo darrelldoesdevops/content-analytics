@@ -25,6 +25,7 @@ var (
 	UnitPacificDay        = listUnit("YYYY-MM-DD, Pacific")
 	UnitJSONArray         = listUnit("JSON array")
 	UnitJSONDays          = listUnit("JSON array of YYYY-MM-DD")
+	UnitProportion        = listUnit("proportion")
 	UnitOfMetric          = listUnit("metrics.unit")
 	UnitOfMetricOrPerView = listUnit("metrics.unit, or percent for a per-view rate")
 	UnitOfValue           = listUnit("same as value")

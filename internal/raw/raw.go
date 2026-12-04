@@ -49,6 +49,7 @@ type Set struct {
 	Runs   []runs.Record
 	Strays []Stray
 	Links  []Link
+	Curves []RetentionPoint
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -88,6 +89,7 @@ type Parts struct {
 	Visits        []Visits
 	Reach         []Reach
 	Links         []Link
+	Curves        []RetentionPoint
 }
 
 func Load(dataDir string) (Set, error) {
@@ -191,6 +193,7 @@ func (p *Parts) Add(c Collected, path string) {
 		r.Path = path
 		p.Reach = append(p.Reach, r)
 	}
+	p.Curves = append(p.Curves, c.Curves...)
 }
 
 // Assemble puts the facts together: Posts from sheets, registrations,
@@ -236,6 +239,9 @@ func Assemble(p Parts) (Set, error) {
 		return Set{}, err
 	}
 	set.Posts, set.Reads, set.Strays = posts, append(set.Reads, linked...), strays
+	if set.Curves, err = attachRetention(set.Posts, p.Curves); err != nil {
+		return Set{}, err
+	}
 	return set, nil
 }
 

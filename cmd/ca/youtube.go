@@ -19,6 +19,7 @@ func youtubeBesideData(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 		}
 		c.Typed = youtube.TypedIn(data)
 		c.KeptReach = youtube.KeptReachIn(data)
+		c.Curved = youtube.CurvedIn(data)
 		return []pass.Collector{c}, nil
 	}
 }

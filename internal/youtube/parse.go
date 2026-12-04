@@ -25,6 +25,7 @@ type response struct {
 	Live     []history         `json:"live,omitempty"`
 	Polls    []json.RawMessage `json:"polls,omitempty"`
 	Reach    *reach            `json:"reach,omitempty"`
+	Curves   []curve           `json:"retention,omitempty"`
 	Failures []failure         `json:"failures,omitempty"`
 }
 
@@ -187,6 +188,13 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 		if c.Reads, err = addConcurrents(c.Reads, l, at, path, arrived); err != nil {
 			return raw.Collected{}, fmt.Errorf("the concurrent viewers of %s: %w", l.Video, err)
 		}
+	}
+	for _, cv := range r.Curves {
+		points, err := retentionPoints(cv, at, path, arrived)
+		if err != nil {
+			return raw.Collected{}, fmt.Errorf("retention of %s at %s: %w", cv.Video, cv.CheckIn, err)
+		}
+		c.Curves = append(c.Curves, points...)
 	}
 
 	for _, body := range r.Polls {

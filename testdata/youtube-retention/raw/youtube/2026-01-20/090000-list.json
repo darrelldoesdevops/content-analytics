@@ -1,0 +1,22 @@
+{
+  "at": "2026-01-20T09:00:00-08:00",
+  "uploads": [
+    {"items": [{"contentDetails": {"videoId": "Vid00000001", "videoPublishedAt": "2026-01-06T01:00:00Z"}, "status": {"privacyStatus": "public"}}]}
+  ],
+  "account": {"kind": "youtubeAnalytics#resultTable", "columnHeaders": [{"name": "day"}, {"name": "views"}], "rows": [["2026-01-17", 1000]]},
+  "retention": [
+    {
+      "video": "Vid00000001",
+      "check_in": "7d",
+      "published_at": "2026-01-06T01:00:00Z",
+      "report": {
+        "kind": "youtubeAnalytics#resultTable",
+        "columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}, {"name": "relativeRetentionPerformance"}],
+        "rows": [
+          [0.1, 1.05, 0.62], [0.2, 0.88, 0.6], [0.3, 0.77, 0.59], [0.4, 0.7, 0.58], [0.5, 0.64, 0.57],
+          [0.6, 0.58, 0.56], [0.7, 0.52, 0.55], [0.8, 0.47, 0.54], [0.9, 0.41, 0.53], [1.0, 0.28, 0.51]
+        ]
+      }
+    }
+  ]
+}
