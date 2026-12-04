@@ -63,6 +63,31 @@ func TestBaselinesByPostType(t *testing.T) {
 	})
 }
 
+func TestLiveOnlyNumberTypedForAShortGetsANote(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds ca")
+	}
+	data := t.TempDir()
+	if out, err := caBinary(t, buildCa(t, "verify"), "2026-01-10 09:00", "pass", "--youtube", "../../testdata/pass/youtube-types", "--no-push", "--data", data); err != nil {
+		t.Fatalf("pass: %v\n%s", err, out)
+	}
+	jan10 := time.Date(2026, 1, 10, 9, 0, 0, 0, content.Pacific)
+	out := mustCa(t, jan10, "read", "youtubeShrt0000006", "youtube", "--peak-concurrent-viewers", "40", "--saves", "3", "--no-push", "--data", data)
+	for _, note := range []string{
+		"note: peak_concurrent_viewers is not listed for youtube short Posts; it is kept anyway",
+		"note: saves is not listed for youtube; it is kept anyway",
+	} {
+		if !strings.Contains(out, note) {
+			t.Fatalf("no %q in:\n%s", note, out)
+		}
+	}
+	for _, piece := range []string{"youtubeLive0000008", "youtubeUnkn0000007"} {
+		if out := mustCa(t, jan10, "read", piece, "youtube", "--peak-concurrent-viewers", "40", "--no-push", "--data", data); strings.Contains(out, "note:") {
+			t.Fatalf("%s may have the peak, so no note is due:\n%s", piece, out)
+		}
+	}
+}
+
 func TestUntypedPlatformsKeepTheirBaselines(t *testing.T) {
 	data := servedData(t)
 	s := served{t, data}
