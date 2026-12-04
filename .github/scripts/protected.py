@@ -19,7 +19,7 @@ MARKER = "<!-- protected-paths -->"
 PACKAGE_WIDE = re.compile(r"\bfunc\s+(init|TestMain)\s*\(|\.Skip(Now|f)?\(|\b(os|syscall)\.Exit\(|\bruntime\.Goexit\(")
 DECL_START = re.compile(r"(func|type|const)\s")
 IMPORT_SPEC = re.compile(r'\s+(\w+\s+)?"[^"]+"')
-EXCUSE = re.compile(r"//\s*nomutant\b|^\s*// Code generated .* DO NOT EDIT\.\s*$")
+EXCUSE = re.compile(r"//\s*nomutant\b|// Code generated .* DO NOT EDIT\.\s*$")
 QUOTED = 8
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -107,10 +107,15 @@ def package_wide(f):
             if tag == "+" and PACKAGE_WIDE.search(body)]
 
 
+def mutated(name):
+    return name.endswith(".go") and not name.endswith("_test.go") and not name.startswith("tools/")
+
+
 def excuses(f):
     """Added lines that make the mutation check skip code: a //nomutant: marker or a generated-code header."""
-    name = f["filename"]
-    if name.endswith("_test.go") or name.startswith("tools/") or f.get("status") == "removed":
+    if not mutated(f["filename"]) or f.get("status") == "removed":
+        return []
+    if f.get("status") == "renamed" and not f.get("changes") and mutated(f.get("previous_filename", "")):
         return []
     if f.get("patch") is None:
         return ["GitHub shows no patch (binary or too large), so an added excuse cannot be ruled out"]
