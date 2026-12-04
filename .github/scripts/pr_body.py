@@ -18,7 +18,9 @@ PARTS = ["What changes for Darrell", "What could go wrong", "How we would notice
 PART_WORDS = 3
 FOR_DARRELL = (f"## For Darrell, in plain words with no code, with three parts that each start with their name and a colon "
                f"and hold at least {PART_WORDS} words: " + ", ".join(PARTS))
-CODE = re.compile(r"`|<(?:code|pre)|^(?: {4}|\t)\s*\S", re.I)
+NAMES = {p.lower(): p for p in PARTS}
+CODE = re.compile(r"`|<(?:code|pre)", re.I)
+INDENTED = re.compile(r"(?: {4}|\t)\s*\S")
 MAX_LINES = 40
 PROSE = ["For Darrell", "Why", "What changed"]
 MAX_WORDS = 25
@@ -99,15 +101,19 @@ def shown(body):
     return "".join(out)
 
 
-def thin_parts(lines):
-    words, part = dict.fromkeys(PARTS, 0), None
+def part_words(lines):
+    words, part = {}, None
     for line in lines:
-        name, colon, rest = line.replace("**", "").lstrip("-* ").partition(":")
-        if colon and name in PARTS:
+        line = line.strip()
+        item = LIST_ITEM.match(line)
+        name, colon, rest = line[item.end() if item else 0:].replace("**", "").partition(":")
+        name = NAMES.get(name.strip().lower())
+        if colon and name:
             part, line = name, rest
+            words.setdefault(part, 0)
         if part:
             words[part] += sum(m[1] is not None for m in WORD.finditer(line))
-    return [p for p in PARTS if words[p] < PART_WORDS]
+    return words
 
 
 def problems(body, labels):
@@ -150,12 +156,19 @@ def problems(body, labels):
         out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}")
     elif NEEDS_DARRELL in labels:
         lines = prose.get("For Darrell", [])
-        thin = thin_parts(lines)
+        words = part_words(lines)
+        missing = [p for p in PARTS if p not in words]
+        thin = [p for p in PARTS if p in words and words[p] < PART_WORDS]
+        gaps = []
+        if missing:
+            gaps.append(f"these have no line that starts with their name and a colon: {', '.join(missing)}")
         if thin:
-            out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}; "
-                       f"these have fewer than {PART_WORDS} words: {', '.join(thin)}")
+            gaps.append(f"these have fewer than {PART_WORDS} words: {', '.join(thin)}")
+        if gaps:
+            out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}; {'; '.join(gaps)}")
         code = ["a fenced block"] if any(sections.get("For Darrell", [])) else []
-        code += [line.strip() for line in lines if CODE.search(line)]
+        code += [line.strip() for line in lines
+                 if CODE.search(line) or INDENTED.match(line) and not LIST_ITEM.match(line.strip())]
         if code:
             out.append(f"## For Darrell holds code, which Darrell does not read; say it in plain words: {'; '.join(code)}")
     for prev, cur in zip(found, found[1:]):
