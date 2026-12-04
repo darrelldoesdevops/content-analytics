@@ -1,11 +1,14 @@
 name: jev
+run-name: 'jev ${{ github.event.action }} #${{ github.event.pull_request.number }}'
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
   pull-requests: write
+  actions: read
 
 concurrency:
   group: jev-${{ github.event.pull_request.number }}
@@ -21,24 +24,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Read the jev-override label now; new commits remove it, a re-run keeps it
+      - name: Read the jev-override label now; it covers the head commit only when set after that commit became the head
         id: label
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
-          ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          if gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -qx jev-override; then
-            if [ "$ACTION" = synchronize ] && [ "$ATTEMPT" = 1 ]; then
-              gh api -X DELETE "repos/$REPO/issues/$PR/labels/jev-override" --silent
-              echo "removed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "override=true" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: tools/jev/override.sh
       - name: Ask JEV the questions whose paths the diff touches
         id: ask
         env:
@@ -46,9 +40,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           OVERRIDE: ${{ steps.label.outputs.override }}
           REMOVED: ${{ steps.label.outputs.removed }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
         run: |
           git diff --no-color --no-ext-diff "$BASE...HEAD" > "$RUNNER_TEMP/pr.diff"
-          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" \
+          printf '%s' "$BODY" > "$RUNNER_TEMP/pr-body.md"
+          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --title "$TITLE" --body "$RUNNER_TEMP/pr-body.md" \
+            --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" \
             ${OVERRIDE:+--override} ${REMOVED:+--override-removed}
       - name: Post one collapsed comment
         if: ${{ !cancelled() && (steps.ask.outcome == 'success' || steps.ask.outcome == 'failure') }}

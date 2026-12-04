@@ -1,0 +1,8 @@
+{
+  "action": "edited",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Why\nShown<?x one two three ?> <!DOCTYPE one two three> <![CDATA[one two three]]>\n\n## What changed\n- `ca show` prints the Labels.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}

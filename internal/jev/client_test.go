@@ -82,8 +82,12 @@ func TestAsk(t *testing.T) {
 		if len(res.Answers) != len(bank(t)) {
 			t.Fatalf("%d answers", len(res.Answers))
 		}
+		versions := map[string]int{}
+		for _, q := range bank(t) {
+			versions[q.ID] = q.Version
+		}
 		for _, a := range res.Answers {
-			if a.Model != "jev-1.14.0" || a.Choice != "violation" || a.Version != 1 {
+			if a.Model != "jev-1.14.0" || a.Choice != "violation" || a.Version != versions[a.ID] {
 				t.Errorf("answer %+v", a)
 			}
 		}

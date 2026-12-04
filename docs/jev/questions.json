@@ -57,16 +57,17 @@
   },
   {
     "id": "PR-001",
-    "version": 1,
+    "version": 2,
     "blocking": true,
-    "property": "The pull request does one thing: every change in the diff serves one purpose",
+    "needs_purpose": true,
+    "property": "Every change in the diff serves the pull request's stated purpose",
     "paths": ["**"],
-    "instructions": "Look at the whole diff, every file. Group its changes by the purpose each serves. Could the diff be split into separate pull requests that each ship on their own, without leaving any of them incomplete? Judge purpose, not size: a large diff is not a violation by itself, and a cross-cutting refactor or rename that must land together is one purpose.",
+    "instructions": "state.purpose is the pull request's stated purpose. Read the whole diff, every file. For each change, ask: does it serve the stated purpose? A change serves it when it implements the purpose or supports it: its tests, docs, fixtures, error and help text, how its result is shown, and edits other code needs so the purpose works. A change that could ship alone still serves the purpose when it exists for it. A change does not serve the purpose just because it sits in the same file, package or platform: it must be needed for the purpose or follow from it. Check small changes as closely as large ones; one changed line can serve a different purpose. Judge purpose, not size.",
     "criteria": {
-      "conforms": "Every change serves one purpose; splitting the diff would leave a part incomplete, unused or broken, for example a feature with its tests and docs, or a rename applied at every call site.",
-      "violation": "The diff holds two or more changes that could each ship alone, for example a new collector plus an unrelated or unused parser, a refactor plus a feature, or two collectors' unrelated fixes.",
+      "conforms": "Every change implements or supports the stated purpose.",
+      "violation": "At least one change serves a different purpose than the stated one, for example a fix to an unrelated collector, a refactor the purpose does not need, a second feature, or one changed line in logic the purpose does not touch.",
       "not_applicable": "The diff changes nothing that ships, for example it is empty.",
-      "insufficient_context": "The diff, or its summary when it is too large to send whole, does not show enough to tell whether its changes serve one purpose."
+      "insufficient_context": "The diff, or its summary when it is too large to send whole, does not show enough to tell whether its changes serve the stated purpose."
     }
   }
 ]

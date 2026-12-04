@@ -1,0 +1,35 @@
+name: jev-bench
+
+on:
+  pull_request:
+    paths:
+      - docs/jev/**
+      - internal/jev/**
+      - tools/jev/**
+      - .github/workflows/jev-bench.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jev-bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Write each case's diff from its pinned commits
+        run: tools/jev/bench/diffs.sh tools/jev/bench/cases.json "$RUNNER_TEMP/diffs"
+      - name: Ask PR-001 about each case 3 times; any wrong answer fails
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: |
+          set -o pipefail
+          go run ./tools/jev/bench --diffs "$RUNNER_TEMP/diffs" | tee -a "$GITHUB_STEP_SUMMARY"

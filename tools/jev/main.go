@@ -17,7 +17,7 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
-const usage = "usage: jev --diff FILE [--comment FILE [--blocked FILE] [--override-removed]] [--override]"
+const usage = "usage: jev --diff FILE [--title TEXT --body FILE] [--comment FILE [--blocked FILE] [--override-removed]] [--override]"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -39,6 +39,7 @@ func (p *printer) printf(format string, args ...any) {
 
 type jevFlags struct {
 	diff, bank, glossary, env, cache, api, comment, blocked *string
+	title, body                                             *string
 	override, overrideRemoved                               *bool
 }
 
@@ -57,6 +58,8 @@ func jevCommand(args []string, out *printer) error {
 		diff:     fs.String("diff", "", "the pull request's diff, as git diff BASE...HEAD writes it"),
 		bank:     fs.String("bank", "docs/jev/questions.json", "question bank"),
 		glossary: fs.String("glossary", "GLOSSARY.md", "glossary sent as reference"),
+		title:    fs.String("title", "", "the pull request's title"),
+		body:     fs.String("body", "", "FILE holding the pull request's body; its ## Why section and the title are the stated purpose"),
 		env:      fs.String("env", ".env", "ignored file holding "+jev.KeyName+" when it is not in the environment"),
 		cache:    fs.String("cache", "_work/jev", "answer cache"),
 		api:      fs.String("api", jev.DefaultURL, "JEV API base URL"),
@@ -154,7 +157,17 @@ func jevRequest(f jevFlags) (*jev.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jev.Build(bank, string(diff), string(glossary))
+	var body []byte
+	if *f.body != "" {
+		if body, err = os.ReadFile(*f.body); err != nil {
+			return nil, fmt.Errorf("reading the pull request body: %w", err)
+		}
+	}
+	req, err := jev.Build(bank, string(diff), string(glossary))
+	if req != nil && err == nil {
+		err = req.SetPurpose(jev.Purpose(*f.title, string(body)))
+	}
+	return req, err
 }
 
 func jevAsk(f jevFlags, req *jev.Request) (*jev.Result, error) {
