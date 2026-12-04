@@ -148,6 +148,9 @@ func TestBench(t *testing.T) {
 		if err := run(append(args, "--api", srv.URL), &out); err == nil || !strings.Contains(err.Error(), "one: ") {
 			t.Errorf("err = %v, want the case's JEV error", err)
 		}
+		if !strings.Contains(out.String(), "| one | conforms | error | | | 0 of 3 |") || !strings.Contains(out.String(), "0 of 3 answers right") {
+			t.Errorf("the error row does not count as wrong:\n%s", out.String())
+		}
 	})
 
 	for _, c := range []struct {
@@ -169,6 +172,58 @@ func TestBench(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a repeated case name is refused", func(t *testing.T) {
+		f := newFake(t)
+		one := Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"}
+		if _, err := bench(t, f, setup(t, one, one)...); err == nil || !strings.Contains(err.Error(), `"one" is empty or repeated`) || f.hits.Load() != 0 {
+			t.Errorf("err = %v after %d requests", err, f.hits.Load())
+		}
+	})
+
+	t.Run("an unknown field in the cases is refused", func(t *testing.T) {
+		if _, err := parseCases([]byte(`[{"name":"one","expect":"conforms","title":"T","body":"## Why\nx\n","diffs":[],"expected":"violation"}]`)); err == nil || !strings.Contains(err.Error(), "expected") {
+			t.Errorf("err = %v, want the unknown field named", err)
+		}
+	})
+
+	t.Run("an empty diff is refused", func(t *testing.T) {
+		f := newFake(t)
+		args := setup(t, Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"})
+		empty := t.TempDir()
+		if err := os.WriteFile(filepath.Join(empty, "one.diff"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bench(t, f, append(args, "--diffs", empty)...); err == nil || !strings.Contains(err.Error(), "one.diff is empty") {
+			t.Errorf("err = %v, want the empty diff named", err)
+		}
+	})
+
+	t.Run("a host other than JEV is refused before the key is sent", func(t *testing.T) {
+		args := setup(t, Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"})
+		var out bytes.Buffer
+		if err := run(append(args, "--api", "https://example.com"), &out); err == nil || !strings.Contains(err.Error(), "example.com") {
+			t.Errorf("err = %v, want example.com refused", err)
+		}
+	})
+
+	t.Run("a busy JEV is retried", func(t *testing.T) {
+		f := newFake(t)
+		var busy atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if busy.CompareAndSwap(false, true) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			f.srv.Config.Handler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		args := setup(t, Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"})
+		var out bytes.Buffer
+		if err := run(append(args, "--api", srv.URL), &out); err != nil {
+			t.Errorf("err = %v after one busy answer, want a retry\n%s", err, out.String())
+		}
+	})
 
 	t.Run("a missing diff file is named", func(t *testing.T) {
 		f := newFake(t)

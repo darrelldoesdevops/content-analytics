@@ -56,7 +56,7 @@ A question earns a blocking role only by the bar in [Which questions JEV answers
 
 ## Bench
 
-`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times, writes a table to the run summary, and fails on any wrong answer.
+`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed; a `jev-bench/prN` tag keeps each pinned pull request head reachable after a rebase. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times, writes a table to the run summary, and fails on any wrong answer.
 
 | Where | Command |
 |---|---|
