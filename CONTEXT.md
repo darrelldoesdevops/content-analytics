@@ -22,7 +22,7 @@ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the a
 
 | Recover | Command |
 |---|---|
-| Lost or broken `store.sqlite` | `ca restore` (refuses if `store.sqlite` holds rows `store.sql` lacks; `--force` drops them) |
+| Lost or broken `store.sqlite` | `ca restore` (refuses if `store.sqlite` holds rows `store.sql` lacks; `--force` drops them, and an empty `store.sqlite` needs it) |
 | Lost or broken `store.sql` too | `ca rebuild --force` from `data/raw/` |
 | After a fix by SQL | `ca recompute` (recomputes, dumps, commits and pushes) |
 

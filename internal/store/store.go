@@ -50,6 +50,9 @@ type Summary struct {
 // ErrFileBuilt is a store.sqlite made before the store was the record.
 var ErrFileBuilt = errors.New("store.sqlite was built from data/raw/ before the store became the record; run ca rebuild once to import data/raw/ into it")
 
+// ErrUntracked is a store.sqlite that no ca made, such as an empty file.
+var ErrUntracked = errors.New("store.sqlite has no schema_migrations table, so no ca made it and it holds nothing to keep; run ca restore --force to remake it from store.sql, or ca rebuild if there is no store.sql")
+
 // ErrMissing is a data folder whose store.sql holds the record while
 // store.sqlite is gone: writing would start an empty store and dump it over
 // the committed one.

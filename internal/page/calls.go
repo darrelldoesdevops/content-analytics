@@ -161,6 +161,7 @@ func stillShown(ctx context.Context, db *sql.DB, c *store.Call, sent [2]string, 
 		}
 	}
 	c.PostsShown, c.MediansShown, c.CheckoutShown, c.LabelsShown = read.posts, read.medians, read.checkout, read.labels
+	c.PreviousBatch = read.step1.PreviousBatch
 	return nil
 }
 

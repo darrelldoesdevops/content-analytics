@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -123,16 +125,23 @@ func callCount(t *testing.T, data string) int {
 
 func shownRow(t *testing.T, data string, id int) (posts, medians, checkout, labels string) {
 	t.Helper()
-	if err := openStore(t, data).QueryRow(`SELECT posts_shown, medians_shown, checkout_shown, labels_shown FROM calls WHERE id = ?`, id).Scan(&posts, &medians, &checkout, &labels); err != nil {
+	posts, medians, checkout, labels, _ = shownRowWithPrevious(t, data, id)
+	return posts, medians, checkout, labels
+}
+
+func shownRowWithPrevious(t *testing.T, data string, id int) (posts, medians, checkout, labels, previous string) {
+	t.Helper()
+	if err := openStore(t, data).QueryRow(`SELECT posts_shown, medians_shown, checkout_shown, labels_shown, COALESCE(json_quote(previous_batch), 'null') FROM calls WHERE id = ?`, id).Scan(&posts, &medians, &checkout, &labels, &previous); err != nil {
 		t.Fatal(err)
 	}
-	return posts, medians, checkout, labels
+	return posts, medians, checkout, labels, previous
 }
 
 func sameAsShown(t *testing.T, data string, id int, step1, step2 map[string]json.RawMessage) {
 	t.Helper()
-	posts, medians, checkout, labels := shownRow(t, data, id)
+	posts, medians, checkout, labels, previous := shownRowWithPrevious(t, data, id)
 	for _, c := range []struct{ name, got, want string }{
+		{"previous_batch", previous, compact(t, step1["previous_batch"])},
 		{"posts_shown", posts, compact(t, step1["posts"])},
 		{"medians_shown", medians, compact(t, step1["medians"])},
 		{"checkout_shown", checkout, compact(t, step1["checkout_visits"])},
@@ -449,7 +458,7 @@ func olderStore(t *testing.T, data string) {
 	for _, stmt := range []string{
 		`ALTER TABLE calls DROP COLUMN moved_by`, `ALTER TABLE calls DROP COLUMN posts_shown`,
 		`ALTER TABLE calls DROP COLUMN medians_shown`, `ALTER TABLE calls DROP COLUMN labels_shown`,
-		`ALTER TABLE calls DROP COLUMN checkout_shown`,
+		`ALTER TABLE calls DROP COLUMN checkout_shown`, `ALTER TABLE calls DROP COLUMN previous_batch`,
 		`DELETE FROM schema_migrations WHERE version = 202612020711`,
 	} {
 		if err := sqlExec(t, data, stmt); err != nil {
@@ -590,6 +599,50 @@ func TestServeStart(t *testing.T) {
 		}
 	})
 
+	for _, c := range []struct {
+		name, sql string
+		says      []string
+	}{
+		{"a 0-byte store.sqlite", "", []string{"ca restore --force", "ca rebuild"}},
+		{"a store built from data/raw/ before migrations", "CREATE TABLE posts (id TEXT)", []string{"built from data/raw/", "ca rebuild once"}},
+		{"a store whose schema_migrations has no versions", "CREATE TABLE schema_migrations (x TEXT)", []string{"no such column: version"}},
+	} {
+		t.Run(c.name+": refused with a hint, and store.sqlite is left as it was", func(t *testing.T) {
+			data := batchData(t, t.TempDir())
+			file := filepath.Join(data, store.File)
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if c.sql != "" {
+				if err := sqlExec(t, data, c.sql); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = serveFails(t, data)
+			for _, says := range c.says {
+				if err == nil || !strings.Contains(err.Error(), says) {
+					t.Fatalf("serve started, or gave no %q hint: %v", says, err)
+				}
+			}
+			if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, before) {
+				t.Fatalf("serve changed store.sqlite: %d bytes before, %d after (%v)", len(before), len(after), err)
+			}
+			if c.sql == "" {
+				mustCa(t, dec5, "restore", "--force", "--data", data)
+				if err := serveFails(t, data); err != nil {
+					t.Fatalf("serve after ca restore: %v", err)
+				}
+			}
+		})
+	}
+
 	t.Run("a store with a migration this ca does not know: refused", func(t *testing.T) {
 		data := batchData(t, t.TempDir())
 		if err := sqlExec(t, data, `INSERT INTO schema_migrations (version, applied_at) VALUES (209901010000, '2099-01-01T00:00:00Z')`); err != nil {
@@ -647,5 +700,44 @@ func TestSaveCallWhileAPassWrites(t *testing.T) {
 	}
 	if n := callCount(t, data); n != 0 {
 		t.Fatalf("%d Calls saved", n)
+	}
+}
+
+func screenDigest(t *testing.T, h http.Handler, path string) (got, want string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1:8047"
+	h.ServeHTTP(rec, req)
+	var read map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &read); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%s: %d %v %s", path, rec.Code, err, rec.Body)
+	}
+	got = digestOf(t, read)
+	body := compact(t, rec.Body.Bytes())
+	for _, r := range [][2]string{
+		{`"as_of":` + compact(t, read["as_of"]), `"as_of":null`},
+		{`"numbers_digest":"` + got + `"`, `"numbers_digest":""`},
+		{`"calls":[]`, `"calls":null`},
+	} {
+		if r[0] == `"calls":[]` && read["calls"] == nil {
+			continue
+		}
+		if strings.Count(body, r[0]) != 1 {
+			t.Fatalf("%s: %s is not in the screen once", path, r[0])
+		}
+		body = strings.Replace(body, r[0], r[1], 1)
+	}
+	sum := sha256.Sum256([]byte(body))
+	return got, hex.EncodeToString(sum[:])
+}
+
+func TestDigestIsTheScreenShown(t *testing.T) {
+	data := batchData(t, t.TempDir())
+	h, _ := callServer(t, data, dec5)
+	for _, path := range []string{"/api/batches/t05/check-ins/7d", "/api/batches/t05/check-ins/7d/labels", "/api/batches/t02/check-ins/28d", "/api/batches/t02/check-ins/28d/labels"} {
+		if got, want := screenDigest(t, h, path); got != want {
+			t.Errorf("%s: numbers_digest %s is not the sha256 of the screen without as_of and the Calls listed, %s", path, got, want)
+		}
 	}
 }

@@ -125,6 +125,16 @@ func knowsAll(done map[int]bool, list []migration) error {
 // has, so that only OpenRecord, under the write lock, may open it. A store
 // with a migration this ca does not know is an error.
 func NeedsMigration(db *sql.DB) (bool, error) {
+	var tracked, files int
+	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE name = 'schema_migrations'), count(*) FILTER (WHERE name = 'posts') FROM sqlite_master WHERE type = 'table'`).Scan(&tracked, &files); err != nil {
+		return false, err
+	}
+	if tracked == 0 && files > 0 {
+		return false, ErrFileBuilt
+	}
+	if tracked == 0 {
+		return false, ErrUntracked
+	}
 	done, err := appliedVersions(db)
 	if err != nil {
 		return false, err
