@@ -24,6 +24,7 @@ type batchScreen struct {
 	CheckoutMissing content.MissingReason `json:"checkout_visits_missing,omitzero"`
 	Posts           []batchPost           `json:"posts"`
 	Next            string                `json:"next"`
+	NumbersDigest   string                `json:"numbers_digest"`
 	due             *time.Time
 }
 
@@ -95,6 +96,7 @@ type labelsScreen struct {
 	DimensionsSkipped []skippedDimension `json:"dimensions_skipped"`
 	Calls             []callLine         `json:"calls"`
 	CallRoute         string             `json:"call_route"`
+	NumbersDigest     string             `json:"numbers_digest"`
 }
 
 type labelGroup struct {

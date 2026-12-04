@@ -4,7 +4,9 @@
 // Posts worked?") and .../labels ("which Labels keep working?"). Each GET
 // reads the store inside one read transaction, so a running Daily pass is
 // never blocked for longer than one request and a request never sees half a
-// write. POST .../calls saves a Call through Server.Save, the one write. The
+// write. Both steps carry numbers_digest, one digest of the numbers they
+// show. POST .../calls saves a Call through Server.Save, the one write, only
+// while the numbers still match the digest it sends back. The
 // page asks and Darrell decides: no answer holds advice or flags.
 //
 // A number that is missing is JSON null, and the field beside it named
@@ -43,11 +45,12 @@ import (
 var errNotFound = errors.New("not found")
 
 // Server serves the screens from the store in dataDir, judging what is due
-// by now. Save, when set, inserts a Call into the record and backs the store
-// up, returning the Call's id and what the backup did; without it, a Call is
-// refused.
+// by now. Save, when set, runs write on the store opened for writing, inside
+// the data folder's write lock, then backs the store up with a commit naming
+// the Batch and Check-in. It returns write's id and what the backup did.
+// Without Save, a Call is refused.
 type Server struct {
-	Save    func(store.Call) (int64, string, error)
+	Save    func(batch, checkIn string, write func(*sql.DB) (int64, error)) (int64, string, error)
 	dataDir string
 	now     func() time.Time
 	mux     *http.ServeMux
@@ -61,10 +64,12 @@ func Handler(dataDir string, now func() time.Time) *Server {
 		return piece(tx, r.PathValue("piece"), now())
 	}))
 	s.mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
-		return batchRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+		read, err := readShown(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+		return read.step1, err
 	}))
 	s.mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}/labels", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
-		return labelRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+		read, err := readShown(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+		return read.step2, err
 	}))
 	s.mux.HandleFunc("POST /api/batches/{batch}/check-ins/{check_in}/calls", s.saveCall)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

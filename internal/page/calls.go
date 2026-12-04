@@ -1,10 +1,14 @@
 package page
 
 import (
+	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"slices"
@@ -40,15 +44,31 @@ func line(c store.Call) callLine {
 }
 
 type callRequest struct {
-	Worked     string `json:"worked"`
-	DidNotWork string `json:"did_not_work"`
-	ToRepeat   string `json:"to_repeat"`
-	MovedBy    string `json:"moved_by"`
+	Worked        string `json:"worked"`
+	DidNotWork    string `json:"did_not_work"`
+	ToRepeat      string `json:"to_repeat"`
+	MovedBy       string `json:"moved_by"`
+	NumbersDigest string `json:"numbers_digest"`
 }
 
 type savedCall struct {
 	Call   callLine `json:"call"`
 	Backup string   `json:"backup,omitempty"`
+}
+
+type refusal struct {
+	code int
+	err  error
+}
+
+func (r *refusal) Error() string { return r.err.Error() }
+
+func refuse(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	if r := (*refusal)(nil); errors.As(err, &r) {
+		code = r.code
+	}
+	reply(w, code, problem{err.Error()})
 }
 
 func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +84,11 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		reply(w, http.StatusBadRequest, problem{"a Call is {worked, did_not_work, to_repeat, moved_by}: " + err.Error()})
+		reply(w, http.StatusBadRequest, problem{"a Call is {worked, did_not_work, to_repeat, moved_by, numbers_digest}: " + err.Error()})
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		reply(w, http.StatusBadRequest, problem{"a Call is one JSON object, with nothing after it"})
 		return
 	}
 	for _, f := range []*string{&req.Worked, &req.DidNotWork, &req.ToRepeat, &req.MovedBy} {
@@ -78,57 +102,88 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, problem{fmt.Sprintf("moved_by %q is not a metric or per-view metric", req.MovedBy)})
 		return
 	}
+	if req.NumbersDigest == "" {
+		reply(w, http.StatusBadRequest, problem{"a Call sends back numbers_digest from the Batch read it is about"})
+		return
+	}
 	now := s.now()
 	c := store.Call{MadeOn: pacificDay(now), Batch: r.PathValue("batch"), CheckIn: r.PathValue("check_in"), Worked: req.Worked,
 		DidNotWork: req.DidNotWork, ToRepeat: req.ToRepeat, MovedBy: req.MovedBy, RecordedAt: now}
-	if code, err := s.shown(r, &c, now); err != nil {
-		reply(w, code, problem{err.Error()})
+	db, err := store.Open(s.dataDir)
+	if err != nil {
+		reply(w, http.StatusServiceUnavailable, problem{err.Error()})
 		return
 	}
-	var err error
+	defer func() { _ = db.Close() }()
+	if err := stillShown(r.Context(), db, &c, req.NumbersDigest, now); err != nil {
+		refuse(w, err)
+		return
+	}
 	saved := savedCall{}
-	if c.ID, saved.Backup, err = s.Save(c); err != nil {
-		reply(w, http.StatusInternalServerError, problem{err.Error()})
+	if c.ID, saved.Backup, err = s.Save(c.Batch, c.CheckIn, func(db *sql.DB) (int64, error) {
+		if err := stillShown(r.Context(), db, &c, req.NumbersDigest, now); err != nil {
+			return 0, err
+		}
+		return store.InsertCall(db, c)
+	}); err != nil {
+		refuse(w, err)
 		return
 	}
 	saved.Call = line(c)
 	reply(w, http.StatusCreated, saved)
 }
 
-func (s *Server) shown(r *http.Request, c *store.Call, now time.Time) (int, error) {
-	db, err := store.Open(s.dataDir)
+func stillShown(ctx context.Context, db *sql.DB, c *store.Call, digest string, now time.Time) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return http.StatusServiceUnavailable, err
-	}
-	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return http.StatusServiceUnavailable, err
+		return &refusal{http.StatusServiceUnavailable, err}
 	}
 	defer func() { _ = tx.Rollback() }()
-	step1, err := batchRead(tx, c.Batch, c.CheckIn, now)
+	read, err := readShown(tx, c.Batch, c.CheckIn, now)
 	if errors.Is(err, errNotFound) {
-		return http.StatusNotFound, err
+		return &refusal{http.StatusNotFound, err}
 	}
 	if err != nil {
-		return http.StatusInternalServerError, err
+		return err
 	}
-	if step1.due == nil || now.Before(*step1.due) {
-		return http.StatusConflict, fmt.Errorf("the %s read of %s is not due yet, so it takes no Call", c.CheckIn, c.Batch)
+	if read.step1.due == nil || now.Before(*read.step1.due) {
+		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is not due yet, so it takes no Call", c.CheckIn, c.Batch)}
 	}
-	step2, err := labelRead(tx, c.Batch, c.CheckIn, now)
-	if err != nil {
-		return http.StatusInternalServerError, err
+	if read.step1.NumbersDigest != digest {
+		return &refusal{http.StatusConflict, fmt.Errorf("the numbers changed since you loaded the %s read of %s; reload it and make the Call again", c.CheckIn, c.Batch)}
 	}
+	c.PostsShown, c.MediansShown, c.LabelsShown = read.posts, read.medians, read.labels
+	return nil
+}
+
+type shownRead struct {
+	step1                  batchScreen
+	step2                  labelsScreen
+	posts, medians, labels json.RawMessage
+}
+
+func readShown(tx *sql.Tx, batch, checkIn string, now time.Time) (shownRead, error) {
+	var r shownRead
+	var err error
+	if r.step1, err = batchRead(tx, batch, checkIn, now); err != nil {
+		return r, err
+	}
+	if r.step2, err = labelRead(tx, batch, checkIn, now); err != nil {
+		return r, err
+	}
+	sum := sha256.New()
 	for _, part := range []struct {
 		to *json.RawMessage
 		v  any
-	}{{&c.PostsShown, step1.Posts}, {&c.MediansShown, step1.Medians}, {&c.LabelsShown, step2.Groups}} {
+	}{{&r.posts, r.step1.Posts}, {&r.medians, r.step1.Medians}, {&r.labels, r.step2.Groups}} {
 		if *part.to, err = json.Marshal(part.v); err != nil {
-			return http.StatusInternalServerError, err
+			return r, err
 		}
+		sum.Write(*part.to)
 	}
-	return 0, nil
+	r.step1.NumbersDigest = hex.EncodeToString(sum.Sum(nil))
+	r.step2.NumbersDigest = r.step1.NumbersDigest
+	return r, nil
 }
 
 func lastCall(tx *sql.Tx) (*callLine, error) {

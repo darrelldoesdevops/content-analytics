@@ -36,11 +36,11 @@ func InsertCall(db *sql.DB, c Call) (int64, error) {
 }
 
 // Calls is every Call, newest first, or only the Batch's when batch is not
-// empty.
+// empty. It leaves out the numbers shown.
 func Calls(db Queryer, batch string) ([]Call, error) {
 	rows, err := db.Query(`
 		SELECT id, made_on, batch, check_in, COALESCE(worked, ''), COALESCE(did_not_work, ''), COALESCE(to_repeat, ''),
-		       COALESCE(moved_by, ''), COALESCE(posts_shown, ''), COALESCE(medians_shown, ''), COALESCE(labels_shown, ''), recorded_at
+		       COALESCE(moved_by, ''), recorded_at
 		FROM calls WHERE ?1 = '' OR batch = ?1 ORDER BY id DESC`, batch)
 	if err != nil {
 		return nil, err
@@ -49,22 +49,14 @@ func Calls(db Queryer, batch string) ([]Call, error) {
 	var out []Call
 	for rows.Next() {
 		var c Call
-		var posts, medians, labels, at string
-		if err := rows.Scan(&c.ID, &c.MadeOn, &c.Batch, &c.CheckIn, &c.Worked, &c.DidNotWork, &c.ToRepeat, &c.MovedBy, &posts, &medians, &labels, &at); err != nil {
+		var at string
+		if err := rows.Scan(&c.ID, &c.MadeOn, &c.Batch, &c.CheckIn, &c.Worked, &c.DidNotWork, &c.ToRepeat, &c.MovedBy, &at); err != nil {
 			return nil, err
 		}
-		c.PostsShown, c.MediansShown, c.LabelsShown = rawJSON(posts), rawJSON(medians), rawJSON(labels)
 		if c.RecordedAt, err = parseRec(at); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
-}
-
-func rawJSON(s string) json.RawMessage {
-	if s == "" {
-		return nil
-	}
-	return json.RawMessage(s)
 }
