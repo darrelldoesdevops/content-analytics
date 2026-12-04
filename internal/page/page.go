@@ -16,8 +16,8 @@
 // Label group of fewer than 4 Posts, or fewer than 4 with a Multiple). A
 // Batch median compares Posts of the same type; with no earlier Posts of that
 // Platform and type to set it against, it is "no baseline yet". The one exception is a checkout
-// day Vercel refused, whose reason is Vercel's own words. A missing number is
-// never 0. The reasons are content.MissingReason values.
+// day Vercel refused, whose reason is Vercel's own words, on home and in a
+// Batch read's checkout visits. A missing number is never 0. The reasons are content.MissingReason values.
 //
 // A judged number's baseline_type names the Posts its Baseline takes: short,
 // long_form or live. It is null until the number is read.
