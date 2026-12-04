@@ -15,8 +15,10 @@ HIDDEN_END = {"<!--": "-->", "<?": "?>", "<![CDATA[": "]]>"}
 LINK_REF = re.compile(r" {0,3}\[[^\]\n]+\]:[ \t]*\S")
 NEEDS_DARRELL = "needs-darrell"
 PARTS = ["What changes for Darrell", "What could go wrong", "How we would notice"]
-FOR_DARRELL = ("## For Darrell, in plain words with no code, with three parts that each start with their name and a colon: "
-               + ", ".join(PARTS))
+PART_WORDS = 3
+FOR_DARRELL = (f"## For Darrell, in plain words with no code, with three parts that each start with their name and a colon "
+               f"and hold at least {PART_WORDS} words: " + ", ".join(PARTS))
+CODE = re.compile(r"`|<(?:code|pre)|^(?: {4}|\t)\s*\S", re.I)
 MAX_LINES = 40
 PROSE = ["For Darrell", "Why", "What changed"]
 MAX_WORDS = 25
@@ -97,14 +99,15 @@ def shown(body):
     return "".join(out)
 
 
-def empty_parts(lines):
-    text, part = {}, None
+def thin_parts(lines):
+    words, part = dict.fromkeys(PARTS, 0), None
     for line in lines:
-        name, _, rest = line.replace("**", "").lstrip("-* ").partition(":")
-        if name in PARTS:
+        name, colon, rest = line.replace("**", "").lstrip("-* ").partition(":")
+        if colon and name in PARTS:
             part, line = name, rest
-        text[part] = text.get(part, "") + line
-    return [p for p in PARTS if not re.search(r"\w", text.get(p, ""))]
+        if part:
+            words[part] += sum(m[1] is not None for m in WORD.finditer(line))
+    return [p for p in PARTS if words[p] < PART_WORDS]
 
 
 def problems(body, labels):
@@ -147,11 +150,14 @@ def problems(body, labels):
         out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}")
     elif NEEDS_DARRELL in labels:
         lines = prose.get("For Darrell", [])
-        gaps = empty_parts(lines)
-        if gaps:
-            out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}; these have no text: {', '.join(gaps)}")
-        if any(sections.get("For Darrell", [])) or any("`" in line for line in lines):
-            out.append("## For Darrell holds code (a code span or fenced block); Darrell does not read code, so say it in plain words")
+        thin = thin_parts(lines)
+        if thin:
+            out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}; "
+                       f"these have fewer than {PART_WORDS} words: {', '.join(thin)}")
+        code = ["a fenced block"] if any(sections.get("For Darrell", [])) else []
+        code += [line.strip() for line in lines if CODE.search(line)]
+        if code:
+            out.append(f"## For Darrell holds code, which Darrell does not read; say it in plain words: {'; '.join(code)}")
     for prev, cur in zip(found, found[1:]):
         if HEADINGS.index(cur) < HEADINGS.index(prev):
             out.append(f"## {cur} comes after ## {prev}; the order is {', '.join(HEADINGS)}")
