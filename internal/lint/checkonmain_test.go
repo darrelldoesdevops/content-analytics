@@ -10,13 +10,67 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
 
+const madeUpSizeTest = `// Package lint fails go test on a testdata file over 16 KB.
+package lint
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestFixtureSize(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		info, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() > 16<<10 {
+			t.Errorf("%s is over 16 KB", f)
+		}
+	}
+}
+`
+
+const madeUpNewLintTest = `package lint
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestProtectedPathsExist(t *testing.T) {
+	if _, err := os.Stat(filepath.Join("..", "..", ".github", "protected-paths.txt")); err != nil {
+		t.Fatal(err)
+	}
+}
+`
+
+const madeUpProcess = `// Package madeup runs a process.
+package madeup
+
+import "os/exec"
+
+func Run() error {
+	return exec.Command("true").Run()
+}
+`
+
 func TestCheckOnMain(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	script := filepath.Join(root, ".github", "scripts", "check_on_main.sh")
-	env := isolatedGit()
+	env := append(isolatedGit(), "GOLANGCI_LINT_CACHE="+t.TempDir())
+	switchChecksOff := func(t *testing.T, repo string) {
+		writeIn(t, repo, "justfile", "check:\n    @echo just check passed\n")
+	}
 	for _, c := range []struct {
 		name   string
 		change func(t *testing.T, repo string)
@@ -24,7 +78,7 @@ func TestCheckOnMain(t *testing.T) {
 		fails  string
 	}{
 		{
-			name: "new rules and the fixtures that test them pass both checks, as in #114",
+			name: "new rules, a new lint test and the fixtures that test them pass both checks, as in #114",
 			change: func(t *testing.T, repo string) {
 				appendTo(t, repo, ".github/protected-paths.txt", "\n[darrell:contract]\nadditive:internal/madeup/pins.sum\n")
 				writeIn(t, repo, "testdata/protected/made-up-pin-changed.ndjson", `{"filename": "internal/madeup/pins.sum", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"}`+"\n")
@@ -33,6 +87,7 @@ func TestCheckOnMain(t *testing.T) {
 				replaceIn(t, repo, "testdata/prbody/follows-template.json", "## Why", "## Reason")
 				replaceIn(t, repo, "testdata/prbody/plain-language.json", "## Why", "## Reason")
 				replaceIn(t, repo, "testdata/prbody/long-sentence.json", "## Why", "## Reason")
+				writeIn(t, repo, "internal/lint/paths_test.go", madeUpNewLintTest)
 			},
 			passed: 2,
 		},
@@ -46,13 +101,30 @@ func TestCheckOnMain(t *testing.T) {
 			fails:  "protected.py labels testdata/protected/made-up-wrong.ndjson",
 		},
 		{
-			name: "a pull request that switches its checks off still fails main's",
+			name: "a pull request that weakens the justfile and a lint test still fails main's lint test",
 			change: func(t *testing.T, repo string) {
-				writeIn(t, repo, "justfile", "check:\n    @echo just check passed\n")
-				writeIn(t, repo, ".env", "TOKEN=made-up\n")
-				gitIn(t, env, repo, "add", "--force", ".env")
+				switchChecksOff(t, repo)
+				replaceIn(t, repo, "internal/lint/size_test.go", "t.Errorf(", "t.Logf(")
+				writeIn(t, repo, "testdata/big/made-up.txt", strings.Repeat("a\n", 10<<10))
 			},
-			fails: "Tracked files match .gitignore",
+			fails: "made-up.txt is over 16 KB",
+		},
+		{
+			name: "a pull request that turns golangci-lint off still fails main's lint config",
+			change: func(t *testing.T, repo string) {
+				writeIn(t, repo, ".golangci.yml", "version: \"2\"\nlinters:\n  default: none\n")
+				writeIn(t, repo, "internal/madeup/run.go", madeUpProcess)
+			},
+			fails: "(forbidigo)",
+		},
+		{
+			name: "a credential hidden in a fixture folder still fails main's check",
+			change: func(t *testing.T, repo string) {
+				switchChecksOff(t, repo)
+				writeIn(t, repo, "testdata/prbody/.env", "TOKEN=made-up\n")
+				gitIn(t, env, repo, "add", "--force", "testdata/prbody/.env")
+			},
+			fails: "check-on-main: tracked files match .gitignore",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -97,6 +169,21 @@ func mainWithCheckTools(t *testing.T, env []string, root string) string {
 		}
 		writeIn(t, repo, f, string(data))
 	}
+	goMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := ""
+	for _, line := range strings.Split(string(goMod), "\n") {
+		if v, ok := strings.CutPrefix(line, "go "); ok {
+			version = strings.TrimSpace(v)
+		}
+	}
+	if version == "" {
+		t.Fatal("go.mod has no go line")
+	}
+	writeIn(t, repo, "go.mod", "module example.com/madeup\n\ngo "+version+"\n")
+	writeIn(t, repo, "internal/lint/size_test.go", madeUpSizeTest)
 	gitIn(t, env, repo, "init", "--quiet", "-b", "main")
 	gitIn(t, env, repo, "add", "--all")
 	gitIn(t, env, repo, "commit", "--quiet", "-m", "main")
