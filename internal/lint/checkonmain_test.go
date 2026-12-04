@@ -85,6 +85,7 @@ func TestCheckOnMain(t *testing.T) {
 				writeIn(t, repo, "testdata/protected/made-up-pin-changed.labels", "darrell:contract\nneeds-darrell\n")
 				replaceIn(t, repo, ".github/scripts/pr_body.py", `"Why"`, `"Reason"`)
 				renameInFixtures(t, repo, "## Why", "## Reason")
+				renameInFixtures(t, repo, "Why, What changed", "Reason, What changed")
 				writeIn(t, repo, "internal/lint/paths_test.go", madeUpNewLintTest)
 			},
 			passed: 2,
@@ -245,7 +246,7 @@ func appendTo(t *testing.T, dir, rel, more string) {
 
 func renameInFixtures(t *testing.T, dir, old, replacement string) {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(dir, "testdata", "prbody", "*.json"))
+	files, err := filepath.Glob(filepath.Join(dir, "testdata", "prbody", "*"))
 	if err != nil {
 		t.Fatal(err)
 	}
