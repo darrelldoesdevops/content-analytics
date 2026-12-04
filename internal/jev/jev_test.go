@@ -320,6 +320,7 @@ func TestShownConfidence(t *testing.T) {
 	})
 
 	t.Run("the comment shows a missing confidence and how it counts", func(t *testing.T) {
+		const note = "JEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more."
 		none := jev.Run{Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"}
 		scored := jev.Run{Choice: "conforms", Confidence: 0.9, Model: "jev-1.14.0"}
 		res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Version: 1, Property: "p", Choice: "violation",
@@ -354,5 +355,3 @@ func TestShownConfidence(t *testing.T) {
 		}
 	})
 }
-
-const note = "JEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more."
