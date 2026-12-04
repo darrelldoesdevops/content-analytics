@@ -33,7 +33,7 @@ jobs:
           ACTION: ${{ github.event.action }}
           ATTEMPT: ${{ github.run_attempt }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: .github/scripts/jev_override.sh
+        run: tools/jev/override.sh
       - name: Ask JEV the questions whose paths the diff touches
         id: ask
         env:

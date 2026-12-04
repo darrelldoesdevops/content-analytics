@@ -71,11 +71,11 @@ func runLabelStep(t *testing.T, c labelRun) (output, calls string) {
 	write(filepath.Join(dir, "runs.json"), runs, 0o644)
 	out := filepath.Join(dir, "github_output")
 	write(out, "", 0o644)
-	cmd := testexec.Command(t, "bash", filepath.Join("..", "..", ".github", "scripts", "jev_override.sh"))
+	cmd := testexec.Command(t, "bash", "override.sh")
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "GITHUB_OUTPUT="+out,
 		"REPO=o/r", "PR=7", "HEAD=abc123", "ACTION="+c.action, "ATTEMPT="+c.attempt)
 	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("jev_override.sh: %v\n%s", err, b)
+		t.Fatalf("override.sh: %v\n%s", err, b)
 	}
 	got, err := os.ReadFile(out)
 	if err != nil {

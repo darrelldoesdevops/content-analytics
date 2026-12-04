@@ -47,7 +47,7 @@ A question earns a blocking role only by the bar in [Which questions JEV answers
 
 ## Stated purpose
 
-`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without what GitHub hides: comments, an unclosed comment and `[//]: # (...)` lines. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited. An edit can cancel the run for new commits before that run removes `jev-override`. So an edit run keeps the label only when it was set after the head commit first reached GitHub (its earliest workflow run); otherwise it removes it, as new commits do (`.github/scripts/jev_override.sh`).
+`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without what GitHub hides: comments, an unclosed comment and `[//]: # (...)` lines. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited. An edit can cancel the run for new commits before that run removes `jev-override`. So an edit run keeps the label only when it was set after the head commit first reached GitHub (its earliest workflow run); otherwise it removes it, as new commits do (`tools/jev/override.sh`).
 
 | Body | `PR-001` |
 |---|---|
