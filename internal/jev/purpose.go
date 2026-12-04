@@ -1,9 +1,9 @@
 package jev
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -138,26 +138,26 @@ func visible(body string) string {
 	return b.String()
 }
 
-// SetPurpose sends the stated purpose as state.purpose. With none, each
-// question that needs one is not asked and is listed in NoPurpose.
-func (req *Request) SetPurpose(purpose string) {
+// ErrNoPurpose means a question needs the stated purpose and none could be
+// read. It fails the check: such a question is never skipped.
+var ErrNoPurpose = errors.New("no stated purpose could be read from the pull request's ## Why section")
+
+// SetPurpose sends the stated purpose as state.purpose. With none, it
+// returns ErrNoPurpose when an asked question needs one.
+func (req *Request) SetPurpose(purpose string) error {
 	req.State.Purpose = purpose
 	if purpose != "" {
-		return
+		return nil
 	}
-	req.Asked = slices.DeleteFunc(req.Asked, func(q Question) bool {
+	var ids []string
+	for _, q := range req.Asked {
 		if q.NeedsPurpose {
-			delete(req.Questions, q.ID)
-			req.NoPurpose = append(req.NoPurpose, q.ID)
+			ids = append(ids, q.ID)
 		}
-		return q.NeedsPurpose
-	})
-}
-
-func notAsked(ids []string) string {
-	var b strings.Builder
-	for _, id := range ids {
-		fmt.Fprintf(&b, "\n**%s not asked**: the pull request states no purpose (no `## Why` section with text), so it does not block.\n", id)
 	}
-	return b.String()
+	if len(ids) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s needs the pull request's stated purpose, so the check fails: %w. "+
+		"Write the purpose in plain words under ## Why; the pr-body check shows what it needs", strings.Join(ids, ", "), ErrNoPurpose)
 }

@@ -55,7 +55,6 @@ type Request struct {
 	Questions  map[string]APIQuestion `json:"questions"`
 	Asked      []Question             `json:"-"`
 	Summarized bool                   `json:"-"`
-	NoPurpose  []string               `json:"-"`
 }
 
 // MaxDiff is the most diff bytes sent whole. JEV allows 32k tokens for the
@@ -277,11 +276,7 @@ func Comment(res *Result, failure error) string {
 		if errors.Is(failure, ErrUnavailable) {
 			effect = "A missing key or a JEV error never fails the check."
 		}
-		b.WriteString(reason + "\n\n" + effect + "\n")
-		if res != nil {
-			b.WriteString(notAsked(res.NoPurpose))
-		}
-		b.WriteString("</details>\n")
+		b.WriteString(reason + "\n\n" + effect + "\n</details>\n")
 		return b.String()
 	}
 	blocked := Blocked(res)
@@ -293,9 +288,7 @@ func Comment(res *Result, failure error) string {
 		status = "blocks"
 	}
 	fmt.Fprintf(&b, "<summary>JEV answers, %s (%d questions, %s)</summary>\n\n", status, len(res.Answers), res.Model)
-	if len(res.Answers) > 0 {
-		b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
-	}
+	b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
 	for _, a := range res.Answers {
 		choice := "`" + a.Choice + "`"
 		if a.Blocking {
@@ -314,7 +307,6 @@ func Comment(res *Result, failure error) string {
 			fmt.Fprintf(&b, "\n**%s blocks**: most answers are `violation`, so the `jev` check fails. Darrell can set the `jev-override` label and re-run the check.\n", id)
 		}
 	}
-	b.WriteString(notAsked(res.NoPurpose))
 	if res.Cached {
 		b.WriteString("\nServed from the cache.\n")
 	}

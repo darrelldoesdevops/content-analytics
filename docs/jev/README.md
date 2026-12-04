@@ -10,7 +10,7 @@
 | `paths` | Git-style globs (`**` crosses folders). A pull request gets every question whose paths its diff touches |
 | `criteria` | Always `conforms`, `violation`, `not_applicable`, `insufficient_context` |
 | `blocking` | `true` only for `PR-001` (Darrell, 2026-12-01, waiving #17's bar for it alone); every other question is a comment |
-| `needs_purpose` | `true` when the question reads the pull request's stated purpose; with none, it is not asked |
+| `needs_purpose` | `true` when the question reads the pull request's stated purpose; with none, the check fails |
 
 ## Running
 
@@ -52,7 +52,7 @@ A question earns a blocking role only by the bar in [Which questions JEV answers
 | Body | `PR-001` |
 |---|---|
 | `## Why` holds text | Asked 3 times, as under Blocking |
-| No `## Why`, or only the hint | Not asked; the comment says so, and it does not block. The `pr-body` check fails such a body, since `## Why` needs at least 3 words, so it cannot merge |
+| No purpose can be read: no `## Why`, only the hint, or text the JEV code does not read as Why | Fails the check, and the comment says so; it is never skipped. The `pr-body` check refuses a `## Why` with fewer than 3 words, so an honest pull request does not reach this |
 
 ## Bench
 

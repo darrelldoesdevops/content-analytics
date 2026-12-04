@@ -128,7 +128,9 @@ func run(args []string, w io.Writer) error {
 		if req == nil {
 			return fmt.Errorf("%s: %s.diff is empty", c.Name, c.Name)
 		}
-		req.SetPurpose(jev.Purpose(c.Title, c.Body))
+		if err := req.SetPurpose(jev.Purpose(c.Title, c.Body)); err != nil {
+			return fmt.Errorf("%s: %w", c.Name, err)
+		}
 		reqs[i] = req
 	}
 	if err := jev.CheckURL(*api); err != nil {

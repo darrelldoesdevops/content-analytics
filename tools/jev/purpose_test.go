@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/jev"
 )
 
 type fakePurpose struct {
@@ -50,56 +53,44 @@ func TestStatedPurpose(t *testing.T) {
 		}
 	})
 
-	for _, c := range []struct {
-		name string
-		args []string
-	}{
-		{"a body with no Why section", []string{"--body", filepath.Join("..", "..", "testdata", "jev", "no-page.diff")}},
-		{"no --body, as in a local run", []string{"--body", "", "--title", ""}},
+	for _, c := range []struct{ name, body string }{
+		{"no --body, as in a bare local run", ""},
+		{"a body with no Why section", "## What changed\n- `ca show` prints the Labels.\n"},
+		{"a Why line that Go reads as a link reference, after a no-break space", "## Why\n[a]:\u00a0labels need a show command so Darrell sees them.\n"},
+		{"a details line with a dotted capital I before Why", "<DETA\u0130LS>\n\n## Why\nLabels need a show command so Darrell sees them.\n"},
+		{"a Why heading that ends in a control character", "## Why\x1c\nLabels need a show command so Darrell sees them.\n"},
 	} {
-		t.Run(c.name+" asks nothing, says so and does not block", func(t *testing.T) {
+		t.Run(c.name+" fails the check and asks nothing", func(t *testing.T) {
 			f := purposeFake(t)
 			comment, blocked := commentFiles(t)
-			args := append(jevArgs(t, f.srv, "two-features.diff", "--comment", comment, "--blocked", blocked), c.args...)
-			out := mustJEV(t, args...)
+			body := ""
+			if c.body != "" {
+				body = filepath.Join(t.TempDir(), "body.md")
+				if err := os.WriteFile(body, []byte(c.body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, args := range [][]string{
+				jevArgs(t, f.srv, "two-features.diff", "--comment", comment, "--blocked", blocked, "--body", body),
+				jevArgs(t, f.srv, "two-features.diff", "--body", body),
+			} {
+				out, err := runJEV(t, args...)
+				if !errors.Is(err, jev.ErrNoPurpose) || !strings.Contains(err.Error(), "PR-001") || !strings.Contains(err.Error(), "## Why") {
+					t.Errorf("err = %v, want PR-001 to fail with no stated purpose", err)
+				}
+				if strings.Contains(out, "not asked") || strings.Contains(out, "asking") {
+					t.Errorf("output:\n%s", out)
+				}
+			}
 			if len(f.got) != 0 {
 				t.Errorf("asked %v", f.got)
 			}
-			if !strings.Contains(out, "PR-001 not asked: the pull request states no purpose") || strings.Contains(out, "asking") {
-				t.Errorf("output:\n%s", out)
-			}
-			if body := readComment(t, comment); !strings.Contains(body, "**PR-001 not asked**") || !strings.Contains(body, "does not block") {
-				t.Errorf("comment:\n%s", body)
-			}
-			if _, err := os.Stat(blocked); !os.IsNotExist(err) {
-				t.Error("wrote a blocked file with no purpose")
-			}
-			if _, err := runJEV(t, append(jevArgs(t, f.srv, "two-features.diff"), c.args...)...); err != nil {
-				t.Errorf("a local run with no purpose failed: %v", err)
+			if got := readComment(t, comment); !strings.Contains(got, "no answers this run") || !strings.Contains(got, "This fails the check.") ||
+				!strings.Contains(got, "## Why") || strings.Contains(got, "not asked") {
+				t.Errorf("comment:\n%s", got)
 			}
 		})
 	}
-
-	t.Run("with no purpose the page questions are still asked", func(t *testing.T) {
-		f := purposeFake(t)
-		comment, _ := commentFiles(t)
-		mustJEV(t, jevArgs(t, f.srv, "page-text.diff", "--comment", comment, "--body", "")...)
-		if _, ok := f.got["PR-001"]; ok || len(f.got["PAGE-001"]) != 1 {
-			t.Errorf("asked %v, want the page questions once and no PR-001", f.got)
-		}
-		if body := readComment(t, comment); !strings.Contains(body, "| PAGE-001 v1 |") || !strings.Contains(body, "**PR-001 not asked**") {
-			t.Errorf("comment:\n%s", body)
-		}
-	})
-
-	t.Run("when JEV fails, the comment still says PR-001 was not asked", func(t *testing.T) {
-		srv, _ := fakeJEV(t, http.StatusBadRequest)
-		comment, _ := commentFiles(t)
-		mustJEV(t, jevArgs(t, srv, "page-text.diff", "--comment", comment, "--body", "")...)
-		if body := readComment(t, comment); !strings.Contains(body, "no answers this run") || !strings.Contains(body, "**PR-001 not asked**") {
-			t.Errorf("comment:\n%s", body)
-		}
-	})
 
 	t.Run("a missing body file fails", func(t *testing.T) {
 		f := purposeFake(t)

@@ -83,14 +83,6 @@ func jevCommand(args []string, out *printer) error {
 		out.printf("no question's paths match the diff; nothing sent\n")
 		return nil
 	}
-	if err == nil {
-		for _, id := range req.NoPurpose {
-			out.printf("%s not asked: the pull request states no purpose (no ## Why section with text)\n", id)
-		}
-		if len(req.Asked) == 0 {
-			return writeNotAsked(f, req)
-		}
-	}
 	var res *jev.Result
 	if err == nil {
 		ids := make([]string, len(req.Asked))
@@ -103,7 +95,7 @@ func jevCommand(args []string, out *printer) error {
 		out.printf("asking %s: %s\n", jev.Model, strings.Join(ids, ", "))
 		res, err = jevAsk(f, req)
 		if res != nil {
-			res.Summarized, res.Overridden, res.NoPurpose = req.Summarized, *f.override, req.NoPurpose
+			res.Summarized, res.Overridden = req.Summarized, *f.override
 		}
 	}
 	blocked := jev.Blocked(res)
@@ -129,9 +121,6 @@ func jevCommand(args []string, out *printer) error {
 			err = fmt.Errorf("%s blocks", strings.Join(blocked, ", "))
 		}
 		return err
-	}
-	if res == nil && req != nil {
-		res = &jev.Result{NoPurpose: req.NoPurpose}
 	}
 	body := jev.Comment(res, err)
 	if *f.overrideRemoved {
@@ -175,17 +164,10 @@ func jevRequest(f jevFlags) (*jev.Request, error) {
 		}
 	}
 	req, err := jev.Build(bank, string(diff), string(glossary))
-	if req != nil {
-		req.SetPurpose(jev.Purpose(*f.title, string(body)))
+	if req != nil && err == nil {
+		err = req.SetPurpose(jev.Purpose(*f.title, string(body)))
 	}
 	return req, err
-}
-
-func writeNotAsked(f jevFlags, req *jev.Request) error {
-	if *f.comment == "" {
-		return nil
-	}
-	return os.WriteFile(*f.comment, []byte(jev.Comment(&jev.Result{Model: jev.Model, NoPurpose: req.NoPurpose}, nil)), 0o644)
 }
 
 func jevAsk(f jevFlags, req *jev.Request) (*jev.Result, error) {
