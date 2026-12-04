@@ -52,9 +52,11 @@ internal/page/**/*.html
 internal/page/**/*.tmpl
 
 # testdata/contract.golden holds every contract row, so schema.go and new
-# migrations show there; an applied migration must never change.
+# migrations show there; an applied migration must never change, and
+# internal/store/migrations.sum pins each one's SHA-256.
 [darrell:contract]
 additive:testdata/contract.golden
+additive:internal/store/migrations.sum
 existing:internal/store/migrations/**
 
 [darrell:jev]

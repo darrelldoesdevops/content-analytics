@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"flag"
+	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -21,13 +23,23 @@ var update = flag.Bool("update", false, "rewrite testdata/contract.golden from t
 
 const contractGolden = "../../testdata/contract.golden"
 
-var migrationSums = map[string]string{
-	"20261201T2149-record.sql":          "4f9ed5c4bdeb7de6232a126880e0e7dc22b7da32d0a1195cb48e9cb1ca804db7",
-	"20261201T2317-checkout-visits.sql": "330d30d9544b97b56c59211e57643a053f37566f1ba8ef2442c3a909b1416f05",
-	"20261201T2357-post-types.sql":      "c459fe3206bc299b3660bb9379c311810a7144825fbf98cd7600b66ea6a2f638",
-	"20261202T0148-baseline-types.sql":  "8e608419708b250e419214e33e274a0b892ee7b92a42d9b91810ac85d0e67d1a",
-	"20261202T0153-post-links.sql":      "0dee8db2b9916a35356c25ca41e55643d1f9797850f8d8f97f251c6c397be19e",
-	"20261202T0520-cta-delivery.sql":    "af402a525ef1d12ee641ca60b989cb6657180c14935fdea3fea4c8c78b65fd6c",
+const migrationPins = "migrations.sum"
+
+var pinLine = regexp.MustCompile(`^([0-9a-f]{64})  migrations/(\S+)$`)
+
+func readPins(text string) (map[string]string, error) {
+	sums := map[string]string{}
+	for i, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		m := pinLine.FindStringSubmatch(line)
+		if m == nil {
+			return nil, fmt.Errorf("line %d %q is not shasum -a 256 output for one file in migrations/", i+1, line)
+		}
+		if _, ok := sums[m[2]]; ok {
+			return nil, fmt.Errorf("line %d pins %s again: a migration has one pin, and an applied migration never changes", i+1, m[2])
+		}
+		sums[m[2]] = m[1]
+	}
+	return sums, nil
 }
 
 func storeWithEveryRecordTable(t *testing.T) *sql.DB {
@@ -196,6 +208,14 @@ func TestContractGolden(t *testing.T) {
 }
 
 func TestMigrationsArePinned(t *testing.T) {
+	text, err := os.ReadFile(migrationPins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrationSums, err := readPins(string(text))
+	if err != nil {
+		t.Fatalf("%s: %v", migrationPins, err)
+	}
 	seen := map[string]bool{}
 	for _, m := range migrations {
 		seen[m.name] = true
@@ -204,7 +224,7 @@ func TestMigrationsArePinned(t *testing.T) {
 		pinned, ok := migrationSums[m.name]
 		switch {
 		case !ok:
-			t.Errorf("migration %s is not pinned: add %q: %q to migrationSums", m.name, m.name, got)
+			t.Errorf("migration %s is not pinned: in internal/store run shasum -a 256 migrations/%s >> %s", m.name, m.name, migrationPins)
 		case got != pinned:
 			t.Errorf("migration %s changed (sha256 %s, pinned %s): stores that applied it keep the old one; add a new migration file instead", m.name, got, pinned)
 		}
@@ -213,5 +233,23 @@ func TestMigrationsArePinned(t *testing.T) {
 		if !seen[name] {
 			t.Errorf("migration %s is pinned but gone: an applied migration was removed", name)
 		}
+	}
+}
+
+func TestReadPinsRefusesASecondPin(t *testing.T) {
+	a := strings.Repeat("a", 64)
+	b := strings.Repeat("b", 64)
+	for name, text := range map[string]string{
+		"a second pin for one migration":   a + "  migrations/20261203T0905-made-up.sql\n" + b + "  migrations/20261203T0905-made-up.sql\n",
+		"a line that is not shasum output": a + " 20261203T0905-made-up.sql\n",
+		"an empty line":                    a + "  migrations/20261203T0905-made-up.sql\n\n",
+	} {
+		if _, err := readPins(text); err == nil {
+			t.Errorf("%s: readPins took it", name)
+		}
+	}
+	got, err := readPins(a + "  migrations/20261203T0905-made-up.sql\n")
+	if err != nil || got["20261203T0905-made-up.sql"] != a {
+		t.Errorf("readPins = %v, %v", got, err)
 	}
 }
