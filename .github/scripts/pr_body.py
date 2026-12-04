@@ -5,9 +5,11 @@ import sys
 
 HEADINGS = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
 REQUIRED = ["Why", "What changed", "Verification"]
-WORD = re.compile(r"<[^>]*>|&(?:[A-Za-z]+|#\d+);|([^\W_]+)")
+WORD = re.compile(r"<[^>]*>|&(?:[A-Za-z]+|#\d+|#x[\dA-F]+);|(?:https?://|www\.)\S*|\b(?:TBD|TODO|N/A)\b|([^\W_]+)", re.I)
 WHY_WORDS = 3
-HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S[^\n]*$", re.S | re.M)
+HIDDEN_START = re.compile(r"(`+)|<!--|<\?|<!\[CDATA\[|<![A-Za-z]")
+HIDDEN_END = {"<!--": "-->", "<?": "?>", "<![CDATA[": "]]>"}
+LINK_REF = re.compile(r" {0,3}\[[^\]\n]+\]:[ \t]*\S")
 MAX_LINES = 40
 PROSE = ["Why", "What changed"]
 MAX_WORDS = 25
@@ -37,19 +39,65 @@ def sentences(lines):
             yield words, re.sub(r"\0(\d+)\0", lambda m: saved[int(m[1])], sentence)
 
 
+def fence_after(fence, line):
+    stripped = line.lstrip(" ")
+    if fence:
+        return "" if stripped.startswith(fence) and not stripped.strip(fence[0] + " \t") else fence
+    if stripped.startswith(("```", "~~~")):
+        return stripped[: len(stripped) - len(stripped.lstrip(stripped[0]))]
+    return ""
+
+
+def shown(body):
+    """Drop what GitHub hides, outside fences and code spans, as internal/jev/purpose.go does."""
+    body = body.replace("\r\n", "\n")
+    out, fence, start, i = [], "", True, 0
+    while i < len(body):
+        if body[i] == "\n":
+            out.append("\n")
+            i, start = i + 1, True
+            continue
+        eol = body.find("\n", i)
+        eol = len(body) if eol < 0 else eol
+        line = body[i:eol]
+        if start:
+            start = False
+            after = fence_after(fence, line)
+            if fence or after:
+                fence = after
+                out.append(line)
+                i = eol
+                continue
+            if LINK_REF.match(line):
+                i = eol
+                continue
+        m = HIDDEN_START.search(line)
+        if not m:
+            out.append(line)
+            i = eol
+            continue
+        if m[1]:
+            end = next((m.end() + r.end() for r in re.finditer("`+", line[m.end():]) if len(r[0]) == len(m[1])), m.end())
+            out.append(line[:end])
+            i += end
+            continue
+        out.append(line[: m.start()])
+        closer = HIDDEN_END.get(m[0], ">")
+        end = body.find(closer, i + m.end())
+        if end < 0:
+            break
+        i = end + len(closer)
+    return "".join(out)
+
+
 def problems(body):
-    body = HIDDEN.sub("", body.replace("\r\n", "\n")).rstrip()
+    body = shown(body).rstrip()
     found, sections, current, evidence, prose = [], {}, None, [], {}
     out, visible, fence, depth = [], 0, "", 0
     for text in body.split("\n") if body else []:
-        stripped = text.lstrip(" ")
-        in_fence, opens_fence = bool(fence), False
-        if fence:
-            if stripped.startswith(fence) and not stripped.strip(fence[0] + " \t"):
-                fence = ""
-        elif stripped.startswith(("```", "~~~")):
-            fence = stripped[: len(stripped) - len(stripped.lstrip(stripped[0]))]
-            opens_fence = True
+        in_fence = bool(fence)
+        fence = fence_after(fence, text)
+        opens_fence = not in_fence and bool(fence)
         lower = text.strip().lower()
         in_details = depth > 0
         if not in_fence and not opens_fence:

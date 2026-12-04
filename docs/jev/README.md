@@ -28,7 +28,7 @@ One request per pull request goes to `jev-latest` for the advisory questions: th
 | A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` | Fails |
 | 0 or 1 `violation`; `not_applicable` and `insufficient_context` never count | Passes |
 | The pull request has the `jev-override` label (Darrell sets it, then re-runs the check) | Passes; the comment says it was overridden, to count as a possible false block |
-| New commits arrive while `jev-override` is set | The workflow removes the label and the comment says so; it must be set again for the new code |
+| New commits arrive, or the pull request is reopened, while `jev-override` is set | The next run removes the label and the comment says so; it must be set again |
 | No key, or JEV errors | Passes with a warning; the comment gives the reason |
 | A possible secret, a broken question bank, or the tool fails to build or run | Fails |
 
@@ -47,7 +47,7 @@ A question earns a blocking role only by the bar in [Which questions JEV answers
 
 ## Stated purpose
 
-`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without what GitHub hides: comments, an unclosed comment and `[//]: # (...)` lines. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited. An edit can cancel the run for new commits before that run removes `jev-override`. So an edit run keeps the label only when it was set after the head commit first reached GitHub (its earliest workflow run); otherwise it removes it, as new commits do (`tools/jev/override.sh`).
+`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without what GitHub hides outside code: comments, `<?...?>`, `<!DOCTYPE ...>`, `<![CDATA[...]]>` and `[//]: # (...)` lines. Why ends at the next `## ` heading outside fenced blocks and `<details>`, as the `pr-body` check reads it. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited, and an edit can cancel the run for new commits. So every run keeps `jev-override` only when it was set after the head commit became the head: the latest `jev opened`, `jev synchronize` or `jev reopened` run for it, named by the workflow's `run-name` (`tools/jev/override.sh`).
 
 | Body | `PR-001` |
 |---|---|

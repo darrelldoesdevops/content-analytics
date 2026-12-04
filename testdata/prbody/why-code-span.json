@@ -1,0 +1,8 @@
+{
+  "action": "edited",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "body": "## Why\nThe body check should ignore hidden comments.\n\n## What changed\n- The check now strips `<!--` comments before it counts words.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}

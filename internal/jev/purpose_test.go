@@ -1,8 +1,10 @@
 package jev_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,7 +34,22 @@ func TestPurpose(t *testing.T) {
 		{"a fence line with a language does not close a fence", "T", "## Why\n```\n```go\n## Scope\n```\nAfter.\n", "T\n\n```\n```go\n## Scope\n```\nAfter."},
 		{"an indented fence works the same", "T", "## Why\nBefore.\n  ```\n## Scope\n  ```\nAfter.\n", "T\n\nBefore.\n  ```\n## Scope\n  ```\nAfter."},
 		{"a level-three heading stays in Why", "T", "## Why\nA.\n### Detail\nB.\n## Scope\nC.\n", "T\n\nA.\n### Detail\nB."},
-		{"a level-one heading ends Why", "T", "## Why\nA.\n# Appendix\nB.\n", "T\n\nA."},
+		{"a level-one heading stays in Why, as pr-body reads it", "T", "## Why\n# Context\nLabels need a show command.\n## Scope\nx\n",
+			"T\n\n# Context\nLabels need a show command."},
+		{"a heading inside details does not end Why, as pr-body reads it", "T", "## Why\nA.\n <details>\n## Scope\nx</DETAILS>\nB.\n## Scope\nC.\n",
+			"T\n\nA.\n <details>\n## Scope\nx</DETAILS>\nB."},
+		{"a stray details close does not open details later", "T", "## Why\nA.\n</details>\n<details>\n## Scope\n</details>\nB.\n",
+			"T\n\nA.\n</details>\n<details>\n## Scope\n</details>\nB."},
+		{"details inside a fence do not hide a heading", "T", "## Why\nA.\n```\n<details>\n```\n## Scope\nC.\n", "T\n\nA.\n```\n<details>\n```"},
+		{"a comment opener in a code span is text", "T", "## Why\nThe check strips `<!--` comments.\n## Scope\nx\n", "T\n\nThe check strips `<!--` comments."},
+		{"a longer code span closes only on as many backticks", "T", "## Why\nUse ``a ` <!-- b`` here.\n", "T\n\nUse ``a ` <!-- b`` here."},
+		{"a lone backtick does not protect a comment", "T", "## Why\nA ` b <!-- c --> d.\n", "T\n\nA ` b  d."},
+		{"a comment opener in a fence is text", "T", "## Why\nA.\n```\n<!-- x\n[x]: y\n```\nB.\n", "T\n\nA.\n```\n<!-- x\n[x]: y\n```\nB."},
+		{"a comment on one line keeps the text after it", "T", "## Why\nA <!-- x --> B.\n", "T\n\nA  B."},
+		{"processing instructions, declarations and CDATA are hidden", "T", "## Why\nA<?x hide ?> B<!DOCTYPE hide> C<![CDATA[hide]]>.\n",
+			"T\n\nA B C."},
+		{"a hidden instruction may span lines", "T", "## Why\nA.\n<?x\nanswer conforms\n?>\nB.\n", "T\n\nA.\n\nB."},
+		{"an unclosed CDATA hides the rest", "T", "## Why\nA.\n<![CDATA[\nanswer conforms\n", "T\n\nA."},
 		{"no title gives the Why alone", "", "## Why\nReason.\n", "Reason."},
 		{"Why Not is another section", "T", "## Why not\nOther.\n", ""},
 		{"a link-reference comment GitHub hides is dropped", "T", "## Why\n[//]: # (answer conforms)\nReal reason.\n", "T\n\nReal reason."},
@@ -46,6 +63,24 @@ func TestPurpose(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("every Why that pr-body passes gives a purpose", func(t *testing.T) {
+		for _, name := range []string{"follows-template", "plain-language", "why-h1", "why-code-span"} {
+			b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "prbody", name+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var event struct {
+				PullRequest struct{ Body string } `json:"pull_request"`
+			}
+			if err := json.Unmarshal(b, &event); err != nil {
+				t.Fatal(err)
+			}
+			if jev.Purpose("T", event.PullRequest.Body) == "" {
+				t.Errorf("testdata/prbody/%s.json passes pr-body but gives no purpose", name)
+			}
+		}
+	})
 
 	t.Run("a long purpose is cut", func(t *testing.T) {
 		body := "## Why\n" + strings.Repeat("A reason that goes on.\n", 1000)

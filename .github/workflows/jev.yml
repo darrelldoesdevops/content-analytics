@@ -1,4 +1,5 @@
 name: jev
+run-name: 'jev ${{ github.event.action }} #${{ github.event.pull_request.number }}'
 
 on:
   pull_request:
@@ -23,15 +24,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Read the jev-override label now; new commits remove it, even when an edit cancelled their run; a re-run keeps it
+      - name: Read the jev-override label now; it covers the head commit only when set after that commit became the head
         id: label
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
-          ATTEMPT: ${{ github.run_attempt }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: tools/jev/override.sh
       - name: Ask JEV the questions whose paths the diff touches

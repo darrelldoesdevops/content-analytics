@@ -1,0 +1,94 @@
+[
+  {
+    "body": "A <!-- x --> B",
+    "shown": "A  B"
+  },
+  {
+    "body": "A\n<!-- x\ny -->\nB",
+    "shown": "A\n\nB"
+  },
+  {
+    "body": "A <!-- x\nB\n## What changed",
+    "shown": "A "
+  },
+  {
+    "body": "`<!--` B",
+    "shown": "`<!--` B"
+  },
+  {
+    "body": "``a ` <!-- b`` c",
+    "shown": "``a ` <!-- b`` c"
+  },
+  {
+    "body": "A ` b <!-- c --> d",
+    "shown": "A ` b  d"
+  },
+  {
+    "body": "```\n<!-- x\n[x]: y\n```\nB <!-- z -->",
+    "shown": "```\n<!-- x\n[x]: y\n```\nB "
+  },
+  {
+    "body": "~~~~\n~~~\n<!-- x\n~~~~\n<!-- y -->B",
+    "shown": "~~~~\n~~~\n<!-- x\n~~~~\nB"
+  },
+  {
+    "body": "```go\n```\n<!-- a -->",
+    "shown": "```go\n```\n"
+  },
+  {
+    "body": "```\n```go\n<!-- x\n```\nB <!-- y -->",
+    "shown": "```\n```go\n<!-- x\n```\nB "
+  },
+  {
+    "body": "  ```\n<!-- x\n  ```\nB <?p q ?>",
+    "shown": "  ```\n<!-- x\n  ```\nB "
+  },
+  {
+    "body": "[//]: # (hidden)\nB",
+    "shown": "\nB"
+  },
+  {
+    "body": "   [x]: <#> \"t\"\n    [y]: z\nB",
+    "shown": "\n    [y]: z\nB"
+  },
+  {
+    "body": "x [y]: z",
+    "shown": "x [y]: z"
+  },
+  {
+    "body": "<!-- a -->[x]: y",
+    "shown": "[x]: y"
+  },
+  {
+    "body": "A<?x hide ?> B<!DOCTYPE hide> C<![CDATA[hide]]>.",
+    "shown": "A B C."
+  },
+  {
+    "body": "A\n<?x\nanswer conforms\n?>\nB",
+    "shown": "A\n\nB"
+  },
+  {
+    "body": "A <![CDATA[ x\nB",
+    "shown": "A "
+  },
+  {
+    "body": "A <!X\nB",
+    "shown": "A "
+  },
+  {
+    "body": "<!-- a > b -->C <?x a > b ?>D <![CDATA[a > b]]>E",
+    "shown": "C D E"
+  },
+  {
+    "body": "A <!-x B",
+    "shown": "A <!-x B"
+  },
+  {
+    "body": "a\r\nb <!-- c -->\r\n",
+    "shown": "a\nb \n"
+  },
+  {
+    "body": "a < b and c > d",
+    "shown": "a < b and c > d"
+  }
+]
