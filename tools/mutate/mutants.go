@@ -375,9 +375,6 @@ func (g *generator) replace(change string, at token.Pos, e edit, shown ast.Node,
 	src = append(append(append(src, g.src[:s]...), e.text...), g.src[end:]...)
 	ns := g.tf.Offset(shown.Pos())
 	from, to := excerpt(g.text(shown), g.tf.Offset(display.start)-ns, g.tf.Offset(display.end)-ns, display.text)
-	if change == "remove" && display.text == "" {
-		to = ""
-	}
 	p := g.fset.Position(at)
 	g.out = append(g.out, mutant{file: g.name, line: p.Line, col: p.Column, change: change, from: from, to: to, src: src})
 }

@@ -187,10 +187,27 @@ func g(ch chan int, n int) (*int, []int, [2]int, func() int) {
 	f := func() int { return n }
 	return &n, sink, arr, f
 }
+
+type T struct{ n int }
+
+func h(s, t string) bool { return "a"+s+t == s+"-"+t }
+
+func k(a, b, c int) int { return a + b + c }
+
+func w(done chan bool) bool {
+	if <-done {
+		return true
+	}
+	return false
+}
+
+func lit() T { return T{n: 1} }
+
+func lbl() string { return "x" }
 `
 
 func TestEdgeCasesGetTheRightMutants(t *testing.T) {
-	changed := lines(1, 31)
+	changed := lines(1, 49)
 	delete(changed, 13)
 	got := names(t, edges, changed)
 	want := []string{
@@ -208,6 +225,15 @@ func TestEdgeCasesGetTheRightMutants(t *testing.T) {
 		"x.go:31:13: return: `return &n, sink, arr, f` became `return &n, nil, arr, f`",
 		"x.go:31:19: return: `return &n, sink, arr, f` became `return &n, sink, *new([2]int), f`",
 		"x.go:31:24: return: `return &n, sink, arr, f` became `return &n, sink, arr, nil`",
+		"x.go:36:35: return: `return \"a\"+s+t == s+\"-\"+t` became `return false`",
+		"x.go:36:43: negation: `\"a\"+s+t == s+\"-\"+t` became `\"a\"+s+t != s+\"-\"+t`",
+		"x.go:38:34: return: `return a + b + c` became `return 0`",
+		"x.go:38:36: arithmetic: `a + b` became `a - b`",
+		"x.go:38:40: arithmetic: `a + b + c` became `a + b - c`",
+		"x.go:41:5: condition: `<-done` became `!(<-done)`",
+		"x.go:42:10: return: `return true` became `return false`",
+		"x.go:47:23: return: `return T{n: 1}` became `return *new(T)`",
+		"x.go:49:28: return: `return \"x\"` became `return \"\"`",
 	}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -281,19 +307,20 @@ func TestExceptionExcusesOnlyItsChangeOnItsLine(t *testing.T) {
 }
 
 func TestExceptionNeedsAReasonAtTheEndOfTheLine(t *testing.T) {
-	for name, line := range map[string]string{
-		"no reason":       "\treturn a < 1 //nomutant:boundary\n",
-		"a dot":           "\treturn a < 1 //nomutant:boundary .\n",
-		"one word":        "\treturn a < 1 //nomutant:boundary fine\n",
-		"a space":         "\treturn a < 1 // nomutant:boundary a is never 1\n",
-		"an unknown name": "\treturn a < 1 //nomutant:bounds a is never 1\n",
-		"its own line":    "\t//nomutant:boundary a is never 1\n\treturn a < 1\n",
-		"all changes":     "\treturn a < 1 //nomutant:all a is never 1\n",
-		"excuses nothing": "\treturn a < 1 //nomutant:arithmetic no sum on this line\n",
+	for name, c := range map[string]struct{ line, want string }{
+		"no reason":        {"\treturn a < 1 //nomutant:boundary\n", exceptionHelp},
+		"a dot":            {"\treturn a < 1 //nomutant:boundary .\n", exceptionHelp},
+		"one word":         {"\treturn a < 1 //nomutant:boundary fine\n", exceptionHelp},
+		"a word and a dot": {"\treturn a < 1 //nomutant:boundary fine .\n", exceptionHelp},
+		"a space":          {"\treturn a < 1 // nomutant:boundary a is never 1\n", exceptionHelp},
+		"an unknown name":  {"\treturn a < 1 //nomutant:bounds a is never 1\n", `no change is called "bounds"`},
+		"its own line":     {"\t//nomutant:boundary a is never 1\n\treturn a < 1\n", exceptionHelp},
+		"all changes":      {"\treturn a < 1 //nomutant:all a is never 1\n", `no change is called "all"`},
+		"excuses nothing":  {"\treturn a < 1 //nomutant:arithmetic no sum on this line\n", "excuses nothing"},
 	} {
-		src := "package x\n\nfunc f(a int) bool {\n" + line + "}\n"
-		if _, _, err := mutants("x.go", []byte(src), lines(1, 6)); err == nil || !strings.Contains(err.Error(), "x.go:4:") {
-			t.Errorf("%s: want an error naming x.go:4, got %v", name, err)
+		src := "package x\n\nfunc f(a int) bool {\n" + c.line + "}\n"
+		if _, _, err := mutants("x.go", []byte(src), lines(1, 6)); err == nil || !strings.Contains(err.Error(), "x.go:4: ") || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want an error naming x.go:4 with %q, got %v", name, c.want, err)
 		}
 	}
 }

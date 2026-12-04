@@ -37,12 +37,36 @@ func TestSuiteRunsOnlyLinesItsTestsRan(t *testing.T) {
 }
 
 func TestSuiteRefusesABadProfile(t *testing.T) {
-	profile := filepath.Join(t.TempDir(), "profile")
-	if err := os.WriteFile(profile, []byte("mode: set\nexample.com/m/a.go:three\n"), 0o600); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"no positions": "mode: set\nexample.com/m/a.go:three\n",
+		"no colon":     "mode: set\n3.20,5.2 1 1\n",
+	} {
+		profile := filepath.Join(dir, name)
+		if err := os.WriteFile(profile, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := (&suite{blocks: map[string][]block{}}).read(profile); err == nil {
+			t.Errorf("a profile with %s was read", name)
+		}
 	}
-	if err := (&suite{blocks: map[string][]block{}}).read(profile); err == nil {
-		t.Error("a profile line with no positions was read")
+	if err := (&suite{blocks: map[string][]block{}}).read(filepath.Join(dir, "missing")); err == nil {
+		t.Error("a missing profile was read")
+	}
+}
+
+func TestBlockContainsItsEdgesOnly(t *testing.T) {
+	b := block{startLine: 3, startCol: 5, endLine: 5, endCol: 10}
+	for _, c := range []struct {
+		line, col int
+		in        bool
+	}{
+		{3, 5, true}, {3, 4, false}, {3, 99, true}, {4, 1, true}, {5, 1, true}, {5, 10, true}, {5, 11, false},
+		{2, 99, false}, {6, 1, false},
+	} {
+		if got := b.contains(c.line, c.col); got != c.in {
+			t.Errorf("contains(%d, %d) = %v, want %v", c.line, c.col, got, c.in)
+		}
 	}
 }
 

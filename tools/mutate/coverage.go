@@ -34,9 +34,12 @@ func (s *suite) read(profile string) error {
 	scan := bufio.NewScanner(f)
 	for scan.Scan() {
 		line := scan.Text()
-		i := strings.LastIndexByte(line, ':')
-		if strings.HasPrefix(line, "mode:") || i < 0 {
+		if strings.HasPrefix(line, "mode:") {
 			continue
+		}
+		i := strings.LastIndexByte(line, ':')
+		if i < 0 {
+			return fmt.Errorf("%s: %q is not a coverage line", profile, line)
 		}
 		var b block
 		var statements int
