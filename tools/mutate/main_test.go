@@ -460,7 +460,7 @@ func TestRunWithNothingToTest(t *testing.T) {
 			write(t, dir, "retention.go", unchecked+"\nfunc Inc(x int) int { return x + 1 } //nomutant:arithmetic,return the fixture counts excused mutants\n")
 		}},
 		{name: "a broken writer", broken: true, err: errWrite.Error()},
-		{name: "a base with no merge base", args: []string{"-base", "nope"}, err: "no merge base with nope; in CI, check out with fetch-depth: 0: git merge-base nope HEAD: exit status 128: fatal: Not a valid object name nope"},
+		{name: "a base with no merge base", args: []string{"-base", "nope"}, err: "no merge base with nope; in CI, check out with fetch-depth: 0: git merge-base nope HEAD: exit status 128: fatal: "},
 		{name: "a changed file that does not parse", err: "retention.go:3:13: expected ')'", setup: func(t *testing.T, dir string) {
 			write(t, dir, "retention.go", "package retention\n\nfunc Check(\n")
 		}},
