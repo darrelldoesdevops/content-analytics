@@ -257,8 +257,11 @@ func readLocked(data, piece string, e raw.Entry, nums content.Numbers, push bool
 		return err
 	}
 	for m := range nums.All() {
-		if !platform.Has(m) {
+		switch {
+		case !platform.Has(m):
 			out.printf("note: %s is not listed for %s; it is kept anyway\n", m, platform)
+		case !p.Has(m):
+			out.printf("note: %s is not listed for %s %s Posts; it is kept anyway\n", m, platform, p.Type)
 		}
 	}
 	warnJustBeforeDue(out, p, e)

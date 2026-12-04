@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,7 @@ type response struct {
 	Types    []typeReport      `json:"types,omitempty"`
 	Account  json.RawMessage   `json:"account,omitempty"`
 	History  []history         `json:"history,omitempty"`
+	Live     []history         `json:"live,omitempty"`
 	Polls    []json.RawMessage `json:"polls,omitempty"`
 	Failures []failure         `json:"failures,omitempty"`
 }
@@ -147,23 +150,8 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 
 	types := map[string]content.PostType{}
 	for _, t := range r.Types {
-		rep, err := reportIn(t.Report)
-		if err != nil {
-			return raw.Collected{}, err
-		}
-		ti, vi := rep.column("creatorContentType"), rep.column("views")
-		if ti < 0 || vi < 0 {
-			return raw.Collected{}, fmt.Errorf("the type report of %s lacks creatorContentType or views", t.Video)
-		}
-		most := -1.0
-		for _, row := range rep.Rows {
-			views, err := rep.number(row, vi)
-			if err != nil {
-				return raw.Collected{}, err
-			}
-			if views > most {
-				most, types[t.Video] = views, postType(rep.text(row, ti))
-			}
+		if types[t.Video], err = typeIn(t.Report); err != nil {
+			return raw.Collected{}, fmt.Errorf("the type report of %s: %w", t.Video, err)
 		}
 	}
 
@@ -194,6 +182,11 @@ func Parse(b []byte, path string) (raw.Collected, error) {
 		}
 		c.Reads = append(c.Reads, reads...)
 	}
+	for _, l := range r.Live {
+		if c.Reads, err = addConcurrents(c.Reads, l, at, path, arrived); err != nil {
+			return raw.Collected{}, fmt.Errorf("the concurrent viewers of %s: %w", l.Video, err)
+		}
+	}
 
 	for _, body := range r.Polls {
 		reads, err := polls(body, at, path)
@@ -221,6 +214,71 @@ var summed = map[string]content.Metric{
 var averaged = map[string]content.Metric{
 	"averageViewDuration":   "average_watch_seconds",
 	"averageViewPercentage": "average_percentage_viewed",
+}
+
+func typeIn(b json.RawMessage) (content.PostType, error) {
+	rep, err := reportIn(b)
+	if err != nil {
+		return "", err
+	}
+	ti, vi := rep.column("creatorContentType"), rep.column("views")
+	if ti < 0 || vi < 0 {
+		return "", fmt.Errorf("no creatorContentType or views column")
+	}
+	most, typ := -1.0, content.PostType("")
+	for _, row := range rep.Rows {
+		views, err := rep.number(row, vi)
+		if err != nil {
+			return "", err
+		}
+		if views > most {
+			most, typ = views, postType(rep.text(row, ti))
+		}
+	}
+	return typ, nil
+}
+
+var concurrentMetrics = map[string]content.Metric{
+	"peakConcurrentViewers":    "peak_concurrent_viewers",
+	"averageConcurrentViewers": "average_concurrent_viewers",
+}
+
+func concurrents(b json.RawMessage) (content.Numbers, []string, error) {
+	var n content.Numbers
+	rep, err := reportIn(b)
+	if err != nil {
+		return n, nil, err
+	}
+	if len(rep.Rows) == 0 {
+		return n, []string{"Google sent no minutes"}, nil
+	}
+	var missing []string
+	for _, name := range slices.Sorted(maps.Keys(concurrentMetrics)) {
+		col := rep.column(name)
+		if col < 0 {
+			missing = append(missing, name+" is not in the report")
+			continue
+		}
+		var sum, peak float64
+		read := true
+		for _, row := range rep.Rows {
+			v, err := rep.number(row, col)
+			if err != nil {
+				read = false
+				break
+			}
+			sum, peak = sum+v, max(peak, v)
+		}
+		switch {
+		case !read:
+			missing = append(missing, name+" is not a number in every minute")
+		case name == "peakConcurrentViewers":
+			n.Set(concurrentMetrics[name], peak)
+		default:
+			n.Set(concurrentMetrics[name], math.Round(sum/float64(len(rep.Rows))*100)/100)
+		}
+	}
+	return n, missing, nil
 }
 
 func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, error) {
@@ -302,6 +360,37 @@ func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, erro
 		out = append(out, raw.Read{Path: path, URL: WatchURL(h.Video), ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API, Numbers: n})
 	}
 	return out, nil
+}
+
+func addConcurrents(reads []raw.Read, l history, at time.Time, path, arrived string) ([]raw.Read, error) {
+	published, err := time.Parse(time.RFC3339, l.PublishedAt)
+	if err != nil {
+		return nil, fmt.Errorf("published_at: %w", err)
+	}
+	live, _, err := concurrents(l.Report)
+	if err != nil || live.Len() == 0 {
+		return reads, err
+	}
+	link := WatchURL(l.Video)
+	for _, c := range content.CheckIns {
+		through := throughDay(c.SpanFrom(published).Due)
+		asOf := content.EndOfDay(through)
+		if c.ViewsOnly || !inWindow(through, at) {
+			continue
+		}
+		i := slices.IndexFunc(reads, func(r raw.Read) bool { return r.URL == link && r.AsOf.Equal(asOf) })
+		if i < 0 {
+			if arrived == "" || date(through) > arrived {
+				continue
+			}
+			reads = append(reads, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API})
+			i = len(reads) - 1
+		}
+		for metric, v := range live.All() {
+			reads[i].Numbers.Set(metric, v)
+		}
+	}
+	return reads, nil
 }
 
 func lastDay(account json.RawMessage) (string, error) {

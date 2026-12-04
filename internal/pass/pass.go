@@ -350,7 +350,7 @@ func DueReads(set raw.Set, platforms []content.Platform, now time.Time) []Due {
 func served(obs []content.Observation, c content.CheckIn) bool {
 	missing := false
 	for _, o := range obs {
-		if o.CheckIn.Name != c.Name {
+		if o.CheckIn.Name != c.Name || content.TypeLimited(o.Metric) {
 			continue
 		}
 		if o.Status == content.Read && o.Number.Source != content.Manual {

@@ -10,8 +10,23 @@
 //     developers.google.com/youtube/analytics/dimensions lists SHORTS,
 //     VIDEO_ON_DEMAND and LIVE_STREAM, which the API returns as shorts,
 //     videoOnDemand and liveStream, so either form is read); the account's
-//     daily views, watch minutes and net subscribers; and the daily history of
-//     every Post whose Check-in fell due in the last two weeks.
+//     daily views, watch minutes and net subscribers; the daily history of
+//     every Post whose Check-in fell due in the last two weeks; and, for each
+//     live Post whose 7d or 28d Check-in is among them, its peak and average
+//     concurrent viewers, from the "Concurrent viewers (for livestreams)"
+//     report (one video, metrics averageConcurrentViewers and
+//     peakConcurrentViewers), as of that Check-in's day. The report is asked
+//     by livestreamPosition, one row per minute of the stream: without that
+//     dimension Google answers HTTP 500, though the docs allow it. So the peak
+//     is the highest minute's peak, and the average is the mean of YouTube's
+//     per-minute averages, each minute weighted the same. It is not YouTube's
+//     own whole-stream average, which the API does not return. A minute that
+//     lacks a number leaves that number missing, and no minutes leave both
+//     missing; Log and the archived response say why. They join the
+//     Check-in's daily read, or, when its history report failed, wait until
+//     that day has arrived, as Analytics data comes 2 to 3 days late. Only
+//     live Posts have them (content.TypeLimited), so the pass never counts
+//     them as the Check-in's read, and the poll still runs.
 //
 // Each Analytics query is one documented channel report
 // (developers.google.com/youtube/analytics/channel_reports). A report Google
@@ -68,14 +83,15 @@ func init() { raw.RegisterParser(Source, Parse) }
 // Collector reads one channel. The URLs default to Google's; tests and the
 // verification build point them at a made-up server. Log gets one line per
 // Analytics report that failed, naming its dimensions and metrics. Typed
-// names the videos whose type is already known; nil asks for every video's.
+// gives the type of each video whose type is already known; nil asks for
+// every video's.
 type Collector struct {
 	TokenURL     string
 	DataURL      string
 	AnalyticsURL string
 	HTTP         *http.Client
 	Log          io.Writer
-	Typed        func() (map[string]bool, error)
+	Typed        func() (map[string]content.PostType, error)
 
 	root    string
 	access  string
@@ -100,14 +116,14 @@ func New(root string) (*Collector, error) {
 }
 
 // TypedIn is a Typed that reads the store in dataDir.
-func TypedIn(dataDir string) func() (map[string]bool, error) {
-	return func() (map[string]bool, error) {
+func TypedIn(dataDir string) func() (map[string]content.PostType, error) {
+	return func() (map[string]content.PostType, error) {
 		db, err := store.Open(dataDir)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = db.Close() }()
-		return store.TypedListings(db, content.YouTube)
+		return store.ListedTypes(db, content.YouTube)
 	}
 }
 
@@ -157,14 +173,14 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 	}
 
 	today := dayOf(now)
-	typed := map[string]bool{}
+	typed := map[string]content.PostType{}
 	if c.Typed != nil {
 		if typed, err = c.Typed(); err != nil {
 			return pass.Response{}, fmt.Errorf("reading which videos have a type: %w", err)
 		}
 	}
 	for _, v := range videos {
-		if typed[v.id] {
+		if typed[v.id] != "" {
 			continue
 		}
 		body, ok, err := c.tryReport(now, &r, url.Values{
@@ -176,6 +192,9 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		}
 		if ok {
 			r.Types = append(r.Types, typeReport{Video: v.id, Report: body})
+			if typed[v.id], err = typeIn(body); err != nil {
+				return pass.Response{}, fmt.Errorf("the type report of %s: %w", v.id, err)
+			}
 		}
 	}
 
@@ -189,7 +208,7 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 	}
 
 	for _, v := range videos {
-		last, ok := lastWanted(v.published, now)
+		last, ok := lastWanted(v.published, now, false)
 		if !ok {
 			continue
 		}
@@ -204,6 +223,36 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		if ok {
 			r.History = append(r.History, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
 		}
+	}
+
+	for _, v := range videos {
+		last, ok := lastWanted(v.published, now, true)
+		if typed[v.id] != content.Live || !ok {
+			continue
+		}
+		q := url.Values{
+			"startDate": {date(dayOf(v.published))}, "endDate": {date(last)},
+			"dimensions": {"livestreamPosition"}, "metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==" + v.id},
+		}
+		name := reportName(q) + " filters=" + q.Get("filters")
+		body, err := c.report(now, q)
+		var skip *pass.SkipError
+		if errors.As(err, &skip) {
+			return pass.Response{}, err
+		}
+		if err != nil {
+			c.fail(&r, name, err.Error())
+			continue
+		}
+		_, missing, err := concurrents(body)
+		if err != nil {
+			c.fail(&r, name, err.Error())
+			continue
+		}
+		for _, reason := range missing {
+			c.fail(&r, name, reason)
+		}
+		r.Live = append(r.Live, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
 	}
 	return encode("list.json", r)
 }
@@ -251,12 +300,20 @@ func (c *Collector) tryReport(now time.Time, r *response, q url.Values) (json.Ra
 	if err == nil || errors.As(err, &skip) {
 		return body, err == nil, err
 	}
-	f := failure{Report: "dimensions=" + q.Get("dimensions") + " metrics=" + q.Get("metrics"), Error: err.Error()}
+	c.fail(r, reportName(q), err.Error())
+	return nil, false, nil
+}
+
+func reportName(q url.Values) string {
+	return "dimensions=" + q.Get("dimensions") + " metrics=" + q.Get("metrics")
+}
+
+func (c *Collector) fail(r *response, report, reason string) {
+	f := failure{Report: report, Error: reason}
 	if !slices.Contains(r.Failures, f) {
 		r.Failures = append(r.Failures, f)
 		_, _ = fmt.Fprintf(c.Log, "youtube: the Analytics report %s failed, so its numbers are not read this pass: %s\n", f.Report, f.Error)
 	}
-	return nil, false, nil
 }
 
 func (c *Collector) report(now time.Time, q url.Values) (json.RawMessage, error) {
@@ -337,9 +394,12 @@ func inWindow(through, now time.Time) bool {
 	return through.Before(today) && !through.Before(today.AddDate(0, 0, -historyDays))
 }
 
-func lastWanted(published, now time.Time) (time.Time, bool) {
+func lastWanted(published, now time.Time, judgedFully bool) (time.Time, bool) {
 	var last time.Time
 	for _, c := range content.CheckIns {
+		if judgedFully && c.ViewsOnly {
+			continue
+		}
 		if d := throughDay(c.SpanFrom(published).Due); inWindow(d, now) && d.After(last) {
 			last = d
 		}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
+	"github.com/darrelldoesdevops/content-analytics/internal/raw"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
@@ -61,6 +62,40 @@ func TestBaselinesByPostType(t *testing.T) {
 		want(t, views("youtubeLive0000008"), "baseline_type", "live", "baseline", 300, "multiple", 3)
 		want(t, views("youtubeUnkn0000007"), "baseline_type", nil, "baseline_type_missing", "type unknown", "baseline", 350, "baseline_posts", 6)
 	})
+}
+
+func TestLiveOnlyNumberTypedForAShortGetsANote(t *testing.T) {
+	jan10 := time.Date(2026, 1, 10, 9, 0, 0, 0, content.Pacific)
+	published := jan10.AddDate(0, 0, -3)
+	var listed []raw.Listed
+	for key, typ := range map[string]content.PostType{"Shrt0000006": content.Short, "Live0000008": content.Live, "Unkn0000007": ""} {
+		listed = append(listed, raw.Listed{Platform: content.YouTube, Type: typ, Key: key, URL: "https://www.youtube.com/watch?v=" + key, PublishedAt: &published, Path: "raw/youtube/2026-01-10/090000-list.json"})
+	}
+	data := t.TempDir()
+	db, err := store.OpenRecord(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Write(db, store.Change{Parts: raw.Parts{Listed: listed}}, jan10); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := mustCa(t, jan10, "read", "youtubeShrt0000006", "youtube", "--peak-concurrent-viewers", "40", "--saves", "3", "--no-push", "--data", data)
+	for _, note := range []string{
+		"note: peak_concurrent_viewers is not listed for youtube short Posts; it is kept anyway",
+		"note: saves is not listed for youtube; it is kept anyway",
+	} {
+		if !strings.Contains(out, note) {
+			t.Fatalf("no %q in:\n%s", note, out)
+		}
+	}
+	for _, piece := range []string{"youtubeLive0000008", "youtubeUnkn0000007"} {
+		if out := mustCa(t, jan10, "read", piece, "youtube", "--peak-concurrent-viewers", "40", "--no-push", "--data", data); strings.Contains(out, "note:") {
+			t.Fatalf("%s may have the peak, so no note is due:\n%s", piece, out)
+		}
+	}
 }
 
 func TestUntypedPlatformsKeepTheirBaselines(t *testing.T) {
