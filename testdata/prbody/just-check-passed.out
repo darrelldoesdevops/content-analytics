@@ -1,0 +1,5 @@
+the pull request body does not follow .github/pull_request_template.md:
+- missing ## Why
+- missing ## What changed
+- ## Verification has no fenced code block: add the commands run against testdata/ and their trimmed output
+exit 1

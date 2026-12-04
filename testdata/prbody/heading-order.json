@@ -1,0 +1,9 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "labels": [],
+    "body": "## Why\nThis sentence under Why runs long on purpose, so the check counts its words and fails it because it holds more than twenty-five of them in one go.\n\n## For Darrell\nNothing you see changes.\n\n## What changed\n- `ca show` prints the Labels.\n\n## Blast Radius\nNone.\n\n## Tradeoffs\nNone.\n\n## Scope\nNone.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}

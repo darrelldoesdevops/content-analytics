@@ -1,0 +1,13 @@
+{
+  "action": "labeled",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "labels": [
+      {
+        "name": "needs-darrell"
+      }
+    ],
+    "body": "## For Darrell\n- **What changes for Darrell:** Nothing you see changes.\n- **What could go wrong:** The check could fail a good pull request.\n- **How we would notice:** The check turns red and says why.\n\n- - -\n    ca pass --one\n* * *\n    ca pass --two\n-    # Note\n    ca pass --three\n-   \n      ca pass --four\n-\t# Note\n        ca pass --five\n- # Note   \n      ca pass --six\n100. A note.\n\n    - ca pass --seven\n-      # Note\n         ca pass --eight\n1.    \n         ca pass --nine\n\n## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `ca show` prints the Labels.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}

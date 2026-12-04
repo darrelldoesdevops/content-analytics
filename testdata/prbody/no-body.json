@@ -1,0 +1,13 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "labels": [
+      {
+        "name": "needs-darrell"
+      }
+    ],
+    "body": null
+  }
+}

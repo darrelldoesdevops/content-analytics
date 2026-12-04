@@ -1,11 +1,18 @@
 name: pr-body
 
+# The flag job in protected.yml sets needs-darrell with the workflow token, and labels set
+# that way start no workflow run. So this job waits for a successful flag run on the pull
+# request's current head, then reads the labels and body from GitHub rather than from the event.
+# Opened, synchronize and reopened start flag too, so for those only a flag run that started
+# after the event counts: an older run on the same commit may have left other labels.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
+  pull-requests: read
+  checks: read
 
 concurrency:
   group: pr-body-${{ github.event.pull_request.number }}
@@ -16,5 +23,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Wait for a successful flag run on the current head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          SINCE: ${{ contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action) && github.event.pull_request.updated_at || '' }}
+        run: |
+          echo "waiting for a flag run that started at or after '${SINCE}'"
+          for _ in $(seq 60); do
+            sha=$(gh api "$PULL" --jq .head.sha)
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=flag&filter=all" \
+              --jq '[.check_runs[] | select(.started_at >= env.SINCE)] | max_by(.id) | if . == null or .status != "completed" then "waiting" else .conclusion end')
+            case "$state" in
+              success) echo "flag succeeded on $sha"; exit 0 ;;
+              waiting | "") sleep 10 ;;
+              *) echo "the flag job ended '$state' on $sha, so its labels may be wrong; re-run flag, then pr-body" >&2; exit 1 ;;
+            esac
+          done
+          echo "no flag run on $sha finished after 10 minutes; re-run pr-body once one has" >&2
+          exit 1
       - name: Check the body against .github/pull_request_template.md
-        run: python3 .github/scripts/pr_body.py "$GITHUB_EVENT_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          gh api "$PULL" --jq '{pull_request: .}' > "$RUNNER_TEMP/pull.json"
+          python3 .github/scripts/pr_body.py "$RUNNER_TEMP/pull.json"

@@ -1,0 +1,6 @@
+the pull request body does not follow .github/pull_request_template.md:
+- ## For Darrell comes after ## Why; the order is For Darrell, Why, What changed, Scope, Tradeoffs, Blast Radius, Verification
+- ## Tradeoffs comes after ## Blast Radius; the order is For Darrell, Why, What changed, Scope, Tradeoffs, Blast Radius, Verification
+- ## Scope comes after ## Tradeoffs; the order is For Darrell, Why, What changed, Scope, Tradeoffs, Blast Radius, Verification
+- ## Why has a 28-word sentence; split it to at most 25 words: This sentence under Why runs long on purpose, so the check counts its words and fails it because it holds more than twenty-five of them in one go.
+exit 1

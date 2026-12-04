@@ -1,0 +1,3 @@
+the pull request body does not follow .github/pull_request_template.md:
+- ## What changed has a 27-word sentence; split it to at most 25 words: The check fails a sentence that runs past the limit because it joins two ideas with and, then keeps adding words until a reader loses the thread.
+exit 1

@@ -1,17 +1,28 @@
-"""Fail when the pull request body in the event JSON at argv[1] does not follow .github/pull_request_template.md."""
+"""Fail when the pull request body in the event JSON at argv[1] does not follow .github/pull_request_template.md.
+
+The JSON's pull_request.labels decide whether ## For Darrell is required.
+"""
 import json
 import re
 import sys
 
-HEADINGS = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
+HEADINGS = ["For Darrell", "Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
 REQUIRED = ["Why", "What changed", "Verification"]
 WORD = re.compile(r"<[^>]*>|&(?:[A-Za-z]+|#\d+|#x[\dA-F]+);|(?:https?://|www\.)\S*|\b(?:TBD|TODO|N/A)\b|([^\W_]+)", re.I)
 WHY_WORDS = 3
 HIDDEN_START = re.compile(r"(`+)|<!--|<\?|<!\[CDATA\[|<![A-Za-z]")
 HIDDEN_END = {"<!--": "-->", "<?": "?>", "<![CDATA[": "]]>"}
 LINK_REF = re.compile(r" {0,3}\[[^\]\n]+\]:[ \t]*\S")
+NEEDS_DARRELL = "needs-darrell"
+PARTS = ["What changes for Darrell", "What could go wrong", "How we would notice"]
+PART_WORDS = 3
+FOR_DARRELL = (f"## For Darrell, in plain words with no code, with three parts that each start with their name and a colon "
+               f"and hold at least {PART_WORDS} words: " + ", ".join(PARTS))
+NAMES = {p.lower(): p for p in PARTS}
+CODE = re.compile(r"`|<(?:code|pre)", re.I)
+CODE_INDENT = 4
 MAX_LINES = 40
-PROSE = ["Why", "What changed"]
+PROSE = ["For Darrell", "Why", "What changed"]
 MAX_WORDS = 25
 PROTECTED = re.compile(r"(`+).+?\1|\]\([^)]*\)|<?https?://[^\s<>)]*[^\s<>).,;:!?]>?|\b(?:e\.g|i\.e|vs|cf)\.", re.I)
 SKIPPED = re.compile(r"\||#+\s|<")
@@ -90,7 +101,42 @@ def shown(body):
     return "".join(out)
 
 
-def problems(body):
+def part_words(lines):
+    words, part = {}, None
+    for line in lines:
+        line = line.strip()
+        item = LIST_ITEM.match(line)
+        name, colon, rest = line[item.end() if item else 0:].replace("**", "").partition(":")
+        name = NAMES.get(name.strip().lower())
+        if colon and name:
+            part, line = name, rest
+            words.setdefault(part, 0)
+        if part:
+            words[part] += word_count(line)
+    return words
+
+
+def word_count(text):
+    return sum(m[1] is not None for m in WORD.finditer(text))
+
+
+def code_lines(lines):
+    found, bullet = [], None
+    for line in lines:
+        text = line.expandtabs(CODE_INDENT)
+        stripped = text.lstrip()
+        indent = len(text) - len(stripped)
+        item = LIST_ITEM.match(stripped)
+        is_bullet = bool(item) and word_count(stripped[item.end():])
+        nested = bullet is not None and (is_bullet or indent >= bullet) and indent < bullet + CODE_INDENT
+        block = bool(stripped) and indent >= CODE_INDENT and not nested
+        if block or CODE.search(line):
+            found.append(line.strip())
+        bullet = indent + item.end(1) + min(item.end() - item.end(1), CODE_INDENT) if is_bullet and not block else None
+    return found
+
+
+def problems(body, labels):
     body = shown(body).rstrip()
     found, sections, current, evidence, prose = [], {}, None, [], {}
     out, visible, fence, depth = [], 0, "", 0
@@ -126,6 +172,24 @@ def problems(body):
     if "Why" in found and why_words < WHY_WORDS:
         out.append(f"## Why needs at least {WHY_WORDS} words that state the purpose; JEV PR-001 reads it. "
                    "The template's hint, hidden text and placeholders such as TBD or N/A do not count")
+    if NEEDS_DARRELL in labels and "For Darrell" not in found:
+        out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}")
+    elif NEEDS_DARRELL in labels:
+        lines = prose.get("For Darrell", [])
+        words = part_words(lines)
+        missing = [p for p in PARTS if p not in words]
+        thin = [p for p in PARTS if p in words and words[p] < PART_WORDS]
+        gaps = []
+        if missing:
+            gaps.append(f"these have no line that starts with their name and a colon: {', '.join(missing)}")
+        if thin:
+            gaps.append(f"these have fewer than {PART_WORDS} words: {', '.join(thin)}")
+        if gaps:
+            out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}; {'; '.join(gaps)}")
+        code = ["a fenced block"] if any(sections.get("For Darrell", [])) else []
+        code += code_lines(lines)
+        if code:
+            out.append(f"## For Darrell holds code, which Darrell does not read; say it in plain words: {'; '.join(code)}")
     for prev, cur in zip(found, found[1:]):
         if HEADINGS.index(cur) < HEADINGS.index(prev):
             out.append(f"## {cur} comes after ## {prev}; the order is {', '.join(HEADINGS)}")
@@ -145,7 +209,7 @@ if __name__ == "__main__":
         pr = json.load(f).get("pull_request")
     if pr is None:
         sys.exit(f"{sys.argv[1]} is not a pull_request event payload")
-    found = problems(pr.get("body") or "")
+    found = problems(pr.get("body") or "", {label["name"] for label in pr.get("labels") or []})
     if found:
         print("the pull request body does not follow .github/pull_request_template.md:")
         print("\n".join(f"- {p}" for p in found))
