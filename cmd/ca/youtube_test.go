@@ -134,7 +134,8 @@ func TestYouTubeBesideDataKeepsReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	fs := flag.NewFlagSet("pass", flag.ContinueOnError)
-	fs.String("data", filepath.Join(root, "data"), "")
+	fs.String("data", filepath.Join(t.TempDir(), "data"), "")
+	fs.String("credentials", root, "")
 	collectors, err := youtubeBesideData(fs)()
 	if err != nil || len(collectors) != 1 {
 		t.Fatalf("%v %v", collectors, err)
