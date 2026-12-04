@@ -1,7 +1,7 @@
 <!-- Write for a reader who has not seen the code. One idea per sentence, at most 20 words. Use active voice. Name things by what they do, not by file or function names. Explain each technical term the first time. The pr-body check fails any sentence over 25 words under For Darrell, Why or What changed. -->
 
 ## For Darrell
-<!-- Required when the pull request gets the needs-darrell label, because it touches a path in .github/protected-paths.txt. Drop it otherwise. Darrell does not read code: he decides the merge from this section alone. Plain words, no code. -->
+<!-- Required when the pull request gets the needs-darrell label, because it touches a path in .github/protected-paths.txt. Drop it otherwise. Darrell does not read code: he decides the merge from this section alone. Plain words, no code. Keep each part's name and colon, and give each part at least 3 words. -->
 - **What changes for Darrell:** <!-- What he will see or do differently. "Nothing you see changes" is a fine answer. -->
 - **What could go wrong:** <!-- The worst likely failure, in one or two sentences. -->
 - **How we would notice:** <!-- The check, message or number that would show it. -->
