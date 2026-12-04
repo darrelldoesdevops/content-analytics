@@ -129,6 +129,7 @@ func TestCheckOnMain(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			env := append(env[:len(env):len(env)], "TMPDIR="+t.TempDir())
 			repo := mainWithCheckTools(t, env, root)
 			gitIn(t, env, repo, "switch", "--quiet", "-c", "pr")
 			c.change(t, repo)
