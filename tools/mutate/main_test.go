@@ -363,13 +363,17 @@ func TestLinesRunOnlyThroughABuiltBinaryCount(t *testing.T) {
 	t.Parallel()
 	dir := branch(t)
 	git(t, dir, "checkout", "-q", "main")
-	if err := os.MkdirAll(filepath.Join(dir, "cmd", "check"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{"cmd/check", "other"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	write(t, dir, "cmd/check/main.go", checkMain)
 	write(t, dir, "cmd/check/main_test.go", checkBinaryTest)
+	write(t, dir, "other/other.go", "package other\n\nfunc One() int { return 1 }\n")
+	write(t, dir, "other/other_test.go", "package other\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {\n\tif One() != 1 {\n\t\tt.Error(\"One() != 1\")\n\t}\n}\n")
 	git(t, dir, "add", ".")
-	git(t, dir, "commit", "-q", "-m", "a binary and the test that runs it")
+	git(t, dir, "commit", "-q", "-m", "a binary, the test that runs it, and a package that does not import retention")
 	git(t, dir, "checkout", "-q", "-B", "work")
 	write(t, dir, "retention.go", checked)
 	out, err := mutate(t, dir)
