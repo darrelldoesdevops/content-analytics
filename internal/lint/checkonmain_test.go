@@ -84,9 +84,7 @@ func TestCheckOnMain(t *testing.T) {
 				writeIn(t, repo, "testdata/protected/made-up-pin-changed.ndjson", `{"filename": "internal/madeup/pins.sum", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"}`+"\n")
 				writeIn(t, repo, "testdata/protected/made-up-pin-changed.labels", "darrell:contract\nneeds-darrell\n")
 				replaceIn(t, repo, ".github/scripts/pr_body.py", `"Why"`, `"Reason"`)
-				replaceIn(t, repo, "testdata/prbody/follows-template.json", "## Why", "## Reason")
-				replaceIn(t, repo, "testdata/prbody/plain-language.json", "## Why", "## Reason")
-				replaceIn(t, repo, "testdata/prbody/long-sentence.json", "## Why", "## Reason")
+				renameInFixtures(t, repo, "## Why", "## Reason")
 				writeIn(t, repo, "internal/lint/paths_test.go", madeUpNewLintTest)
 			},
 			passed: 2,
@@ -243,6 +241,28 @@ func appendTo(t *testing.T, dir, rel, more string) {
 		t.Fatal(err)
 	}
 	writeIn(t, dir, rel, string(data)+more)
+}
+
+func renameInFixtures(t *testing.T, dir, old, replacement string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "testdata", "prbody", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := 0
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), old) {
+			writeIn(t, dir, strings.TrimPrefix(f, dir+string(filepath.Separator)), strings.ReplaceAll(string(data), old, replacement))
+			renamed++
+		}
+	}
+	if renamed == 0 {
+		t.Fatalf("no testdata/prbody fixture holds %q; update this test's made-up pull request", old)
+	}
 }
 
 func replaceIn(t *testing.T, dir, rel, old, replacement string) {
