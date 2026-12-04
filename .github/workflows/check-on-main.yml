@@ -1,20 +1,31 @@
 name: check-on-main
 
+# pull_request_target runs main's copy of this file, so a pull request cannot switch its
+# own check off. It runs with main's cache scope, so the check job never runs code from a
+# fork. A push to main re-runs nothing: the merging agent dispatches this workflow for a
+# pull request whose check-on-main names an older main (docs/agents/factory.md).
 on:
-  push:
-    branches: [main]
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to re-test on the current main
+        required: true
+        type: number
 
 permissions: {}
 
 concurrency:
-  group: check-on-main-${{ github.event.pull_request.number || github.ref_name }}
+  group: check-on-main-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
   list:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -26,15 +37,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
           MAIN: ${{ github.sha }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
           set -euo pipefail
-          if [ -n "$PR" ]; then
-            prs=$(jq -c '[{number: .pull_request.number, sha: .pull_request.head.sha}]' "$GITHUB_EVENT_PATH")
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != "refs/heads/$DEFAULT" ]; then
+              echo "::error::run check-on-main from $DEFAULT, not $GITHUB_REF" >&2
+              exit 1
+            fi
+            pull=$(gh api "repos/$REPO/pulls/$PR")
+            problem=$(jq -r --arg repo "$REPO" --arg base "$DEFAULT" '
+              if .state != "open" then "is not open"
+              elif .head.repo.full_name != $repo then "comes from a fork, and check-on-main never runs fork code"
+              elif .base.ref != $base then "does not target \($base)"
+              else empty end' <<< "$pull")
+            if [ -n "$problem" ]; then
+              echo "::error::#$PR $problem" >&2
+              exit 1
+            fi
+            prs=$(jq -c '[{number, sha: .head.sha}]' <<< "$pull")
           else
-            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq '.[] | {number, sha: .head.sha}' | jq -sc .)
+            prs=$(jq -c '[{number: .pull_request.number, sha: .pull_request.head.sha}]' "$GITHUB_EVENT_PATH")
           fi
           echo "prs=$prs" >> "$GITHUB_OUTPUT"
           jq -r '.[] | "\(.number) \(.sha)"' <<< "$prs" | while read -r number sha; do
@@ -45,7 +71,9 @@ jobs:
 
   check:
     needs: list
-    if: needs.list.outputs.prs != '[]'
+    if: >-
+      needs.list.outputs.prs != '[]' &&
+      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     name: "#${{ matrix.number }}"
     runs-on: ubuntu-latest
     permissions:
@@ -105,15 +133,10 @@ jobs:
           REPO: ${{ github.repository }}
           RUN: ${{ github.run_id }}
           ATTEMPT: ${{ github.run_attempt }}
-          BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}
           MAIN: ${{ github.sha }}
           PRS: ${{ needs.list.outputs.prs }}
         run: |
           set -euo pipefail
-          if [ "$(gh api "repos/$REPO/commits/$BASE" --jq .sha)" != "$MAIN" ]; then
-            echo "$BASE moved past ${MAIN:0:7}; the run for the newer commit sets check-on-main"
-            exit 0
-          fi
           jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '.jobs[]' | jq -sc .)
           jq -r '.[] | "\(.number) \(.sha)"' <<< "$PRS" | while read -r number sha; do
             read -r verdict url < <(jq -r --arg name "#$number" '

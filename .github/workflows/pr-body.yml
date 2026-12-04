@@ -3,11 +3,12 @@ name: pr-body
 # The flag job in protected.yml sets needs-darrell with the workflow token, and labels set
 # that way start no workflow run. So this job waits for a successful flag run on the pull
 # request's current head, then reads the labels and body from GitHub rather than from the event.
-# Opened, synchronize and reopened start flag too, so for those only a flag run that started
-# after the event counts: an older run on the same commit may have left other labels.
+# Opened, synchronize, reopened and ready_for_review start flag too, so for those only a flag
+# run that started after the event counts: an older run on the same commit may have left other
+# labels. Flag skips drafts, and those skipped runs never count. Drafts skip this job too.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -20,6 +21,7 @@ concurrency:
 
 jobs:
   pr-body:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,13 +29,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
-          SINCE: ${{ contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action) && github.event.pull_request.updated_at || '' }}
+          SINCE: ${{ contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action) && github.event.pull_request.updated_at || '' }}
         run: |
           echo "waiting for a flag run that started at or after '${SINCE}'"
           for _ in $(seq 60); do
             sha=$(gh api "$PULL" --jq .head.sha)
             state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=flag&filter=all" \
-              --jq '[.check_runs[] | select(.started_at >= env.SINCE)] | max_by(.id) | if . == null or .status != "completed" then "waiting" else .conclusion end')
+              --jq '[.check_runs[] | select(.started_at >= env.SINCE and .conclusion != "skipped")] | max_by(.id) | if . == null or .status != "completed" then "waiting" else .conclusion end')
             case "$state" in
               success) echo "flag succeeded on $sha"; exit 0 ;;
               waiting | "") sleep 10 ;;

@@ -3,7 +3,7 @@ run-name: 'jev ${{ github.event.action }} #${{ github.event.pull_request.number 
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
   contents: read
@@ -16,8 +16,17 @@ concurrency:
 
 jobs:
   answer:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
+      - name: Fail a fork's pull request, which gets no TYPESAFE_API_KEY, so JEV cannot answer
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::A pull request from a fork gets no JEV key, so answer fails; Darrell decides it."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
