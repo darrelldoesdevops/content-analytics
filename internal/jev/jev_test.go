@@ -355,3 +355,43 @@ func TestShownConfidence(t *testing.T) {
 		}
 	})
 }
+
+func TestTwoOfThreeConfident(t *testing.T) {
+	run := func(choice string, confidence float64) jev.Run {
+		return jev.Run{Choice: choice, Confidence: confidence, Model: "jev-1.14.0"}
+	}
+	for _, c := range []struct {
+		name string
+		runs []jev.Run
+		want string
+	}{
+		{"2 confident violations and 1 unsure violation block", []jev.Run{run("violation", 0.6), run("violation", 0.59), run("violation", 0.99)}, "blocks"},
+		{"2 confident violations and insufficient context block", []jev.Run{run("violation", 0.7), run("insufficient_context", 0.9), run("violation", 0.8)}, "blocks"},
+		{"2 confident violations and not applicable block", []jev.Run{run("not_applicable", 0.99), run("violation", 0.6), run("violation", 0.6)}, "blocks"},
+		{"1 confident and 1 unsure violation are a possible violation", []jev.Run{run("violation", 0.95), run("conforms", 0.9), run("violation", 0.5)}, "possible violation"},
+		{"1 confident and 2 unsure violations are a possible violation", []jev.Run{run("violation", 0.59), run("violation", 0.6), run("violation", 0.53)}, "possible violation"},
+		{"1 confident violation and 2 sure conforms are advisory", []jev.Run{run("conforms", 0.99), run("violation", 0.99), run("conforms", 0.99)}, "advisory"},
+		{"1 unsure violation is advisory", []jev.Run{run("violation", 0.4), run("conforms", 0.5), run("conforms", 0.5)}, "advisory"},
+		{"confident insufficient context never counts", []jev.Run{run("insufficient_context", 0.99), run("insufficient_context", 0.99), run("violation", 0.99)}, "advisory"},
+		{"confident not applicable never counts", []jev.Run{run("not_applicable", 0.99), run("violation", 0.99), run("not_applicable", 0.99)}, "advisory"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Version: 2, Property: "p", Choice: c.runs[0].Choice,
+				Confidence: c.runs[0].Confidence, Model: "jev-1.14.0", Blocking: true, Runs: c.runs}}}
+			blocked, possible := jev.Blocked(res), jev.Possible(res)
+			if (len(blocked) > 0) != (c.want == "blocks") || (len(possible) > 0) != (c.want == "possible violation") {
+				t.Errorf("Blocked = %v, Possible = %v; want %s", blocked, possible, c.want)
+			}
+			if body := jev.Comment(res, nil); !strings.Contains(body, "JEV answers, "+c.want+" (") {
+				t.Errorf("comment does not say %s:\n%s", c.want, body)
+			}
+			res.Overridden = true
+			if got := jev.Blocked(res); !slices.Equal(got, blocked) {
+				t.Errorf("Blocked with jev-override = %v, want %v: the label passes the check, it does not change the verdict", got, blocked)
+			}
+			if body := jev.Comment(res, nil); (c.want == "blocks") != strings.Contains(body, "**PR-001 overridden**") {
+				t.Errorf("overridden comment for %s:\n%s", c.want, body)
+			}
+		})
+	}
+}

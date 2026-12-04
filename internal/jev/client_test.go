@@ -354,3 +354,17 @@ func TestMissingConfidence(t *testing.T) {
 		})
 	}
 }
+
+func TestUnknownChoiceRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"model": "jev-1.14.0", "answers": {"PR-001": {"type": "choice", "choice": "maybe", "confidence": 0.9}}}`))
+	}))
+	t.Cleanup(srv.Close)
+	req, err := jev.Build(bank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "two-features.diff")), "glossary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := (&jev.Client{URL: srv.URL, Key: fakeKey}).AskAll(req); err == nil || !strings.Contains(err.Error(), "not one of") {
+		t.Errorf("AskAll = %+v, %v; want an answer that is not one of the choices refused", res, err)
+	}
+}

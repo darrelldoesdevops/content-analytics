@@ -491,3 +491,51 @@ func TestAdvisoryConfidence(t *testing.T) {
 		})
 	}
 }
+
+func TestConfidentBlockKeepsThePurposeRules(t *testing.T) {
+	v := func(confidence float64) jev.Run { return jev.Run{Choice: "violation", Confidence: confidence} }
+
+	t.Run("2 of 3 confident violations block with the stated purpose read", func(t *testing.T) {
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, v(0.9), v(0.4), v(0.6)), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
+			t.Errorf("blocked file %q, %v; want PR-001\n%s", ids, err, out)
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "| PR-001 v2 |") ||
+			!strings.Contains(body, "**PR-001 blocks**: most answers are `violation` with confidence 0.6 or more") {
+			t.Errorf("comment:\n%s", body)
+		}
+	})
+
+	t.Run("jev-override passes a confident block and says so", func(t *testing.T) {
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, v(0.9)), "two-features.diff", "--comment", comment, "--blocked", blocked, "--override")...)
+		if _, err := os.Stat(blocked); !os.IsNotExist(err) {
+			t.Error("wrote a blocked file with jev-override set")
+		}
+		if !strings.Contains(out, "PR-001 would block; overridden by jev-override: most answers are violation with confidence 0.6 or more\n") {
+			t.Errorf("output:\n%s", out)
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "JEV answers, overridden (") || !strings.Contains(body, "**PR-001 overridden**") {
+			t.Errorf("comment:\n%s", body)
+		}
+	})
+
+	t.Run("no stated purpose still fails, even when the answers would only be a possible violation", func(t *testing.T) {
+		var hits atomic.Int32
+		fake := fakeConfidence(t, v(0.4))
+		counting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			fake.Config.Handler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(counting.Close)
+		comment, blocked := commentFiles(t)
+		_, err := runJEV(t, jevArgs(t, counting, "two-features.diff", "--comment", comment, "--blocked", blocked, "--body", "")...)
+		if err == nil || !strings.Contains(err.Error(), jev.ErrNoPurpose.Error()) || hits.Load() != 0 {
+			t.Errorf("err = %v after %d requests; want a no-purpose failure before JEV is asked", err, hits.Load())
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "This fails the check.") || strings.Contains(body, "possible violation") {
+			t.Errorf("comment:\n%s", body)
+		}
+	})
+}
