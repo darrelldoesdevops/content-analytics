@@ -11,6 +11,9 @@
 #   that adds TestMain, init, a Skip or an exit also matches.
 # "additive:" gives contract-additive instead of the section's label while the file
 #   only gains lines (decision #78); contract-additive alone does not add needs-darrell.
+# "excuses:" matches a Go file that is not a test and not under tools/ when the change
+#   adds a //nomutant: marker or a "// Code generated ... DO NOT EDIT." header, which
+#   make the mutation check skip code (#117). Removing one is fine.
 
 [darrell:checks]
 .golangci.*
@@ -23,6 +26,7 @@ internal/lint/**
 internal/testexec/**
 internal/fake/exceptions.go
 tools/mutate/**
+excuses:**/*.go
 testdata/protected/**
 **/.gitattributes
 **/.gitignore

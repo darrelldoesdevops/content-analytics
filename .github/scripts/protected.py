@@ -19,6 +19,7 @@ MARKER = "<!-- protected-paths -->"
 PACKAGE_WIDE = re.compile(r"\bfunc\s+(init|TestMain)\s*\(|\.Skip(Now|f)?\(|\b(os|syscall)\.Exit\(|\bruntime\.Goexit\(")
 DECL_START = re.compile(r"(func|type|const)\s")
 IMPORT_SPEC = re.compile(r'\s+(\w+\s+)?"[^"]+"')
+EXCUSE = re.compile(r"//\s*nomutant\b|^\s*// Code generated .* DO NOT EDIT\.\s*$")
 QUOTED = 8
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -44,7 +45,7 @@ def read_list(path):
             if line.startswith("[") and line.endswith("]"):
                 label = line[1:-1].strip()
             elif line:
-                kind, _, pattern = line.partition(":") if re.match(r"(existing|tests|additive):", line) else ("", "", line)
+                kind, _, pattern = line.partition(":") if re.match(r"(existing|tests|additive|excuses):", line) else ("", "", line)
                 rules.append((label, kind, glob(pattern)))
     return rules
 
@@ -106,6 +107,17 @@ def package_wide(f):
             if tag == "+" and PACKAGE_WIDE.search(body)]
 
 
+def excuses(f):
+    """Added lines that make the mutation check skip code: a //nomutant: marker or a generated-code header."""
+    name = f["filename"]
+    if name.endswith("_test.go") or name.startswith("tools/") or f.get("status") == "removed":
+        return []
+    if f.get("patch") is None:
+        return ["GitHub shows no patch (binary or too large), so an added excuse cannot be ruled out"]
+    return [f"added: {code(body.strip())}" for h in hunks(f["patch"]) for tag, body, _ in h
+            if tag == "+" and EXCUSE.search(body)]
+
+
 def judge(files, rules, test_dirs):
     hits = {}
     for f in files:
@@ -122,6 +134,10 @@ def judge(files, rules, test_dirs):
                     note = package_wide(f) if existing_package else []
                 else:
                     note = test_changes(f) + package_wide(f)
+                if not note:
+                    continue
+            if kind == "excuses":
+                note = excuses(f)
                 if not note:
                     continue
             if kind == "additive" and status in ("added", "modified", "changed") and f.get("patch") is not None \
