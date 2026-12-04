@@ -420,6 +420,19 @@ func TestDiffReadingIgnoresLocalConfigAndHeaderLookalikes(t *testing.T) {
 	}
 }
 
+func TestChangedFileWithASpaceInItsNameIsMutated(t *testing.T) {
+	t.Parallel()
+	dir := branch(t)
+	write(t, dir, "retention.go", checked)
+	write(t, dir, "retention_test.go", everyBound+"\nfunc TestClamp(t *testing.T) { Clamp(0.5) }\n")
+	write(t, dir, "clamp y.go", "package retention\n"+clamp)
+	git(t, dir, "add", "clamp y.go")
+	out, err := mutate(t, dir)
+	if err == nil || !strings.Contains(out, "clamp y.go:4:7: boundary: `x > 1` became `x >= 1`; the tests of example.com/retention run it and still pass") {
+		t.Fatalf("mutate (%v) skipped the changed file whose name has a space:\n%s", err, out)
+	}
+}
+
 func TestBadArgumentsGetTheUsage(t *testing.T) {
 	for _, args := range [][]string{{"-workers", "0"}, {"-workers", "-1"}, {"-base", "main", "extra"}, {"-nope"}} {
 		if err := run(context.Background(), args, io.Discard); err == nil || !strings.Contains(err.Error(), "usage") {

@@ -206,6 +206,7 @@ func changedLines(ctx context.Context, base string) (map[string]map[int]bool, er
 		case strings.HasPrefix(line, "diff --git "):
 			file, header = "", true
 		case isName && header:
+			name = strings.TrimSuffix(name, "\t")
 			if unquoted, err := strconv.Unquote(name); err == nil {
 				name = unquoted
 			}
