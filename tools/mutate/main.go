@@ -3,6 +3,7 @@
 // including through binaries the tests build. A mutant that those tests still
 // pass survived: mutate names its file, line and change, and exits 1. A line
 // may excuse a harmless change with //nomutant:<change> <reason> at its end.
+// SIGINT or SIGTERM stops every test run and deletes the temp folder.
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -27,10 +29,16 @@ import (
 	"time"
 )
 
-const usage = "usage: mutate [-base REF] [-tags TAGS] [-workers N]"
+const usage = "usage: mutate [-base REF] [-tags TAGS] [-workers N], N at least 1"
+
+var errStopped = errors.New("stopped by a signal")
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	err := run(ctx, os.Args[1:], os.Stdout)
+	stop()
+	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "mutate:", err)
 		os.Exit(1)
 	}
@@ -41,31 +49,34 @@ type options struct {
 	workers    int
 }
 
-func run(args []string, w io.Writer) (err error) {
+func run(ctx context.Context, args []string, w io.Writer) (err error) {
 	fs := flag.NewFlagSet("mutate", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var o options
 	fs.StringVar(&o.base, "base", "origin/main", "the branch the changed lines are counted from, through its merge base with HEAD")
 	fs.StringVar(&o.tags, "tags", "", "comma-separated build tags the tests also build with, such as verify")
 	fs.IntVar(&o.workers, "workers", runtime.NumCPU(), "test runs at once")
-	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || o.workers < 1 {
 		return errors.New(usage)
 	}
 	start := time.Now()
-	base, err := output(nil, "git", "merge-base", o.base, "HEAD")
+	base, err := output(ctx, "git", "merge-base", o.base, "HEAD")
 	if err != nil {
 		return fmt.Errorf("no merge base with %s; in CI, check out with fetch-depth: 0: %w", o.base, err)
 	}
 	since := fmt.Sprintf("the Go lines changed since %s (%.7s)", o.base, strings.TrimSpace(base))
-	lines, err := changedLines(o.base)
+	lines, err := changedLines(ctx, o.base)
 	if err != nil || len(lines) == 0 {
 		return printf(w, err, "mutate: no mutants in %s\n", since)
 	}
-	pkgs, err := loadPackages(o.tags)
+	pkgs, err := loadPackages(ctx, o.tags)
 	if err != nil {
 		return err
 	}
-	all, excused, err := collect(lines, pkgs)
+	all, excused, outside, err := collect(lines, pkgs)
+	for _, file := range outside {
+		err = errors.Join(err, printf(w, nil, "%s: not mutated: no package in the default build or -tags %q includes this file\n", file, o.tags))
+	}
 	if err != nil || len(all) == 0 {
 		return printf(w, err, "mutate: no mutants in %s; %d excused\n", since, excused)
 	}
@@ -74,35 +85,60 @@ func run(args []string, w io.Writer) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, removeAll(tmp)) }()
-	suites, err := baseline(all, pkgs, o.workers, tmp)
+	suites, err := baseline(ctx, all, pkgs, o.workers, tmp)
 	if err != nil {
 		return err
 	}
 	results := make([]result, len(all))
-	each(len(all), o.workers, func(i int) { results[i] = test(all[i], suites, filepath.Join(tmp, strconv.Itoa(i)), pkgs.root) })
+	each(ctx, len(all), o.workers, func(i int) {
+		results[i] = test(ctx, all[i], suites, filepath.Join(tmp, strconv.Itoa(i)), pkgs.root)
+	})
+	if ctx.Err() != nil {
+		return errStopped
+	}
+	return report(w, all, results, since, excused, start)
+}
+
+func report(w io.Writer, all []mutant, results []result, since string, excused int, start time.Time) error {
 	count := map[verdict]int{}
-	var report []string
+	var failed, skipped []string
+	untested := 0
 	for i, r := range results {
 		if r.err != nil {
-			return fmt.Errorf("%s: %w", all[i], r.err)
+			untested++
+			failed = append(failed, fmt.Sprintf("%s; could not be tested: %v", all[i], r.err))
+			continue
 		}
 		count[r.verdict]++
 		switch r.verdict {
 		case unrun:
-			report = append(report, fmt.Sprintf("%s; no test runs this line", all[i]))
+			failed = append(failed, fmt.Sprintf("%s; no test runs this line", all[i]))
 		case survived:
-			report = append(report, fmt.Sprintf("%s; the tests of %s run it and still pass", all[i], strings.Join(r.ran, ", ")))
+			failed = append(failed, fmt.Sprintf("%s; the tests of %s run it and still pass", all[i], strings.Join(r.ran, ", ")))
+		case unbuilt:
+			skipped = append(skipped, fmt.Sprintf("%s; did not build, so no test checked it: %s", all[i], r.why))
 		}
 	}
 	took := time.Since(start).Round(time.Second)
-	if len(report) == 0 {
-		return printf(w, nil, "mutate: tests caught all %d mutants in %s; %d did not build, %d excused, %s\n", count[caught], since, count[unbuilt], excused, took)
-	}
-	if err := printf(w, nil, "%s\n", strings.Join(report, "\n")); err != nil {
+	if err := printf(w, nil, "%s", lineList(skipped)); err != nil {
 		return err
 	}
-	return fmt.Errorf("%d of %d mutants survived in %s (%s). Add a test that fails on each one; if a change is truly harmless, %s",
-		len(report), len(report)+count[caught], since, took, exceptionHelp)
+	if len(failed) == 0 {
+		return printf(w, nil, "mutate: tests caught all %d mutants in %s; %d did not build, %d excused, %s\n", count[caught], since, count[unbuilt], excused, took)
+	}
+	if err := printf(w, nil, "%s", lineList(failed)); err != nil {
+		return err
+	}
+	survivors := len(failed) - untested
+	return fmt.Errorf("%d of %d mutants survived in %s (%s); %d did not build, %d could not be tested. Add a test that fails on each one; if a change is truly harmless, %s",
+		survivors, survivors+count[caught], since, took, count[unbuilt], untested, exceptionHelp)
+}
+
+func lineList(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 func printf(w io.Writer, err error, format string, args ...any) error {
@@ -113,32 +149,32 @@ func printf(w io.Writer, err error, format string, args ...any) error {
 	return err
 }
 
-func collect(lines map[string]map[int]bool, pkgs *packages) (all []mutant, excused int, err error) {
+func collect(lines map[string]map[int]bool, pkgs *packages) (all []mutant, excused int, outside []string, err error) {
 	for _, file := range sortedKeys(lines) {
 		p := pkgs.of(file)
 		if p == nil {
+			outside = append(outside, file)
 			continue
 		}
 		src, err := os.ReadFile(file)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
 		ms, n, err := mutants(file, src, lines[file])
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
 		for i := range ms {
 			ms[i].pkg = p.ImportPath
 		}
 		all, excused = append(all, ms...), excused+n
 	}
-	return all, excused, nil
+	return all, excused, outside, nil
 }
 
-func output(env []string, name string, args ...string) (string, error) {
+func output(ctx context.Context, name string, args ...string) (string, error) {
 	var stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
-	cmd.Env = env
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -149,21 +185,33 @@ func output(env []string, name string, args ...string) (string, error) {
 
 var hunk = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 
-func changedLines(base string) (map[string]map[int]bool, error) {
-	diff, err := output(nil, "git", "-c", "core.quotePath=false", "diff", "--merge-base", base, "-U0", "--no-color", "--no-ext-diff", "--diff-filter=AMR", "--", "*.go")
+func changedLines(ctx context.Context, base string) (map[string]map[int]bool, error) {
+	diff, err := output(ctx, "git", "-c", "core.quotePath=false", "diff", "--merge-base", base, "-U0", "--inter-hunk-context=0",
+		"--no-color", "--no-ext-diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=AMR", "--", "*.go")
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]map[int]bool{}
-	file := ""
+	file, header := "", false
 	for line := range strings.Lines(diff) {
 		line = strings.TrimRight(line, "\n")
-		if name, ok := strings.CutPrefix(line, "+++ "); ok {
+		if strings.HasPrefix(line, "diff --git ") {
+			file, header = "", true
+			continue
+		}
+		if name, ok := strings.CutPrefix(line, "+++ "); ok && header {
+			if unquoted, err := strconv.Unquote(name); err == nil {
+				name = unquoted
+			}
 			file = strings.TrimPrefix(name, "b/")
 			continue
 		}
 		m := hunk.FindStringSubmatch(line)
-		if m == nil || !mutable(file) {
+		if m == nil {
+			continue
+		}
+		header = false
+		if !mutable(file) {
 			continue
 		}
 		first, _ := strconv.Atoi(m[1])
@@ -175,11 +223,11 @@ func changedLines(base string) (map[string]map[int]bool, error) {
 			mark(out, file, i)
 		}
 	}
-	untracked, err := output(nil, "git", "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "--", "*.go")
+	untracked, err := output(ctx, "git", "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
 	if err != nil {
 		return nil, err
 	}
-	for _, file := range strings.Fields(untracked) {
+	for _, file := range strings.Split(untracked, "\x00") {
 		if !mutable(file) {
 			continue
 		}
@@ -234,7 +282,7 @@ type packages struct {
 	root   string
 }
 
-func loadPackages(tags string) (*packages, error) {
+func loadPackages(ctx context.Context, tags string) (*packages, error) {
 	root, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -246,7 +294,7 @@ func loadPackages(tags string) (*packages, error) {
 	}
 	for _, flags := range builds {
 		args := append(append([]string{"list", "-e", "-json=ImportPath,Dir,GoFiles,TestGoFiles,XTestGoFiles,Imports,TestImports,XTestImports"}, flags...), "./...")
-		out, err := output(nil, "go", args...)
+		out, err := output(ctx, "go", args...)
 		if err != nil {
 			return nil, err
 		}
@@ -317,7 +365,7 @@ func (ps *packages) testing(targets map[string]bool) []string {
 	return out
 }
 
-func each(n, workers int, f func(i int)) {
+func each(ctx context.Context, n, workers int, f func(i int)) {
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range min(workers, n) {
@@ -327,7 +375,7 @@ func each(n, workers int, f func(i int)) {
 			}
 		})
 	}
-	for i := range n {
+	for i := 0; i < n && ctx.Err() == nil; i++ {
 		next <- i
 	}
 	close(next)
@@ -354,7 +402,7 @@ func goEnv(tmp string, flags ...string) []string {
 	return append(os.Environ(), "GOFLAGS="+strings.Join(append(append(kept, "-modcacherw"), flags...), " "), "TMPDIR="+tmp, "GOTMPDIR="+tmp)
 }
 
-func baseline(all []mutant, pkgs *packages, workers int, tmp string) ([]*suite, error) {
+func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, tmp string) ([]*suite, error) {
 	targets := map[string]bool{}
 	for _, m := range all {
 		targets[m.pkg] = true
@@ -363,37 +411,46 @@ func baseline(all []mutant, pkgs *packages, workers int, tmp string) ([]*suite, 
 	paths := pkgs.testing(targets)
 	suites := make([]*suite, len(paths))
 	errs := make([]error, len(paths))
-	each(len(paths), workers, func(i int) {
-		dir := filepath.Join(tmp, "cover-"+strconv.Itoa(i))
-		bins := filepath.Join(dir, "bin")
-		profile := filepath.Join(dir, "profile")
-		if errs[i] = os.MkdirAll(bins, 0o700); errs[i] != nil {
-			return
-		}
-		env := append(goEnv(dir, "-cover", coverpkg), "GOCOVERDIR="+bins)
-		start := time.Now()
-		v, err := goTest(env, 10*time.Minute, coverpkg, "-coverprofile="+profile, paths[i])
-		if err == nil && v != survived {
-			err = fmt.Errorf("the tests of %s fail before any mutation; run go test %s", paths[i], paths[i])
-		}
-		if err != nil {
-			errs[i] = err
-			return
-		}
-		s := &suite{path: paths[i], took: time.Since(start), blocks: map[string][]block{}}
-		errs[i] = s.read(profile)
-		if entries, _ := os.ReadDir(bins); errs[i] == nil && len(entries) > 0 {
-			if _, errs[i] = output(nil, "go", "tool", "covdata", "textfmt", "-i="+bins, "-o="+profile+"-bin"); errs[i] == nil {
-				errs[i] = s.read(profile + "-bin")
-			}
-		}
-		suites[i] = s
+	each(ctx, len(paths), workers, func(i int) {
+		suites[i], errs[i] = cover(ctx, paths[i], coverpkg, filepath.Join(tmp, "cover-"+strconv.Itoa(i)))
 	})
+	if ctx.Err() != nil {
+		return nil, errStopped
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	slices.SortFunc(suites, func(a, b *suite) int { return int(a.took - b.took) })
 	return suites, nil
+}
+
+func cover(ctx context.Context, path, coverpkg, dir string) (*suite, error) {
+	bins := filepath.Join(dir, "bin")
+	profile := filepath.Join(dir, "profile")
+	if err := os.MkdirAll(bins, 0o700); err != nil {
+		return nil, err
+	}
+	env := append(goEnv(dir, "-cover", coverpkg), "GOCOVERDIR="+bins)
+	start := time.Now()
+	v, _, err := goTest(ctx, env, 10*time.Minute, coverpkg, "-coverprofile="+profile, path)
+	if err != nil {
+		return nil, err
+	}
+	if v != survived {
+		return nil, fmt.Errorf("the tests of %s fail before any mutation; run go test %s", path, path)
+	}
+	s := &suite{path: path, took: time.Since(start), blocks: map[string][]block{}}
+	if err := s.read(profile); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(bins)
+	if err != nil || len(entries) == 0 {
+		return s, err
+	}
+	if _, err := output(ctx, "go", "tool", "covdata", "textfmt", "-i="+bins, "-o="+profile+"-bin"); err != nil {
+		return nil, err
+	}
+	return s, s.read(profile + "-bin")
 }
 
 type verdict int
@@ -408,10 +465,11 @@ const (
 type result struct {
 	verdict verdict
 	ran     []string
+	why     string
 	err     error
 }
 
-func test(m mutant, suites []*suite, dir, root string) result {
+func test(ctx context.Context, m mutant, suites []*suite, dir, root string) result {
 	var runs []*suite
 	for _, s := range suites {
 		if s.runs(m) {
@@ -440,9 +498,9 @@ func test(m mutant, suites []*suite, dir, root string) result {
 	env := goEnv(dir, "-overlay="+overlay)
 	var ran []string
 	for _, s := range runs {
-		v, err := goTest(env, 3*s.took+30*time.Second, s.path)
+		v, why, err := goTest(ctx, env, 3*s.took+30*time.Second, s.path)
 		if err != nil || v != survived {
-			return result{verdict: v, err: err}
+			return result{verdict: v, why: why, err: err}
 		}
 		ran = append(ran, s.path)
 	}
@@ -450,14 +508,14 @@ func test(m mutant, suites []*suite, dir, root string) result {
 }
 
 type testEvent struct {
-	Action, FailedBuild string
+	Action, FailedBuild, Output string
 }
 
-func goTest(env []string, timeout time.Duration, args ...string) (verdict, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout+time.Minute)
+func goTest(ctx context.Context, env []string, timeout time.Duration, args ...string) (verdict, string, error) {
+	limited, cancel := context.WithTimeout(ctx, timeout+time.Minute)
 	defer cancel()
 	args = append([]string{"test", "-json", "-count=1", "-vet=off", "-failfast", "-timeout=" + timeout.String()}, args...)
-	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd := exec.CommandContext(limited, "go", args...)
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -466,12 +524,12 @@ func goTest(env []string, timeout time.Duration, args ...string) (verdict, error
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if err := cmd.Start(); err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	v := survived
+	v, why := survived, ""
 	scan := bufio.NewScanner(stdout)
 	scan.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for v == survived && scan.Scan() {
@@ -480,6 +538,8 @@ func goTest(env []string, timeout time.Duration, args ...string) (verdict, error
 			continue
 		}
 		switch {
+		case e.Action == "build-output" && why == "" && !strings.HasPrefix(e.Output, "#"):
+			why = strings.TrimSpace(e.Output)
 		case e.Action == "build-fail" || (e.Action == "fail" && e.FailedBuild != ""):
 			v = unbuilt
 		case e.Action == "fail":
@@ -492,12 +552,14 @@ func goTest(env []string, timeout time.Duration, args ...string) (verdict, error
 	_, _ = io.Copy(io.Discard, stdout)
 	err = cmd.Wait()
 	switch {
-	case v != survived:
-		return v, nil
 	case ctx.Err() != nil:
-		return caught, nil
+		return 0, "", errStopped
+	case v != survived:
+		return v, why, nil
+	case limited.Err() != nil:
+		return caught, "", nil
 	case err != nil:
-		return 0, fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return 0, "", fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
-	return survived, nil
+	return survived, "", nil
 }
