@@ -170,6 +170,9 @@ func htmlOf(t *testing.T, h http.Handler, path string) string {
 func TestPageCall(t *testing.T) {
 	data := batchData(t, t.TempDir())
 	h, _ := callServer(t, data, dec5)
+	if !regexp.MustCompile(`<a href="/batches/t05/check-ins/7d/labels\?step1=[0-9a-f]{64}" data-step2>`).MatchString(htmlOf(t, h, "/batches/t05/check-ins/7d")) {
+		t.Error("step 1 has no link to step 2 carrying its digest")
+	}
 	if direct := htmlOf(t, h, "/batches/t05/check-ins/7d/labels"); strings.Contains(direct, "<form") || !strings.Contains(direct, "so the Call keeps the numbers you saw there") {
 		t.Error("step 2 opened without step 1 offers a Call form")
 	}
@@ -181,7 +184,7 @@ func TestPageCall(t *testing.T) {
 	if !strings.Contains(step2, `href="?metric=comments&amp;step1=`) {
 		t.Error("a metric chip on step 2 drops step 1's digest")
 	}
-	form := regexp.MustCompile(`<form class="call-form" method="post" action="([^"]+)" data-call>`).FindStringSubmatch(step2)
+	form := regexp.MustCompile(`<form class="call-form" method="post" action="([^"]+)" data-step1="/batches/t05/check-ins/7d" data-call>`).FindStringSubmatch(step2)
 	if form == nil || form[1] != "/api/batches/t05/check-ins/7d/calls" {
 		t.Fatalf("no Call form posting to the save-Call route:\n%s", step2)
 	}

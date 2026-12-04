@@ -27,4 +27,5 @@
 {{range .Cells}}<td class="n">{{if .}}{{template "multiple" .}}<div class="faint">{{value .Value .Unit}}</div>{{else}}<span class="faint">—</span>{{end}}</td>{{end}}</tr>{{end}}
 </table></div>
 </details>
+<p><a href="{{.Labels}}" data-step2>Step 2: which Labels keep working?</a></p>
 {{end}}

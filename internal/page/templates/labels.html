@@ -14,7 +14,7 @@
 
 {{define "call"}}<div class="h2">Your Call</div>
 {{range .Call.Calls}}{{template "said" .}}{{end}}
-{{if not .Call.Due}}<p class="nr">This read is not due yet, so it takes no Call.</p>{{else if not .Call.Seen}}<p class="nr">Open <a href="{{.Call.Step1}}">step 1, which Posts worked</a>, then Next question, so the Call keeps the numbers you saw there.</p>{{else}}<form class="call-form" method="post" action="{{.Call.Route}}" data-call>
+{{if not .Call.Due}}<p class="nr">This read is not due yet, so it takes no Call.</p>{{else if not .Call.Seen}}<p class="nr">Open <a href="{{.Call.Step1}}">step 1, which Posts worked</a>, then Next question, so the Call keeps the numbers you saw there.</p>{{else}}<form class="call-form" method="post" action="{{.Call.Route}}" data-step1="{{.Call.Step1}}" data-call>
 <input type="hidden" name="step1_digest" value="{{.Call.Step1Digest}}">
 <input type="hidden" name="step2_digest" value="{{.Call.Step2Digest}}">
 <div class="call">
