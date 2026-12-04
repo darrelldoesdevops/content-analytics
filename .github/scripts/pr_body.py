@@ -112,20 +112,27 @@ def part_words(lines):
             part, line = name, rest
             words.setdefault(part, 0)
         if part:
-            words[part] += sum(m[1] is not None for m in WORD.finditer(line))
+            words[part] += word_count(line)
     return words
+
+
+def word_count(text):
+    return sum(m[1] is not None for m in WORD.finditer(text))
 
 
 def code_lines(lines):
     found, bullet = [], None
     for line in lines:
         text = line.expandtabs(CODE_INDENT)
-        indent = len(text) - len(text.lstrip())
-        item = LIST_ITEM.match(text.lstrip())
-        block = bool(text.strip()) and indent >= (bullet or 0) + CODE_INDENT
+        stripped = text.lstrip()
+        indent = len(text) - len(stripped)
+        item = LIST_ITEM.match(stripped)
+        is_bullet = bool(item) and word_count(stripped[item.end():])
+        nested = bullet is not None and (is_bullet or indent >= bullet) and indent < bullet + CODE_INDENT
+        block = bool(stripped) and indent >= CODE_INDENT and not nested
         if block or CODE.search(line):
             found.append(line.strip())
-        bullet = indent + item.end() if item and not block else None
+        bullet = indent + item.end(1) + min(item.end() - item.end(1), CODE_INDENT) if is_bullet and not block else None
     return found
 
 
