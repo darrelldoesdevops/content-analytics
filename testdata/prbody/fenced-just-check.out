@@ -1,0 +1,3 @@
+the pull request body does not follow .github/pull_request_template.md:
+- ## Verification's fenced blocks show only `just check`: add the commands run against testdata/ for each changed feature and their trimmed output
+exit 1

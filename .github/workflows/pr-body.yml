@@ -1,11 +1,16 @@
 name: pr-body
 
+# The flag job in protected.yml sets needs-darrell with the workflow token, and labels set
+# that way start no workflow run. So this job waits for flag on the same commit to finish,
+# then reads the labels and body from GitHub rather than from the event.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
+  pull-requests: read
+  checks: read
 
 concurrency:
   group: pr-body-${{ github.event.pull_request.number }}
@@ -16,5 +21,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Wait for the flag job to label this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/commits/${{ github.event.pull_request.head.sha }}/check-runs?check_name=flag
+        run: |
+          for _ in $(seq 60); do
+            if gh api "$RUNS" --jq '.total_count > 0 and all(.check_runs[]; .status == "completed")' | grep -qx true; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "the flag job (.github/workflows/protected.yml) has not finished on this commit after 10 minutes; re-run pr-body once it has" >&2
+          exit 1
       - name: Check the body against .github/pull_request_template.md
-        run: python3 .github/scripts/pr_body.py "$GITHUB_EVENT_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          gh api "$PULL" --jq '{pull_request: .}' > "$RUNNER_TEMP/pull.json"
+          python3 .github/scripts/pr_body.py "$RUNNER_TEMP/pull.json"

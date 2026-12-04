@@ -31,7 +31,6 @@ check:
         echo "AGENTS.md has $agents_lines lines; keep it routing only, at most 60" >&2
         exit 1
     fi
-    python3 .github/scripts/pr_body.py testdata/prbody/follows-template.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/just-check-passed.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/fenced-just-check.json >/dev/null && python3 .github/scripts/pr_body.py testdata/prbody/plain-language.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/long-sentence.json >/dev/null || { echo "pr_body.py must pass testdata/prbody/follows-template.json and plain-language.json, and fail just-check-passed.json, fenced-just-check.json and long-sentence.json" >&2; exit 1; }
     PYTHONDONTWRITEBYTECODE=1 python3 -c 'import json, sys; sys.path.insert(0, ".github/scripts"); from pr_body import shown; cases = json.load(open("testdata/prbody/shown.json")); bad = [c["body"] for c in cases if shown(c["body"]) != c["shown"]]; sys.exit(f"pr_body.py hides text unlike testdata/prbody/shown.json, which internal/jev/visible_test.go also checks: {bad}" if bad or not cases else 0)'
     for f in why-h1 why-code-span; do
         out=$(python3 .github/scripts/pr_body.py "testdata/prbody/$f.json") || { echo "pr_body.py must pass testdata/prbody/$f.json; it printed: $out" >&2; exit 1; }
@@ -39,6 +38,15 @@ check:
     for f in why-hint-only why-placeholder why-unclosed-comment why-tbd-na why-na-na why-tbd-tbd-tbd why-hex-entities why-hidden-markup why-todo why-url; do
         if out=$(python3 .github/scripts/pr_body.py "testdata/prbody/$f.json") || [[ "$out" != *"## Why needs at least"* ]]; then
             echo "pr_body.py must fail testdata/prbody/$f.json because ## Why holds no real text; it printed: $out" >&2
+            exit 1
+        fi
+    done
+    for want in testdata/prbody/*.out; do
+        body=${want%.out}.json
+        got=$(python3 .github/scripts/pr_body.py "$body" && echo "exit 0" || echo "exit $?")
+        if [ "$got" != "$(cat "$want")" ]; then
+            printf 'pr_body.py on %s printed:\n%s\n%s expects:\n' "$body" "$got" "$want" >&2
+            cat "$want" >&2
             exit 1
         fi
     done

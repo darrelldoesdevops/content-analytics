@@ -1,0 +1,13 @@
+{
+  "action": "labeled",
+  "number": 1,
+  "pull_request": {
+    "number": 1,
+    "labels": [
+      {
+        "name": "needs-darrell"
+      }
+    ],
+    "body": "## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `ca show` prints the Labels.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+  }
+}
