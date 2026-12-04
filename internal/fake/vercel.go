@@ -67,7 +67,12 @@ type logged struct {
 // day answers with no rows, as Vercel does for a path with no visits. The
 // made-up CLI refuses to run without CI=1 or with an AI-agent marker or
 // VERCEL_TOKEN in its environment, and refuses a query without --scope or
-// environment=production.
+// environment=production. It answers only the two endpoints and their query
+// parameters listed in vercelEndpoints from Vercel's REST API pages, each
+// given once and limit from 1 to 100, and answers anything else with 400 or
+// 404 as Vercel does. environment is not on those pages; undocumentedSent in
+// exceptions.go, a path only Darrell approves, holds it as an exception with
+// its reason, expiry date and his approval.
 type Vercel struct {
 	Env map[string]string
 
@@ -152,8 +157,31 @@ func readVercelFixture(dir string) (vercelFixture, error) {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+type vercelEndpoint struct {
+	doc    string
+	params []string
+}
+
+var vercelEndpoints = map[string]vercelEndpoint{
+	"aggregate": {"https://vercel.com/docs/rest-api/web-analytics/aggregates-page-views", []string{"projectId", "by", "since", "until", "limit", "filter", "teamId", "slug"}},
+	"count":     {"https://vercel.com/docs/rest-api/web-analytics/counts-page-views", []string{"projectId", "since", "until", "filter", "teamId", "slug"}},
+}
+
+func documentedVercel(endpoint string, q url.Values) bool {
+	for k, vs := range q {
+		if _, sent := undocumentedSent[k]; len(vs) > 1 || (!sent && !slices.Contains(vercelEndpoints[endpoint].params, k)) {
+			return false
+		}
+	}
+	if l, ok := q["limit"]; ok {
+		n, err := strconv.Atoi(l[0])
+		return err == nil && n >= 1 && n <= 100
+	}
+	return true
+}
+
 var vercelMessages = map[int]string{
-	400: "Invalid query",
+	400: "One of the provided values in the request query is invalid",
 	402: "Upgrade to query this range",
 	403: "Not authorized",
 	404: "Project not found",
@@ -221,8 +249,10 @@ func vercelCLI(dir, log string, args []string, stdout, stderr io.Writer) int {
 	q := u.Query()
 	endpoint, ok := strings.CutPrefix(u.Path, queryPath)
 	switch {
-	case !ok || (endpoint != "aggregate" && endpoint != "count"):
+	case !ok || vercelEndpoints[endpoint].doc == "":
 		return cliError(stderr, 404)
+	case !documentedVercel(endpoint, q):
+		return cliError(stderr, 400)
 	case q.Get("teamId") != f.Env["VERCEL_TEAM_ID"] || q.Get("projectId") != f.Env["VERCEL_PROJECT_ID"]:
 		return cliError(stderr, 404)
 	case q.Get("filter") != "requestPath eq '/'" || q.Get("environment") != "production" || (endpoint == "aggregate") != (q.Get("by") == "requestPath"):

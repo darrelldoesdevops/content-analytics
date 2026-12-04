@@ -348,6 +348,9 @@ func documented(q url.Values) error {
 		if !slices.Contains(known, k) {
 			return fmt.Errorf("parameter %s is in no documented channel report", k)
 		}
+		if len(q[k]) > 1 {
+			return fmt.Errorf("parameter %s is given %d times", k, len(q[k]))
+		}
 	}
 	if q.Get("startDate") == "" || q.Get("endDate") == "" || q.Get("metrics") == "" {
 		return fmt.Errorf("startDate, endDate and metrics are required")
