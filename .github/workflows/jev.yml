@@ -2,6 +2,7 @@ name: jev
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -46,9 +47,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           OVERRIDE: ${{ steps.label.outputs.override }}
           REMOVED: ${{ steps.label.outputs.removed }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
         run: |
           git diff --no-color --no-ext-diff "$BASE...HEAD" > "$RUNNER_TEMP/pr.diff"
-          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" \
+          printf '%s' "$BODY" > "$RUNNER_TEMP/pr-body.md"
+          go run ./tools/jev --diff "$RUNNER_TEMP/pr.diff" --title "$TITLE" --body "$RUNNER_TEMP/pr-body.md" \
+            --comment "$RUNNER_TEMP/jev.md" --blocked "$RUNNER_TEMP/jev-blocked" \
             ${OVERRIDE:+--override} ${REMOVED:+--override-removed}
       - name: Post one collapsed comment
         if: ${{ !cancelled() && (steps.ask.outcome == 'success' || steps.ask.outcome == 'failure') }}

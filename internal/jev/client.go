@@ -87,6 +87,7 @@ type Result struct {
 	Cached      bool     `json:"-"`
 	Summarized  bool     `json:"-"`
 	Overridden  bool     `json:"-"`
+	NoPurpose   []string `json:"-"`
 }
 
 // AskAll asks the advisory questions in one cached request, and each

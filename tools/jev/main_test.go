@@ -51,7 +51,8 @@ func jevArgs(t *testing.T, srv *httptest.Server, diff string, extra ...string) [
 		"--bank", filepath.Join(root, "docs", "jev", "questions.json"),
 		"--glossary", filepath.Join(root, "GLOSSARY.md"),
 		"--cache", t.TempDir(),
-		"--api", srv.URL}, extra...)
+		"--api", srv.URL,
+		"--title", "Shorts reads", "--body", filepath.Join(root, "testdata", "jev", "body.md")}, extra...)
 }
 
 func pageBankFile(t *testing.T) string {
@@ -206,7 +207,7 @@ func TestOneThing(t *testing.T) {
 			if f.hits.Load() != 3 || !strings.Contains(out, "asking jev-latest: PR-001\n") {
 				t.Errorf("%d calls, output:\n%s", f.hits.Load(), out)
 			}
-			for _, want := range []string{"| PR-001 v1 |", "`conforms` 0.60 jev-1.14.1", "`conforms` 0.70 jev-1.14.2", "`conforms` 0.80 jev-1.14.3"} {
+			for _, want := range []string{"| PR-001 v2 |", "`conforms` 0.60 jev-1.14.1", "`conforms` 0.70 jev-1.14.2", "`conforms` 0.80 jev-1.14.3"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("comment is missing %q:\n%s", want, body)
 				}

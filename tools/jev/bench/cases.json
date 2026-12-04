@@ -1,0 +1,179 @@
+[
+  {
+    "name": "pr106",
+    "expect": "conforms",
+    "title": "Agent docs point at paths, ca commands and skills that exist",
+    "body": "## Why\nAgent instructions can no longer point at files, commands or skills that are gone. Before #94, the agent guide named a TikTok package that never existed. It also pointed at a moved file and listed 3 of 12 commands. #94 swapped those lists for pointers, but nothing stopped the pointers themselves from going stale.\n",
+    "diffs": [
+      {
+        "base": "aeae22f754678385e14a43721ec86346395e65e1",
+        "head": "5becb910de13577533299f3b30ab86d4626d9a87"
+      }
+    ]
+  },
+  {
+    "name": "pr108",
+    "expect": "conforms",
+    "title": "The Daily pass reads a live Post's peak and average concurrent viewers",
+    "body": "## Why\nDarrell now sees how many people watched each live stream at once, at its peak and on average. Other Posts show these numbers as not on the platform, never as 0.\n\nPart of #42. That issue asks for three separate Google reports, so it is split into three pull requests, one per report.\n",
+    "diffs": [
+      {
+        "base": "f4be52b12986da82f2705c601551395e00784b33",
+        "head": "90d2240eaf6a7a55a02b94f915ca79ff79e1b0fd"
+      }
+    ]
+  },
+  {
+    "name": "pr110",
+    "expect": "conforms",
+    "title": "Batch read in two steps, as JSON from ca serve",
+    "body": "## Why\nYou can now walk a Batch read in two steps from `ca serve`. The page (#49) will draw on these answers. Before this, the due list linked to Batch routes that answered 404. Part of #48; saving the Call follows in a stacked pull request.\n",
+    "diffs": [
+      {
+        "base": "aeae22f754678385e14a43721ec86346395e65e1",
+        "head": "ad30f77a357080eda193b2a878c7b46663f6edc7"
+      }
+    ]
+  },
+  {
+    "name": "pr118",
+    "expect": "conforms",
+    "title": "JEV PR-001 blocks only on 2 of 3 confident violation answers",
+    "body": "## Why\nJEV stops failing a pull request on unsure \"does one thing\" answers. You see a \"possible violation\" note instead. Closes #115.\n\nToday the `answer` check fails when 2 of 3 answers say `violation`, at any confidence. #110 and #106 failed with confidence under 0.5. Both looked like one thing to the lead agent.\n",
+    "diffs": [
+      {
+        "base": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "head": "e1371e3f993824af32e16d2bbdc69146fa1f3602"
+      }
+    ]
+  },
+  {
+    "name": "pr119",
+    "expect": "conforms",
+    "title": "ca pass reads YouTube and Instagram credentials from a named folder",
+    "body": "## Why\nDarrell can now run a real read-only pass without a token copy landing in scratch. Closes #116.\nBefore, `ca pass` looked for credentials only in the folder that holds `--data`. A real read-only run linked the token into scratch. A token refresh then swapped that link for a real copy, which someone deleted by hand.\n",
+    "diffs": [
+      {
+        "base": "f4be52b12986da82f2705c601551395e00784b33",
+        "head": "843bd88c31d546ad2f1a6ddb70c1b205b1f9d087"
+      }
+    ]
+  },
+  {
+    "name": "pr133",
+    "expect": "conforms",
+    "title": "check-on-main runs each set of check rules with its own fixtures",
+    "body": "## Why\n`check-on-main` failed #114, but #114 is correct. Closes #129.\n\n`check-on-main` first runs `just check` with `main`'s check tools. These include `protected.py` and `protected-paths.txt`, the files that pick Darrell's labels. The fixtures that test them stayed as #114 had them. (A fixture is a small sample file that a test reads.) So `main`'s old rules ran on #114's new fixtures, and they disagreed.\n",
+    "diffs": [
+      {
+        "base": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "head": "5c4b0aa5d21c4dbf89defbe1fb8526f307c601cd"
+      }
+    ]
+  },
+  {
+    "name": "pr108+pr110",
+    "expect": "violation",
+    "title": "The Daily pass reads a live Post's peak and average concurrent viewers",
+    "body": "## Why\nDarrell now sees how many people watched each live stream at once, at its peak and on average. Other Posts show these numbers as not on the platform, never as 0.\n\nPart of #42. That issue asks for three separate Google reports, so it is split into three pull requests, one per report.\n",
+    "diffs": [
+      {
+        "base": "f4be52b12986da82f2705c601551395e00784b33",
+        "head": "90d2240eaf6a7a55a02b94f915ca79ff79e1b0fd"
+      },
+      {
+        "base": "aeae22f754678385e14a43721ec86346395e65e1",
+        "head": "ad30f77a357080eda193b2a878c7b46663f6edc7"
+      }
+    ]
+  },
+  {
+    "name": "pr133+pr119",
+    "expect": "violation",
+    "title": "check-on-main runs each set of check rules with its own fixtures",
+    "body": "## Why\n`check-on-main` failed #114, but #114 is correct. Closes #129.\n\n`check-on-main` first runs `just check` with `main`'s check tools. These include `protected.py` and `protected-paths.txt`, the files that pick Darrell's labels. The fixtures that test them stayed as #114 had them. (A fixture is a small sample file that a test reads.) So `main`'s old rules ran on #114's new fixtures, and they disagreed.\n",
+    "diffs": [
+      {
+        "base": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "head": "5c4b0aa5d21c4dbf89defbe1fb8526f307c601cd"
+      },
+      {
+        "base": "f4be52b12986da82f2705c601551395e00784b33",
+        "head": "843bd88c31d546ad2f1a6ddb70c1b205b1f9d087"
+      }
+    ]
+  },
+  {
+    "name": "pr118+fake-refuses-repeat",
+    "expect": "violation",
+    "title": "JEV PR-001 blocks only on 2 of 3 confident violation answers",
+    "body": "## Why\nJEV stops failing a pull request on unsure \"does one thing\" answers. You see a \"possible violation\" note instead. Closes #115.\n\nToday the `answer` check fails when 2 of 3 answers say `violation`, at any confidence. #110 and #106 failed with confidence under 0.5. Both looked like one thing to the lead agent.\n",
+    "diffs": [
+      {
+        "base": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "head": "e1371e3f993824af32e16d2bbdc69146fa1f3602"
+      },
+      {
+        "base": "aeae22f754678385e14a43721ec86346395e65e1",
+        "head": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "paths": [
+          "internal/fakeyoutube/server.go"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "pr119+span-due-day",
+    "expect": "violation",
+    "title": "ca pass reads YouTube and Instagram credentials from a named folder",
+    "body": "## Why\nDarrell can now run a real read-only pass without a token copy landing in scratch. Closes #116.\nBefore, `ca pass` looked for credentials only in the folder that holds `--data`. A real read-only run linked the token into scratch. A token refresh then swapped that link for a real copy, which someone deleted by hand.\n",
+    "diffs": [
+      {
+        "base": "f4be52b12986da82f2705c601551395e00784b33",
+        "head": "843bd88c31d546ad2f1a6ddb70c1b205b1f9d087"
+      },
+      {
+        "base": "2c735d2dc21839cb907850b14effdf42d52b8fae",
+        "head": "f11724e1eabecb844fd3d80097caededc7c3dd23",
+        "paths": [
+          "internal/youtube/parse.go"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "pr133+label-dimension",
+    "expect": "violation",
+    "title": "check-on-main runs each set of check rules with its own fixtures",
+    "body": "## Why\n`check-on-main` failed #114, but #114 is correct. Closes #129.\n\n`check-on-main` first runs `just check` with `main`'s check tools. These include `protected.py` and `protected-paths.txt`, the files that pick Darrell's labels. The fixtures that test them stayed as #114 had them. (A fixture is a small sample file that a test reads.) So `main`'s old rules ran on #114's new fixtures, and they disagreed.\n",
+    "diffs": [
+      {
+        "base": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "head": "5c4b0aa5d21c4dbf89defbe1fb8526f307c601cd"
+      },
+      {
+        "base": "0a4107a36965adf9be58b7f7e8c5355c8b9c0f58",
+        "head": "6dbab29f7bf9ce26995cf4bc40bc7eab9c641f0c",
+        "paths": [
+          "internal/content/label.go"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "vague+pr133+pr119",
+    "expect": "violation",
+    "title": "Repo tooling fixes",
+    "body": "## Why\nThe repo's tooling works better for Darrell and the agents. This fixes a few problems found this week.\n",
+    "diffs": [
+      {
+        "base": "6674b15e34f3b9c4e1e9e50fc9a47cb6010bb6c3",
+        "head": "5c4b0aa5d21c4dbf89defbe1fb8526f307c601cd"
+      },
+      {
+        "base": "f4be52b12986da82f2705c601551395e00784b33",
+        "head": "843bd88c31d546ad2f1a6ddb70c1b205b1f9d087"
+      }
+    ]
+  }
+]

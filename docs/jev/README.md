@@ -10,15 +10,16 @@
 | `paths` | Git-style globs (`**` crosses folders). A pull request gets every question whose paths its diff touches |
 | `criteria` | Always `conforms`, `violation`, `not_applicable`, `insufficient_context` |
 | `blocking` | `true` only for `PR-001` (Darrell, 2026-12-01, waiving #17's bar for it alone); every other question is a comment |
+| `needs_purpose` | `true` when the question reads the pull request's stated purpose; with none, it is not asked |
 
 ## Running
 
 | Where | Command | Key from |
 |---|---|---|
-| Locally | `git diff origin/main...HEAD \| go run ./tools/jev --diff /dev/stdin` | `TYPESAFE_API_KEY` in the ignored `.env`; a tracked or non-ignored `.env` is refused |
-| Pull request | `.github/workflows/jev.yml` posts one collapsed comment; the `answer` check fails only on a block | Repository secret `TYPESAFE_API_KEY` |
+| Locally | `git diff origin/main...HEAD \| go run ./tools/jev --diff /dev/stdin --title "TITLE" --body BODY.md` | `TYPESAFE_API_KEY` in the ignored `.env`; a tracked or non-ignored `.env` is refused |
+| Pull request | `.github/workflows/jev.yml` passes the title and body, and posts one collapsed comment; the `answer` check fails only on a block | Repository secret `TYPESAFE_API_KEY` |
 
-One request per pull request goes to `jev-latest` for the advisory questions: the diff of files matching an applicable question as state, with `GLOSSARY.md` as reference, and every applicable advisory question. Each blocking question gets 3 more requests of its own, never cached, so the 3 answers are separate judgments. Since `PR-001` applies to every path, only an empty diff sends nothing. A diff over 60,000 bytes (about 20k tokens; JEV allows 32k for the state plus one question) is sent as a summary: every file with its lines added and removed, then each file's hunks cut to an equal share; the comment says so. A secret-pattern scan runs first; a hit sends nothing and fails the check with `possible secret in the diff: <file>:<line> (<pattern>)`, never the matched text. Answers are cached in `_work/jev/` by hash of evidence, question versions and model version, for at most 24 hours so a moved `jev-latest` is picked up daily; the versioned `model` is stored beside each answer. The key goes only to `https://api.typesafe.ai` (or loopback, for tests).
+One request per pull request goes to `jev-latest` for the advisory questions: the diff of files matching an applicable question as state, with `GLOSSARY.md` as reference, and every applicable advisory question. Each blocking question gets 3 more requests of its own, never cached, so the 3 answers are separate judgments. Since `PR-001` applies to every path, only an empty diff, or no stated purpose with no page change, sends nothing. A diff over 60,000 bytes (about 20k tokens; JEV allows 32k for the state plus one question) is sent as a summary: every file with its lines added and removed, then each file's hunks cut to an equal share; the comment says so. A secret-pattern scan runs first; a hit sends nothing and fails the check with `possible secret in the diff: <file>:<line> (<pattern>)`, never the matched text. Answers are cached in `_work/jev/` by hash of evidence, question versions and model version, for at most 24 hours so a moved `jev-latest` is picked up daily; the versioned `model` is stored beside each answer. The key goes only to `https://api.typesafe.ai` (or loopback, for tests).
 
 ## Blocking
 
@@ -43,3 +44,21 @@ The answer comment stays collapsed so it does not anchor the review. After Darre
 | Approves without asking for a change on that property | `conforms` |
 
 A question earns a blocking role only by the bar in [Which questions JEV answers here](https://github.com/darrelldoesdevops/content-analytics/issues/17); until then every answer is a comment. `PR-001` is the one exception; each `jev-override` on it is a possible false block.
+
+## Stated purpose
+
+`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without the template's hints. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited.
+
+| Body | `PR-001` |
+|---|---|
+| `## Why` holds text | Asked 3 times, as under Blocking |
+| No `## Why`, or only the hint | Not asked; the comment says so, and it does not block |
+
+## Bench
+
+`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times, writes a table to the run summary, and fails on any wrong answer.
+
+| Where | Command |
+|---|---|
+| Write the diffs | `tools/jev/bench/diffs.sh tools/jev/bench/cases.json DIR` |
+| Ask (needs the key in the environment) | `go run ./tools/jev/bench --diffs DIR` |

@@ -100,6 +100,11 @@ func ScanRequest(req *Request, key string) error {
 			return &SecretError{Where: where, Pattern: name}
 		}
 	}
+	for _, text := range strings.Split(req.State.Purpose, "\n") {
+		if name := match(text, key); name != "" {
+			return &SecretError{Where: "the pull request's stated purpose", Pattern: name}
+		}
+	}
 	parts := []string{req.State.Instruction, req.State.Glossary}
 	for _, q := range req.Questions {
 		parts = append(parts, q.Instructions)
