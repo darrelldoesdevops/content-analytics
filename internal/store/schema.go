@@ -266,6 +266,7 @@ var contract = []tableDoc{
 		{"posts_shown", "The Batch read's step 1 as shown when the Call was saved: each Post's numbers at the Check-in, with Baseline and Multiple. NULL for a Call saved before ca serve kept them.", content.UnitJSONArray},
 		{"medians_shown", "This Batch's median against the previous Batch's, per Platform and metric, as shown. NULL for a Call saved before ca serve kept them.", content.UnitJSONArray},
 		{"labels_shown", "The Batch read's step 2 as shown: each Label group's Post count and median Multiple across all history. NULL for a Call saved before ca serve kept them.", content.UnitJSONArray},
+		{"checkout_shown", "The Batch read's step 1 checkout visits as shown: visitors over the Batch's publish days, or why they are missing, and the days not read. NULL for a Call saved before ca serve kept them.", content.UnitJSONObject},
 	}},
 	{"checkout_reads", "The record: one row per Vercel Web Analytics read of the checkout page (requestPath /), insert-only. Each covers one whole Pacific day, or the range from 2026-11-23 to the moment it was read. A row with a reason is a day Vercel refused. Counts include Darrell's own and QA visits.", []columnDoc{
 		{"id", "Read id, in the order reads were recorded.", plain},

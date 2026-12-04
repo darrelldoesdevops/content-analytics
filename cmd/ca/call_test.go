@@ -93,8 +93,13 @@ func digestOf(t *testing.T, read map[string]json.RawMessage) string {
 	return d
 }
 
-func callBody(fields, digest string) string {
-	return fmt.Sprintf(`{%s, "numbers_digest": %q}`, fields, digest)
+func digests(t *testing.T, h http.Handler, read string) [2]string {
+	t.Helper()
+	return [2]string{digestOf(t, rawGet(t, h, read)), digestOf(t, rawGet(t, h, read+"/labels"))}
+}
+
+func callBody(fields string, d [2]string) string {
+	return fmt.Sprintf(`{%s, "step1_digest": %q, "step2_digest": %q}`, fields, d[0], d[1])
 }
 
 func openStore(t *testing.T, data string) *sql.DB {
@@ -116,12 +121,27 @@ func callCount(t *testing.T, data string) int {
 	return n
 }
 
-func shownRow(t *testing.T, data string, id int) (posts, medians, labels string) {
+func shownRow(t *testing.T, data string, id int) (posts, medians, checkout, labels string) {
 	t.Helper()
-	if err := openStore(t, data).QueryRow(`SELECT posts_shown, medians_shown, labels_shown FROM calls WHERE id = ?`, id).Scan(&posts, &medians, &labels); err != nil {
+	if err := openStore(t, data).QueryRow(`SELECT posts_shown, medians_shown, checkout_shown, labels_shown FROM calls WHERE id = ?`, id).Scan(&posts, &medians, &checkout, &labels); err != nil {
 		t.Fatal(err)
 	}
-	return posts, medians, labels
+	return posts, medians, checkout, labels
+}
+
+func sameAsShown(t *testing.T, data string, id int, step1, step2 map[string]json.RawMessage) {
+	t.Helper()
+	posts, medians, checkout, labels := shownRow(t, data, id)
+	for _, c := range []struct{ name, got, want string }{
+		{"posts_shown", posts, compact(t, step1["posts"])},
+		{"medians_shown", medians, compact(t, step1["medians"])},
+		{"checkout_shown", checkout, compact(t, step1["checkout_visits"])},
+		{"labels_shown", labels, compact(t, step2["groups"])},
+	} {
+		if c.got != c.want {
+			t.Errorf("call %d: %s is not what the GET showed:\nstored %s\nshown  %s", id, c.name, c.got, c.want)
+		}
+	}
 }
 
 func callLines(t *testing.T, v any, path string) string {
@@ -143,7 +163,7 @@ func TestSaveCall(t *testing.T) {
 		t.Errorf("step 2's call_route is %v, want %s", got, route)
 	}
 
-	d := digestOf(t, rawGet(t, h, "/api/batches/t05/check-ins/7d/labels"))
+	d := digests(t, h, "/api/batches/t05/check-ins/7d")
 	code, saved := postCall(t, h, route, "application/json", callBody(`"worked": "The ticket queue drawing", "to_repeat": "Name the error first", "moved_by": "follows_per_view"`, d))
 	if code != http.StatusCreated {
 		t.Fatalf("saving a Call: %d %v", code, saved)
@@ -202,70 +222,136 @@ func TestSaveCall(t *testing.T) {
 	})
 }
 
+func batchDataWithoutCheckout(t *testing.T, data string) string {
+	t.Helper()
+	apr := time.Date(2026, 4, 20, 9, 0, 0, 0, content.Pacific)
+	mustCa(t, apr, "import-sheet", "../../testdata/t02-sheet.csv", "--batch", "t02", "--data", data)
+	mustCa(t, apr, "import-sheet", "../../testdata/t03-sheet.csv", "--batch", "t03", "--data", data)
+	mustCa(t, dec5, "import-sheet", "../../testdata/t05-sheet.csv", "--batch", "t05", "--data", data)
+	mustCa(t, dec5, "register", "../../testdata/t05", "--data", data)
+	return data
+}
+
+func refused(t *testing.T, h http.Handler, data, path string, d [2]string, says string) {
+	t.Helper()
+	before := callCount(t, data)
+	code, body := postCall(t, h, path, "application/json", callBody(`"worked": "x"`, d))
+	if msg := fmt.Sprint(body["error"]); code != http.StatusConflict || !strings.Contains(msg, says) {
+		t.Fatalf("%d %v, want 409 saying %q", code, body, says)
+	}
+	if n := callCount(t, data); n != before {
+		t.Fatalf("a refused Call was saved: %d Calls, %d before", n, before)
+	}
+}
+
 func TestCallKeepsTheNumbersShown(t *testing.T) {
 	_, data := dataClone(t)
 	batchData(t, data)
 	h, _ := callServer(t, data, dec5)
 	const read = "/api/batches/t05/check-ins/7d"
 
-	step1, step2 := rawGet(t, h, read), rawGet(t, h, read+"/labels")
-	if digestOf(t, step1) != digestOf(t, step2) {
-		t.Errorf("the two steps of one read carry different digests: %s %s", step1["numbers_digest"], step2["numbers_digest"])
-	}
-	seen := digestOf(t, step1)
+	t.Run("a read between step 1 and step 2: 409", func(t *testing.T) {
+		step1 := digestOf(t, rawGet(t, h, read))
+		mustCa(t, dec5, "read", "t05-R5", "youtube", "--saves", "4", "--at", "2026-12-02 18:20", "--data", data)
+		step2 := digestOf(t, rawGet(t, h, read+"/labels"))
+		refused(t, h, data, read+"/calls", [2]string{step1, step2}, "step 1")
+	})
 
 	t.Run("a read between the GET and the POST: 409, the numbers changed, nothing saved", func(t *testing.T) {
+		seen := digests(t, h, read)
 		mustCa(t, dec5, "read", "t05-R5", "youtube", "--comments", "7", "--at", "2026-12-02 18:30", "--data", data)
-		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, seen))
-		if msg := fmt.Sprint(body["error"]); code != http.StatusConflict || !strings.Contains(msg, "numbers changed") || !strings.Contains(msg, "reload") {
-			t.Fatalf("%d %v", code, body)
-		}
-		if n := callCount(t, data); n != 0 {
-			t.Fatalf("%d Calls saved", n)
+		refused(t, h, data, read+"/calls", seen, "reload")
+		if now := digests(t, h, read); now[0] == seen[0] {
+			t.Fatalf("a new read left step 1's digest at %s", seen[0])
 		}
 	})
 
 	t.Run("no write between the GET and the POST: 201, and the stored numbers are the GET's bytes", func(t *testing.T) {
 		step1, step2 := rawGet(t, h, read), rawGet(t, h, read+"/labels")
-		if digestOf(t, step1) == seen {
-			t.Fatalf("a new read left the digest at %s", seen)
-		}
-		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digestOf(t, step2)))
+		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, [2]string{digestOf(t, step1), digestOf(t, step2)}))
 		if code != http.StatusCreated {
 			t.Fatalf("%d %v", code, body)
 		}
-		posts, medians, labels := shownRow(t, data, 1)
-		for _, c := range []struct{ name, got, want string }{
-			{"posts_shown", posts, compact(t, step1["posts"])},
-			{"medians_shown", medians, compact(t, step1["medians"])},
-			{"labels_shown", labels, compact(t, step2["groups"])},
-		} {
-			if c.got != c.want {
-				t.Errorf("%s is not what the GET showed:\nstored %s\nshown  %s", c.name, c.got, c.want)
+		sameAsShown(t, data, 1, step1, step2)
+	})
+
+	t.Run("a read that lands after the first check but before the write lock: 409, nothing saved", func(t *testing.T) {
+		d := digests(t, h, read)
+		save := h.Save
+		h.Save = func(batch, checkIn string, write func(*sql.DB) (int64, error)) (int64, string, error) {
+			mustCa(t, dec5, "read", "t05-R5", "youtube", "--shares", "2", "--at", "2026-12-02 18:40", "--data", data)
+			return save(batch, checkIn, write)
+		}
+		defer func() { h.Save = save }()
+		refused(t, h, data, read+"/calls", d, "numbers changed")
+	})
+
+	t.Run("a POST without both digests is 400", func(t *testing.T) {
+		d := digests(t, h, read)
+		for _, body := range []string{`{"worked": "x"}`, fmt.Sprintf(`{"worked": "x", "step1_digest": %q}`, d[0]), fmt.Sprintf(`{"worked": "x", "step2_digest": %q}`, d[1])} {
+			if code, got := postCall(t, h, read+"/calls", "application/json", body); code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(got["error"]), "step1_digest and step2_digest") {
+				t.Errorf("%s: %d %v", body, code, got)
 			}
 		}
 	})
 
-	t.Run("a read that lands after the first check but before the write lock: 409, nothing saved", func(t *testing.T) {
-		d := digestOf(t, rawGet(t, h, read))
-		save := h.Save
-		h.Save = func(batch, checkIn string, write func(*sql.DB) (int64, error)) (int64, string, error) {
-			mustCa(t, dec5, "read", "t05-R5", "youtube", "--saves", "3", "--at", "2026-12-02 18:40", "--data", data)
-			return save(batch, checkIn, write)
-		}
-		defer func() { h.Save = save }()
-		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "y"`, d))
-		if code != http.StatusConflict || !strings.Contains(fmt.Sprint(body["error"]), "numbers changed") {
-			t.Fatalf("%d %v", code, body)
-		}
-		if n := callCount(t, data); n != 1 {
-			t.Fatalf("%d Calls, want the one from before", n)
+	t.Run("only the clock moving within the Check-in keeps both digests, and the same digests save twice", func(t *testing.T) {
+		d := digests(t, h, read)
+		later, _ := callServer(t, data, dec5.Add(90*time.Minute+17*time.Second))
+		for i := 0; i < 2; i++ {
+			if code, body := postCall(t, later, read+"/calls", "application/json", callBody(`"worked": "later"`, d)); code != http.StatusCreated {
+				t.Fatalf("POST %d: %d %v", i+1, code, body)
+			}
 		}
 	})
+}
 
-	t.Run("a POST with no digest is 400", func(t *testing.T) {
-		if code, body := postCall(t, h, read+"/calls", "application/json", `{"worked": "x"}`); code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["error"]), "numbers_digest") {
-			t.Errorf("%d %v", code, body)
+func TestDigestCoversEachPartShown(t *testing.T) {
+	_, data := dataClone(t)
+	batchDataWithoutCheckout(t, data)
+	h, _ := callServer(t, data, dec5)
+	const read = "/api/batches/t05/check-ins/7d"
+	for _, c := range []struct {
+		part, changes string
+		step          int
+		change        func()
+	}{
+		{"posts", "posts", 0, func() {
+			mustCa(t, dec5, "read", "t05-R6", "tiktok", "--views", "2500", "--at", "2026-12-02 19:30", "--data", data)
+		}},
+		{"medians", "medians", 0, func() {
+			mustCa(t, dec5, "read", "t03-Q3", "tiktok", "--views", "1000", "--at", "2026-03-29 18:30", "--data", data)
+		}},
+		{"checkout visits", "checkout_visits", 0, func() {
+			mustCa(t, dec5, "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
+		}},
+		{"label groups", "groups", 1, func() {
+			registerT05(t, dec5.Add(time.Hour), data, func(s string) string {
+				return strings.Replace(s, `"topic": "ci-cd-and-git"`, `"topic": "containers-kubernetes-linux"`, 1)
+			})
+		}},
+	} {
+		t.Run(c.part, func(t *testing.T) {
+			step := []string{read, read + "/labels"}[c.step]
+			before, d := rawGet(t, h, step), digests(t, h, read)
+			c.change()
+			after := rawGet(t, h, step)
+			for k := range after {
+				if changed := string(before[k]) != string(after[k]); changed != (k == c.changes || k == "numbers_digest") && k != "as_of" {
+					t.Fatalf("the change to %s also changed %s, or did not change %s, so this case does not test %s alone (%s changed: %v)", c.changes, k, c.changes, c.part, k, changed)
+				}
+			}
+			refused(t, h, data, read+"/calls", d, "numbers changed")
+		})
+	}
+	t.Run("the checkout visits shown are stored", func(t *testing.T) {
+		step1, step2 := rawGet(t, h, read), rawGet(t, h, read+"/labels")
+		if code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, [2]string{digestOf(t, step1), digestOf(t, step2)})); code != http.StatusCreated {
+			t.Fatalf("%d %v", code, body)
+		}
+		sameAsShown(t, data, 1, step1, step2)
+		if !strings.Contains(string(step1["checkout_visits"]), `"visitors": 53`) {
+			t.Errorf("checkout visits shown: %s", step1["checkout_visits"])
 		}
 	})
 }
@@ -284,15 +370,13 @@ func TestCallsAcrossBatchesAndCheckIns(t *testing.T) {
 	} {
 		read := "/api/batches/" + c.batch + "/check-ins/" + c.checkIn
 		step1, step2 := rawGet(t, h, read), rawGet(t, h, read+"/labels")
-		code, body := postCall(t, h, read+"/calls", "application/json", callBody(c.fields, digestOf(t, step2)))
+		code, body := postCall(t, h, read+"/calls", "application/json", callBody(c.fields, [2]string{digestOf(t, step1), digestOf(t, step2)}))
 		if code != http.StatusCreated {
 			t.Fatalf("%s %s: %d %v", c.batch, c.checkIn, code, body)
 		}
 		want(t, body, "call.id", i+1, "call.made_on", "2026-12-30", "call.recorded_at", "2026-12-30T17:30:45-08:00")
-		posts, medians, shown := shownRow(t, data, i+1)
-		if posts != compact(t, step1["posts"]) || medians != compact(t, step1["medians"]) || shown != compact(t, step2["groups"]) {
-			t.Errorf("%s %s: stored numbers differ from the GET:\n%s\n%s\n%s", c.batch, c.checkIn, posts, medians, shown)
-		}
+		sameAsShown(t, data, i+1, step1, step2)
+		_, _, _, shown := shownRow(t, data, i+1)
 		labels[c.batch+" "+c.checkIn] = shown
 	}
 	if labels["t05 7d"] == labels["t05 28d"] {
@@ -360,25 +444,24 @@ func TestCallsAcrossBatchesAndCheckIns(t *testing.T) {
 	})
 }
 
-func TestServeMigratesAnOlderStore(t *testing.T) {
-	_, data := dataClone(t)
-	batchData(t, data)
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, store.File))
-	if err != nil {
-		t.Fatal(err)
-	}
+func olderStore(t *testing.T, data string) {
+	t.Helper()
 	for _, stmt := range []string{
 		`ALTER TABLE calls DROP COLUMN moved_by`, `ALTER TABLE calls DROP COLUMN posts_shown`,
 		`ALTER TABLE calls DROP COLUMN medians_shown`, `ALTER TABLE calls DROP COLUMN labels_shown`,
+		`ALTER TABLE calls DROP COLUMN checkout_shown`,
 		`DELETE FROM schema_migrations WHERE version = 202612020711`,
 	} {
-		if _, err := db.Exec(stmt); err != nil {
+		if err := sqlExec(t, data, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestServeMigratesAnOlderStore(t *testing.T) {
+	_, data := dataClone(t)
+	batchData(t, data)
+	olderStore(t, data)
 	for _, path := range []string{"/api/home", "/api/pieces/t05-R2", "/api/batches/t05/check-ins/7d/labels"} {
 		if code, body := (served{t, data}).get(dec5, path); code != http.StatusInternalServerError {
 			t.Fatalf("the seed is not the older store, or %s hides the error: %d %v", path, code, body)
@@ -396,7 +479,7 @@ func TestServeMigratesAnOlderStore(t *testing.T) {
 		}
 	}
 	const read = "/api/batches/t05/check-ins/7d"
-	if code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digestOf(t, rawGet(t, h, read)))); code != http.StatusCreated {
+	if code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digests(t, h, read))); code != http.StatusCreated {
 		t.Fatalf("a Call on the migrated store: %d %v", code, body)
 	}
 }
@@ -405,8 +488,8 @@ func TestSaveCallRefuses(t *testing.T) {
 	data := batchData(t, t.TempDir())
 	h, _ := callServer(t, data, dec5)
 	const route = "/api/batches/t05/check-ins/7d/calls"
-	d := digestOf(t, rawGet(t, h, "/api/batches/t05/check-ins/7d"))
-	t08 := digestOf(t, rawGet(t, h, "/api/batches/t08/check-ins/7d"))
+	d := digests(t, h, "/api/batches/t05/check-ins/7d")
+	t08 := digests(t, h, "/api/batches/t08/check-ins/7d")
 	for _, c := range []struct {
 		name, method, path, contentType, body string
 		code                                  int
@@ -441,7 +524,7 @@ func TestSaveCallWithoutAStore(t *testing.T) {
 	data := t.TempDir()
 	h := page.Handler(data, func() time.Time { return dec5 })
 	h.Save = saveCall(data, false, &printer{w: io.Discard})
-	code, body := postCall(t, h, "/api/batches/t05/check-ins/7d/calls", "application/json", callBody(`"worked": "x"`, "0"))
+	code, body := postCall(t, h, "/api/batches/t05/check-ins/7d/calls", "application/json", callBody(`"worked": "x"`, [2]string{"0", "0"}))
 	if code != http.StatusServiceUnavailable || !strings.Contains(fmt.Sprint(body["error"]), "ca restore") {
 		t.Fatalf("%d %v", code, body)
 	}
@@ -458,7 +541,7 @@ func TestSaveCallBackup(t *testing.T) {
 		batchData(t, data)
 		pushed := gitOut(t, bare, "rev-parse", "main")
 		h, _ := startServe(t, data, dec5, "--no-push")
-		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digestOf(t, rawGet(t, h, read))))
+		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digests(t, h, read)))
 		if code != http.StatusCreated {
 			t.Fatalf("%d %v", code, body)
 		}
@@ -478,9 +561,91 @@ func TestSaveCallBackup(t *testing.T) {
 		batchData(t, data)
 		gitOut(t, data, "checkout", "--detach", "-q")
 		h, _ := callServer(t, data, dec5)
-		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digestOf(t, rawGet(t, h, read))))
+		code, body := postCall(t, h, read+"/calls", "application/json", callBody(`"worked": "x"`, digests(t, h, read)))
 		if code != http.StatusInternalServerError || !strings.Contains(fmt.Sprint(body["error"]), "call 1 is in "+store.File) {
 			t.Fatalf("%d %v", code, body)
 		}
 	})
+}
+
+func serveFails(t *testing.T, data string) error {
+	t.Helper()
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	_, ln, err := prepareServe(fs, &data, []string{"--port", "0"}, &printer{w: io.Discard}, func() time.Time { return dec5 })
+	if err == nil {
+		_ = ln.Close()
+	}
+	return err
+}
+
+func TestServeStart(t *testing.T) {
+	t.Run("an empty folder: refused, and no store.sqlite is made", func(t *testing.T) {
+		data := t.TempDir()
+		if err := serveFails(t, data); err == nil || !strings.Contains(err.Error(), "ca restore") {
+			t.Fatalf("serve started on an empty folder: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(data, store.File)); err == nil {
+			t.Fatal("serve made a store")
+		}
+	})
+
+	t.Run("a store with a migration this ca does not know: refused", func(t *testing.T) {
+		data := batchData(t, t.TempDir())
+		if err := sqlExec(t, data, `INSERT INTO schema_migrations (version, applied_at) VALUES (209901010000, '2099-01-01T00:00:00Z')`); err != nil {
+			t.Fatal(err)
+		}
+		if err := serveFails(t, data); err == nil || !strings.Contains(err.Error(), "update ca") {
+			t.Fatalf("serve started on a newer store: %v", err)
+		}
+	})
+
+	t.Run("a pass holds the lock on a current store: serve starts", func(t *testing.T) {
+		data := batchData(t, t.TempDir())
+		if err := locked(data, "pass", func() error { return serveFails(t, data) }); err != nil {
+			t.Fatalf("serve did not start beside a pass: %v", err)
+		}
+	})
+
+	t.Run("a pass holds the lock on a store that needs a migration: serve waits for it", func(t *testing.T) {
+		data := batchData(t, t.TempDir())
+		olderStore(t, data)
+		if err := locked(data, "pass", func() error { return serveFails(t, data) }); err == nil || !strings.Contains(err.Error(), "is writing") {
+			t.Fatalf("serve migrated while a pass held the lock: %v", err)
+		}
+		if err := serveFails(t, data); err != nil {
+			t.Fatalf("serve after the pass: %v", err)
+		}
+	})
+}
+
+func TestSaveCallWhileAPassWrites(t *testing.T) {
+	data := batchData(t, t.TempDir())
+	h, _ := callServer(t, data, dec5)
+	const read = "/api/batches/t05/check-ins/7d"
+	d := digests(t, h, read)
+	err := locked(data, "pass", func() error {
+		for _, c := range []struct {
+			name, path string
+			d          [2]string
+			code       int
+			says       string
+		}{
+			{"stale numbers", read + "/calls", [2]string{"0", "0"}, http.StatusConflict, "numbers changed"},
+			{"an unknown Batch", "/api/batches/nope/check-ins/7d/calls", d, http.StatusNotFound, "nope"},
+			{"a read not due yet", "/api/batches/t05/check-ins/28d/calls", d, http.StatusConflict, "not due yet"},
+			{"a good Call", read + "/calls", d, http.StatusServiceUnavailable, "is writing"},
+		} {
+			if code, body := postCall(t, h, c.path, "application/json", callBody(`"worked": "x"`, c.d)); code != c.code || !strings.Contains(fmt.Sprint(body["error"]), c.says) {
+				t.Errorf("%s: %d %v, want %d saying %q", c.name, code, body, c.code, c.says)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := callCount(t, data); n != 0 {
+		t.Fatalf("%d Calls saved", n)
+	}
 }

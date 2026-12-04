@@ -7,28 +7,30 @@ import (
 )
 
 // Call is one row of calls: Darrell's dated conclusion from a Batch read,
-// kept with the numbers he was shown. An empty text field is NULL.
+// kept with the numbers he was shown. An empty text field is NULL; the
+// numbers shown are always given.
 type Call struct {
-	ID           int64
-	MadeOn       string
-	Batch        string
-	CheckIn      string
-	Worked       string
-	DidNotWork   string
-	ToRepeat     string
-	MovedBy      string
-	PostsShown   json.RawMessage
-	MediansShown json.RawMessage
-	LabelsShown  json.RawMessage
-	RecordedAt   time.Time
+	ID            int64
+	MadeOn        string
+	Batch         string
+	CheckIn       string
+	Worked        string
+	DidNotWork    string
+	ToRepeat      string
+	MovedBy       string
+	PostsShown    json.RawMessage
+	MediansShown  json.RawMessage
+	CheckoutShown json.RawMessage
+	LabelsShown   json.RawMessage
+	RecordedAt    time.Time
 }
 
 // InsertCall adds a Call to the record and returns its id.
 func InsertCall(db *sql.DB, c Call) (int64, error) {
-	res, err := db.Exec(`INSERT INTO calls (made_on, batch, check_in, worked, did_not_work, to_repeat, moved_by, posts_shown, medians_shown, labels_shown, recorded_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := db.Exec(`INSERT INTO calls (made_on, batch, check_in, worked, did_not_work, to_repeat, moved_by, posts_shown, medians_shown, checkout_shown, labels_shown, recorded_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.MadeOn, c.Batch, c.CheckIn, nullable(c.Worked), nullable(c.DidNotWork), nullable(c.ToRepeat), nullable(c.MovedBy),
-		nullable(string(c.PostsShown)), nullable(string(c.MediansShown)), nullable(string(c.LabelsShown)), recTime(c.RecordedAt))
+		string(c.PostsShown), string(c.MediansShown), string(c.CheckoutShown), string(c.LabelsShown), recTime(c.RecordedAt))
 	if err != nil {
 		return 0, err
 	}

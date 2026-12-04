@@ -44,11 +44,12 @@ func line(c store.Call) callLine {
 }
 
 type callRequest struct {
-	Worked        string `json:"worked"`
-	DidNotWork    string `json:"did_not_work"`
-	ToRepeat      string `json:"to_repeat"`
-	MovedBy       string `json:"moved_by"`
-	NumbersDigest string `json:"numbers_digest"`
+	Worked      string `json:"worked"`
+	DidNotWork  string `json:"did_not_work"`
+	ToRepeat    string `json:"to_repeat"`
+	MovedBy     string `json:"moved_by"`
+	Step1Digest string `json:"step1_digest"`
+	Step2Digest string `json:"step2_digest"`
 }
 
 type savedCall struct {
@@ -62,6 +63,10 @@ type refusal struct {
 }
 
 func (r *refusal) Error() string { return r.err.Error() }
+
+// Busy marks err as a Call that was not saved because another ca command
+// holds the data folder's write lock; the POST answers 503.
+func Busy(err error) error { return &refusal{http.StatusServiceUnavailable, err} }
 
 func refuse(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
@@ -84,7 +89,7 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		reply(w, http.StatusBadRequest, problem{"a Call is {worked, did_not_work, to_repeat, moved_by, numbers_digest}: " + err.Error()})
+		reply(w, http.StatusBadRequest, problem{"a Call is {worked, did_not_work, to_repeat, moved_by, step1_digest, step2_digest}: " + err.Error()})
 		return
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
@@ -102,8 +107,9 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, problem{fmt.Sprintf("moved_by %q is not a metric or per-view metric", req.MovedBy)})
 		return
 	}
-	if req.NumbersDigest == "" {
-		reply(w, http.StatusBadRequest, problem{"a Call sends back numbers_digest from the Batch read it is about"})
+	sent := [2]string{req.Step1Digest, req.Step2Digest}
+	if slices.Contains(sent[:], "") {
+		reply(w, http.StatusBadRequest, problem{"a Call sends back step1_digest and step2_digest: the numbers_digest of each step of the Batch read it is about"})
 		return
 	}
 	now := s.now()
@@ -115,13 +121,13 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = db.Close() }()
-	if err := stillShown(r.Context(), db, &c, req.NumbersDigest, now); err != nil {
+	if err := stillShown(r.Context(), db, &c, sent, now); err != nil {
 		refuse(w, err)
 		return
 	}
 	saved := savedCall{}
 	if c.ID, saved.Backup, err = s.Save(c.Batch, c.CheckIn, func(db *sql.DB) (int64, error) {
-		if err := stillShown(r.Context(), db, &c, req.NumbersDigest, now); err != nil {
+		if err := stillShown(r.Context(), db, &c, sent, now); err != nil {
 			return 0, err
 		}
 		return store.InsertCall(db, c)
@@ -133,7 +139,7 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, saved)
 }
 
-func stillShown(ctx context.Context, db *sql.DB, c *store.Call, digest string, now time.Time) error {
+func stillShown(ctx context.Context, db *sql.DB, c *store.Call, sent [2]string, now time.Time) error {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return &refusal{http.StatusServiceUnavailable, err}
@@ -149,17 +155,19 @@ func stillShown(ctx context.Context, db *sql.DB, c *store.Call, digest string, n
 	if read.step1.due == nil || now.Before(*read.step1.due) {
 		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is not due yet, so it takes no Call", c.CheckIn, c.Batch)}
 	}
-	if read.step1.NumbersDigest != digest {
-		return &refusal{http.StatusConflict, fmt.Errorf("the numbers changed since you loaded the %s read of %s; reload it and make the Call again", c.CheckIn, c.Batch)}
+	for i, d := range [2]string{read.step1.NumbersDigest, read.step2.NumbersDigest} {
+		if d != sent[i] {
+			return &refusal{http.StatusConflict, fmt.Errorf("the numbers changed on step %d of the %s read of %s since you loaded it; reload it and make the Call again", i+1, c.CheckIn, c.Batch)}
+		}
 	}
-	c.PostsShown, c.MediansShown, c.LabelsShown = read.posts, read.medians, read.labels
+	c.PostsShown, c.MediansShown, c.CheckoutShown, c.LabelsShown = read.posts, read.medians, read.checkout, read.labels
 	return nil
 }
 
 type shownRead struct {
-	step1                  batchScreen
-	step2                  labelsScreen
-	posts, medians, labels json.RawMessage
+	step1                            batchScreen
+	step2                            labelsScreen
+	posts, medians, checkout, labels json.RawMessage
 }
 
 func readShown(tx *sql.Tx, batch, checkIn string, now time.Time) (shownRead, error) {
@@ -171,18 +179,28 @@ func readShown(tx *sql.Tx, batch, checkIn string, now time.Time) (shownRead, err
 	if r.step2, err = labelRead(tx, batch, checkIn, now); err != nil {
 		return r, err
 	}
-	sum := sha256.New()
+	one, two := r.step1, r.step2
+	one.AsOf = nil
+	two.AsOf, two.Calls = nil, nil
+	for _, part := range []struct {
+		to *string
+		v  any
+	}{{&r.step1.NumbersDigest, one}, {&r.step2.NumbersDigest, two}} {
+		b, err := json.Marshal(part.v)
+		if err != nil {
+			return r, err
+		}
+		sum := sha256.Sum256(b)
+		*part.to = hex.EncodeToString(sum[:])
+	}
 	for _, part := range []struct {
 		to *json.RawMessage
 		v  any
-	}{{&r.posts, r.step1.Posts}, {&r.medians, r.step1.Medians}, {&r.labels, r.step2.Groups}} {
+	}{{&r.posts, r.step1.Posts}, {&r.medians, r.step1.Medians}, {&r.checkout, r.step1.CheckoutVisits}, {&r.labels, r.step2.Groups}} {
 		if *part.to, err = json.Marshal(part.v); err != nil {
 			return r, err
 		}
-		sum.Write(*part.to)
 	}
-	r.step1.NumbersDigest = hex.EncodeToString(sum.Sum(nil))
-	r.step2.NumbersDigest = r.step1.NumbersDigest
 	return r, nil
 }
 

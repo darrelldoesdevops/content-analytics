@@ -4,9 +4,10 @@
 // Posts worked?") and .../labels ("which Labels keep working?"). Each GET
 // reads the store inside one read transaction, so a running Daily pass is
 // never blocked for longer than one request and a request never sees half a
-// write. Both steps carry numbers_digest, one digest of the numbers they
-// show. POST .../calls saves a Call through Server.Save, the one write, only
-// while the numbers still match the digest it sends back. The
+// write. Each step carries numbers_digest, a digest of everything it shows
+// but as_of and the Calls listed. POST .../calls saves a Call through
+// Server.Save, the one write, only while both steps still match the digests
+// it sends back as step1_digest and step2_digest. The
 // page asks and Darrell decides: no answer holds advice or flags.
 //
 // A number that is missing is JSON null, and the field beside it named

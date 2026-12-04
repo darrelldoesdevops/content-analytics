@@ -24,7 +24,7 @@ import (
 func init() {
 	addCommand("serve", command{
 		synopsis: "ca serve [--port N]",
-		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047): /api/home, /api/pieces/{piece} and the Batch read, /api/batches/{batch}/check-ins/{check_in} and .../labels. Both steps give numbers_digest. Its one write, POST .../calls, saves a Call into store.sqlite and commits store.sql like any write, only if the numbers_digest it sends still matches; --no-push only commits. It applies any migrations the store lacks when it starts",
+		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047): /api/home, /api/pieces/{piece} and the Batch read, /api/batches/{batch}/check-ins/{check_in} and .../labels. Each step gives numbers_digest. Its one write, POST .../calls, saves a Call into store.sqlite and commits store.sql like any write, only if both steps still match the step1_digest and step2_digest it sends; --no-push only commits. It applies any migrations the store lacks when it starts",
 		line:     110,
 		noteLine: 60,
 		run:      serve,
@@ -69,15 +69,21 @@ func prepareServe(fs *flag.FlagSet, data *string, args []string, out *printer, n
 	if err != nil {
 		return nil, nil, err
 	}
+	pending, err := store.NeedsMigration(db)
 	_ = db.Close()
-	if err := locked(*data, "serve (applying migrations)", func() error {
-		db, err := store.OpenRecord(*data)
-		if err != nil {
-			return err
-		}
-		return db.Close()
-	}); err != nil {
+	if err != nil {
 		return nil, nil, err
+	}
+	if pending {
+		if err := locked(*data, "serve (applying migrations)", func() error {
+			db, err := store.OpenRecord(*data)
+			if err != nil {
+				return err
+			}
+			return db.Close()
+		}); err != nil {
+			return nil, nil, err
+		}
 	}
 	ln, err := listen(*port)
 	if err != nil {
@@ -92,7 +98,9 @@ func saveCall(data string, push bool, out *printer) func(string, string, func(*s
 	return func(batch, checkIn string, write func(*sql.DB) (int64, error)) (int64, string, error) {
 		var id int64
 		var backup bytes.Buffer
+		ran := false
 		err := locked(data, "serve (saving a Call)", func() error {
+			ran = true
 			db, err := store.OpenRecord(data)
 			if err != nil {
 				return err
@@ -107,6 +115,9 @@ func saveCall(data string, push bool, out *printer) func(string, string, func(*s
 			out.printf("saved call %d for %s %s\n%s", id, batch, checkIn, backup.String())
 			return nil
 		})
+		if err != nil && !ran {
+			err = page.Busy(err)
+		}
 		return id, strings.TrimSpace(backup.String()), err
 	}
 }

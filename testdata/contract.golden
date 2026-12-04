@@ -221,6 +221,7 @@ calls	moved_by		metrics.name or per_view_metrics.name of the number that moved D
 calls	posts_shown	JSON array	The Batch read's step 1 as shown when the Call was saved: each Post's numbers at the Check-in, with Baseline and Multiple. NULL for a Call saved before ca serve kept them.
 calls	medians_shown	JSON array	This Batch's median against the previous Batch's, per Platform and metric, as shown. NULL for a Call saved before ca serve kept them.
 calls	labels_shown	JSON array	The Batch read's step 2 as shown: each Label group's Post count and median Multiple across all history. NULL for a Call saved before ca serve kept them.
+calls	checkout_shown	JSON object	The Batch read's step 1 checkout visits as shown: visitors over the Batch's publish days, or why they are missing, and the days not read. NULL for a Call saved before ca serve kept them.
 checkout_reads			The record: one row per Vercel Web Analytics read of the checkout page (requestPath /), insert-only. Each covers one whole Pacific day, or the range from 2026-11-23 to the moment it was read. A row with a reason is a day Vercel refused. Counts include Darrell's own and QA visits.
 checkout_reads	id		Read id, in the order reads were recorded.
 checkout_reads	span		day: one whole Pacific day; since: from 2026-11-23 00:00 Pacific to until_at.
