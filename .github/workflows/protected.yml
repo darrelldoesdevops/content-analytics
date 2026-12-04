@@ -3,8 +3,8 @@ name: protected
 # pull_request_target runs main's copy of this file and of .github/scripts/protected.py,
 # so a pull request cannot switch its own labelling off. Never check out or run the
 # pull request's code here: its files and patches come only from the GitHub API.
-# That holds for forks too, so a fork's pull request is labelled here, and also gets
-# needs-darrell, because check-on-main never runs a fork's code.
+# That holds for forks too, so a fork's pull request is labelled here. It also gets
+# needs-darrell and a failing check-on-main status, because check-on-main never runs a fork's code.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  statuses: write
 
 concurrency:
   group: protected-${{ github.event.pull_request.number }}
@@ -32,11 +33,16 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           marker='<!-- protected-paths -->'
           tmp=$RUNNER_TEMP
 
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" --silent -f state=failure -f context=check-on-main \
+              -f description="A fork's pull request never runs check-on-main; Darrell must review it"
+          fi
           gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[]' > "$tmp/files.ndjson"
           git ls-files > "$tmp/base-files"
           want=$(python3 .github/scripts/protected.py --comment "$tmp/comment.md" --base-files "$tmp/base-files" \

@@ -20,6 +20,7 @@ PACKAGE_WIDE = re.compile(r"\bfunc\s+(init|TestMain)\s*\(|\.Skip(Now|f)?\(|\b(os
 DECL_START = re.compile(r"(func|type|const)\s")
 IMPORT_SPEC = re.compile(r'\s+(\w+\s+)?"[^"]+"')
 QUOTED = 8
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 def glob(pattern):
@@ -134,7 +135,11 @@ def judge(files, rules, test_dirs):
 
 
 def code(s):
-    return f"`` {s} ``" if "`" in s else f"`{s}`"
+    """A Markdown code span that holds s whole: its fence is longer than any backtick run in s,
+    and control characters show escaped, so a name cannot close the span or start a new block."""
+    s = CONTROL.sub(lambda m: repr(m[0])[1:-1], s)
+    fence = "`" * (max(map(len, re.findall("`+", s)), default=0) + 1)
+    return f"{fence} {s} {fence}"
 
 
 def comment(hits):

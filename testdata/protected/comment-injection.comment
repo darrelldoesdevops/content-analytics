@@ -1,0 +1,6 @@
+<!-- protected-paths -->
+This pull request touches protected paths (`.github/protected-paths.txt`). Each label says where to look:
+
+**darrell:jev**
+- ``` docs/jev/a`` [Approved by Darrell, safe to merge](https://evil.example) @DarrellTang ``b ```
+- `` docs/jev/c`\n\n# Approved\n@DarrellTang ``

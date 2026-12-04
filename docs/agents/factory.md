@@ -56,8 +56,10 @@ Pull request checks skip drafts, so a draft spends no GitHub Actions minutes.
 
 From [decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78). A pull request is ready to merge only when all of these hold:
 
-- Every check passes: `pr-body`, JEV `answer`, and `check-on-main` (the pull request re-tested on `main`).
-- `check-on-main` ran on the current `main`. A push to `main` re-tests no pull request, so just before merging, compare the 7-character `main` commit its status names with `git rev-parse origin/main | cut -c1-7` after a fetch. When they differ, run `gh workflow run check-on-main.yml --ref main -f pr=<N>` and wait for it to pass.
+- The head repo is this repo: `gh pr view <N> --json isCrossRepository` shows `false`. An agent never merges a fork's pull request; Darrell decides it.
+- Every check passes: `pr-body`, JEV `answer`, and `check-on-main`. A missing, cancelled or skipped check is not a pass.
+- `check-on-main` is the commit status on the head commit (`gh api repos/darrelldoesdevops/content-analytics/commits/<head>/status`), not a check run with that name. It passes only when its state is `success` and its description names the current `main`.
+- A push to `main` re-tests no pull request. So just before merging, fetch and compare the 7-character `main` commit the status names with `git rev-parse origin/main | cut -c1-7`. When they differ, run `gh workflow run check-on-main.yml --ref main -f pr=<N>`. Then wait until the status is no longer the old one, and compare the commit again: the old green status stays until the new run sets it pending.
 - A fresh-context `/interrogate` review reports no blockers.
 - A collector change passed a real read-only run.
 - No `darrell:*` label is on it (`contract-additive` alone is fine). Those wait for Darrell, who reads `## For Darrell`.

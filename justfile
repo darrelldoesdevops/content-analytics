@@ -56,6 +56,18 @@ check:
             exit 1
         fi
     done
+    for want in testdata/protected/*.comment; do
+        [ -e "$want" ] || continue
+        got=$(mktemp)
+        python3 .github/scripts/protected.py --comment "$got" "${want%.comment}.ndjson" .github/protected-paths.txt > /dev/null
+        if ! cmp -s "$got" "$want"; then
+            echo "protected.py's comment on ${want%.comment}.ndjson differs from $want:" >&2
+            diff "$want" "$got" >&2 || true
+            rm -f "$got"
+            exit 1
+        fi
+        rm -f "$got"
+    done
     if [ -z "$(git ls-files --cached --others --exclude-standard -- '*.go')" ]; then
         echo "just check passed: no Go files yet, so gofmt, go vet, golangci-lint and go test were skipped"
         exit 0
