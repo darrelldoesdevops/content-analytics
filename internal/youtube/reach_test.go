@@ -88,6 +88,13 @@ func archivedLists(t *testing.T, data string) []map[string]json.RawMessage {
 	return out
 }
 
+func number(v *float64) string {
+	if v == nil {
+		return "missing"
+	}
+	return fmt.Sprint(*v)
+}
+
 func editedReach(t *testing.T, edit func(dir string) error) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -148,9 +155,10 @@ func TestReach(t *testing.T) {
 			"madeUpReach0107 madeUpReachJob 2026-01-07T08:00:00Z 2026-01-08T20:00:00Z " + path + " | 2026-01-07 Rch00000001 5 made up search 21 1 200 0.03",
 			"madeUpReach0106 madeUpReachJob 2026-01-06T08:00:00Z 2026-01-07T20:00:00Z " + path + " |",
 			"madeUpReach0109 madeUpReachJob 2026-01-09T08:00:00Z 2026-01-10T20:00:00Z " + path + " | 2026-01-09 Rch00000002 8  5 1 NULL 0",
+			"madeUpReach0109 madeUpReachJob 2026-01-09T08:00:00Z 2026-01-10T20:00:00Z " + path + " | 2026-01-09 Rch00000002 9  5 1 0 NULL",
 		} {
-			if len(got) != 12 || !slices.Contains(got, want) {
-				t.Fatalf("record lacks %q or has not 7 rows and 5 empty files:\n%s", want, strings.Join(got, "\n"))
+			if len(got) != 13 || !slices.Contains(got, want) {
+				t.Fatalf("record lacks %q or has not 8 rows and 5 empty files:\n%s", want, strings.Join(got, "\n"))
 			}
 		}
 	})
@@ -163,13 +171,13 @@ func TestReach(t *testing.T) {
 		var got []string
 		for _, r := range p.Reach {
 			for _, row := range r.Rows {
-				if row.TrafficSourceType == "8" {
-					got = append(got, fmt.Sprintf("%s %v %v", r.Report, row.Impressions == nil, *row.CTR))
+				if r.Report == "madeUpReach0109" {
+					got = append(got, fmt.Sprintf("%s:%s,%s", row.TrafficSourceType, number(row.Impressions), number(row.CTR)))
 				}
 			}
 		}
-		if fmt.Sprint(got) != "[madeUpReach0109 true 0]" {
-			t.Fatalf("the row with no impressions and a 0 click-through loads as %v", got)
+		if fmt.Sprint(got) != "[7:250,0.08 8:missing,0 9:0,missing]" {
+			t.Fatalf("madeUpReach0109's rows load as %v", got)
 		}
 	})
 
@@ -364,19 +372,31 @@ func (a *reportingAPI) seen() []call {
 	return slices.Clone(a.calls)
 }
 
-func newReportingAPI(t *testing.T, routes map[string]func(a *reportingAPI, w http.ResponseWriter, r *http.Request)) *reportingAPI {
+type routes = map[string]func(a *reportingAPI, w http.ResponseWriter, r *http.Request)
+
+func newReportingAPI(t *testing.T, routes routes) *reportingAPI {
+	t.Helper()
+	return startReportingAPI(t, routes, false)
+}
+
+func startReportingAPI(t *testing.T, routes routes, overTLS bool) *reportingAPI {
 	t.Helper()
 	a := &reportingAPI{}
 	mux := http.NewServeMux()
 	for pattern, h := range routes {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { h(a, w, r) })
 	}
-	a.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	a.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		a.calls = append(a.calls, call{r.Method + " " + r.URL.Path, r.Header.Get("Authorization") != ""})
 		a.mu.Unlock()
 		mux.ServeHTTP(w, r)
 	}))
+	if overTLS {
+		a.StartTLS()
+	} else {
+		a.Start()
+	}
 	t.Cleanup(a.Close)
 	return a
 }
@@ -411,6 +431,9 @@ func TestReachFailedJobListNeverCreatesAJob(t *testing.T) {
 		{"GET /jobs never ends", func(_ *reportingAPI, w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, `{"jobs": [], "nextPageToken": "x%s"}`, r.URL.Query().Get("pageToken"))
 		}, "more than 200 pages"},
+		{"GET /jobs gives jobs that are not a list", func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"jobs": "madeUpJob"}`)
+		}, "/jobs: json: cannot unmarshal"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := newReportingAPI(t, map[string]func(a *reportingAPI, w http.ResponseWriter, r *http.Request){"GET /v1/jobs": c.jobs})
@@ -435,15 +458,17 @@ func TestReachSignInStaysOnTheReportingAPI(t *testing.T) {
 		link     func(a *reportingAPI) string
 		download func(a *reportingAPI, w http.ResponseWriter, r *http.Request)
 		says     string
+		tries    int
 	}{
-		{"a download URL on another host", func(*reportingAPI) string { return other.URL + "/v1/media/r" }, headerOnly, "is not on the Reporting API"},
-		{"a download URL over another scheme", func(a *reportingAPI) string { return strings.Replace(a.URL, "http:", "https:", 1) + "/v1/media/r" }, headerOnly, "is not on the Reporting API"},
+		{"a download URL on another host", func(*reportingAPI) string { return other.URL + "/v1/media/r" }, headerOnly, "is not on the Reporting API", 0},
+		{"a download URL over another scheme", func(a *reportingAPI) string { return strings.Replace(a.URL, "http:", "https:", 1) + "/v1/media/r" }, headerOnly, "is not on the Reporting API", 0},
 		{"a redirect to another port", func(a *reportingAPI) string { return a.URL + "/v1/media/r" }, func(_ *reportingAPI, w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, other.URL+"/elsewhere", http.StatusFound)
-		}, "refused a redirect off 127.0.0.1"},
+		}, "refused a redirect off 127.0.0.1", 0},
 		{"a redirect loop on the Reporting API", func(a *reportingAPI) string { return a.URL + "/v1/media/r" }, func(_ *reportingAPI, w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, r.URL.String(), http.StatusFound)
-		}, "stopped after 10 redirects"},
+		}, "stopped after 10 redirects", 10},
+		{"a download URL that does not parse", func(a *reportingAPI) string { return a.URL + ":x/v1/media/r" }, headerOnly, "is not on the Reporting API", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := newReportingAPI(t, map[string]func(a *reportingAPI, w http.ResponseWriter, r *http.Request){
@@ -463,6 +488,55 @@ func TestReachSignInStaysOnTheReportingAPI(t *testing.T) {
 			}
 			if got := reachKept(t, w.db); !slices.Equal(got, []string{"madeUpR2"}) {
 				t.Fatalf("kept %v, want only madeUpR2", got)
+			}
+			if got := strings.Count(fmt.Sprint(api.seen()), "/v1/media/r "); c.tries > 0 && got != c.tries {
+				t.Fatalf("asked for the file %d times, want %d", got, c.tries)
+			}
+		})
+	}
+}
+
+func TestReachRedirectNeverDropsToPlainHTTP(t *testing.T) {
+	api := startReportingAPI(t, routes{
+		"GET /v1/jobs":                   reachJob,
+		"GET /v1/jobs/madeUpJob/reports": reachReports(func(a *reportingAPI) string { return a.URL + "/v1/media/r" }),
+		"GET /v1/media/r": func(a *reportingAPI, w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, strings.Replace(a.URL, "https:", "http:", 1)+"/v1/media/plain", http.StatusFound)
+		},
+	}, true)
+	w := reachWorld(t, reachFixtures)
+	w.collector.ReportingURL = api.URL + "/v1"
+	w.collector.HTTP.Transport = api.Client().Transport
+	if s := w.pass(t, firstReach); s.Status != runs.Read || !strings.Contains(w.log.String(), "reach file madeUpR1 failed") || !strings.Contains(w.log.String(), "refused a redirect off 127.0.0.1") {
+		t.Fatalf("%+v; log:\n%s", s, w.log.String())
+	}
+}
+
+func TestReachJobThatCannotBeCreated(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		create func(a *reportingAPI, w http.ResponseWriter, r *http.Request)
+		says   string
+	}{
+		{"POST /jobs fails", func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"error": {"message": "made-up refusal"}}`, http.StatusForbidden)
+		}, "/jobs: HTTP 403 made-up refusal"},
+		{"POST /jobs gives no id", func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"reportTypeId": "channel_reach_combined_a1"}`)
+		}, "the new reach job has no id"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			api := newReportingAPI(t, routes{
+				"GET /v1/jobs":  func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) },
+				"POST /v1/jobs": c.create,
+			})
+			w := reachWorld(t, reachFixtures)
+			w.collector.ReportingURL = api.URL + "/v1"
+			if s := w.pass(t, firstReach); s.Status != runs.Read || !strings.HasPrefix(w.log.String(), reachLogLine+"report channel_reach_combined_a1 failed") || !strings.Contains(w.log.String(), c.says) {
+				t.Fatalf("%+v; log:\n%s", s, w.log.String())
+			}
+			if got := api.seen(); len(got) != 2 {
+				t.Fatalf("calls %+v, want only GET and POST /jobs", got)
 			}
 		})
 	}
@@ -499,13 +573,25 @@ func TestReachFailedDownloadSkipsOnlyThatFile(t *testing.T) {
 }
 
 func TestReachUnauthorizedSkipsTheList(t *testing.T) {
-	api := newReportingAPI(t, map[string]func(a *reportingAPI, w http.ResponseWriter, r *http.Request){"GET /v1/jobs": func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) {
+	deny := func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, `{"error": {"code": 401, "status": "UNAUTHENTICATED"}}`, http.StatusUnauthorized)
-	}})
-	w := reachWorld(t, reachFixtures)
-	w.collector.ReportingURL = api.URL + "/v1"
-	if s := w.pass(t, firstReach); s.Status != runs.Skipped || s.Reason != youtube.LogInAgain || w.log.Len() != 0 {
-		t.Fatalf("a 401 from the Reporting API: %+v; log:\n%s", s, w.log.String())
+	}
+	for name, r := range map[string]routes{
+		"on GET /jobs": {"GET /v1/jobs": deny},
+		"on a download": {
+			"GET /v1/jobs":                   reachJob,
+			"GET /v1/jobs/madeUpJob/reports": reachReports(func(a *reportingAPI) string { return a.URL + "/v1/media/r" }),
+			"GET /v1/media/r":                deny,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newReportingAPI(t, r)
+			w := reachWorld(t, reachFixtures)
+			w.collector.ReportingURL = api.URL + "/v1"
+			if s := w.pass(t, firstReach); s.Status != runs.Skipped || s.Reason != youtube.LogInAgain || w.log.Len() != 0 {
+				t.Fatalf("a 401 from the Reporting API: %+v; log:\n%s", s, w.log.String())
+			}
+		})
 	}
 }
 

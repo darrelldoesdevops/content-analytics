@@ -1,6 +1,6 @@
 {
   "jobs": [
-    {"id": "madeUpBasicJob", "reportTypeId": "channel_basic_a3", "name": "made-up other job", "createTime": "2025-12-20T00:00:00Z"},
-    {"id": "madeUpReachJob", "reportTypeId": "channel_reach_combined_a1", "name": "content-analytics reach", "createTime": "2025-12-20T00:00:00Z"}
+    {"id": "madeUpReachJob", "reportTypeId": "channel_reach_combined_a1", "name": "content-analytics reach", "createTime": "2025-12-20T00:00:00Z"},
+    {"id": "madeUpBasicJob", "reportTypeId": "channel_basic_a3", "name": "made-up other job", "createTime": "2025-12-20T00:00:00Z"}
   ]
 }

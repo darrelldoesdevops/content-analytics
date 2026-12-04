@@ -108,7 +108,7 @@ func (c *Collector) fetchReach(now time.Time, r *response, kept map[string]bool)
 	rr := r.Reach
 	var job string
 	err := c.pages(now, "/jobs", &rr.Jobs, func(item json.RawMessage) error {
-		var j reportMeta
+		var j struct{ ID, ReportTypeID string }
 		if json.Unmarshal(item, &j) == nil && j.ReportTypeID == ReachReport {
 			job = j.ID
 		}
@@ -124,10 +124,14 @@ func (c *Collector) fetchReach(now time.Time, r *response, kept map[string]bool)
 	}
 	return c.pages(now, "/jobs/"+url.PathEscape(job)+"/reports", &rr.Reports, func(item json.RawMessage) error {
 		var m reportMeta
-		if err := json.Unmarshal(item, &m); err != nil || kept[m.ID] {
-			return err
+		err := json.Unmarshal(item, &m)
+		if err == nil && kept[m.ID] {
+			return nil
 		}
-		file, err := c.download(now, m.DownloadURL)
+		var file []byte
+		if err == nil {
+			file, err = c.download(now, m.DownloadURL)
+		}
 		f := reachFile{Report: item, CSV: string(file)}
 		if err == nil {
 			_, err = reachIn(f, now)
