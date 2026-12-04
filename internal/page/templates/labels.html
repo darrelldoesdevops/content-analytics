@@ -1,0 +1,31 @@
+{{define "main"}}
+<h1>Which Labels keep working?</h1>
+<p class="mute">Every Post with Labels, across all history, at {{.Read.CheckIn}}. <a href="{{.Posts}}">Back to this Batch's Posts</a>.</p>
+
+<div class="h2">Contributing factors · median Multiple by Label</div>
+{{with .Chips}}<div class="chips">{{range .}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}">{{metric .Name}}</a>{{end}}</div>{{end}}
+{{with .Groups}}<table class="tbl"><tr><th>Label</th><th>Posts</th><th>With a Multiple</th><th>Median {{metric $.Metric}}</th></tr>
+{{range .}}<tr class="{{if lt .Posts $.Read.MinPosts}}few{{end}}"><td>{{metric .Dimension}}: <b>{{.Value}}</b></td><td class="n">{{.Posts}}</td><td class="n">{{.Multiples}}</td><td class="n">{{if .MedianMultiple}}<span class="mx {{tone .MedianMultiple}}">{{x .MedianMultiple}}</span>{{else}}{{template "missing" .MedianMultipleMissing}}{{end}}</td></tr>{{end}}
+</table>
+<p class="note">A group under {{$.Read.MinPosts}} Posts gets no median: too few.</p>{{else}}<p class="nr">No Piece carries Labels with a Multiple at {{.Read.CheckIn}} yet.</p>{{end}}
+{{with .Read.DimensionsSkipped}}<p class="note">Left out, the same on every Piece: {{range $i, $d := .}}{{if $i}}, {{end}}{{metric $d.Dimension}} {{$d.Value}}{{end}}.</p>{{end}}
+{{template "call" .}}
+{{end}}
+
+{{define "call"}}<div class="h2">Your Call</div>
+{{range .Call.Calls}}{{template "said" .}}{{end}}
+{{if not .Call.Due}}<p class="nr">This read is not due yet, so it takes no Call.</p>{{else if not .Call.Seen}}<p class="nr">Open <a href="{{.Call.Step1}}">step 1, which Posts worked</a>, then Next question, so the Call keeps the numbers you saw there.</p>{{else}}<form class="call-form" method="post" action="{{.Call.Route}}" data-call>
+<input type="hidden" name="step1_digest" value="{{.Call.Step1Digest}}">
+<input type="hidden" name="step2_digest" value="{{.Call.Step2Digest}}">
+<div class="call">
+<div><label for="worked">What worked</label><textarea id="worked" name="worked"></textarea></div>
+<div><label for="did_not_work">What didn't</label><textarea id="did_not_work" name="did_not_work"></textarea></div>
+<div><label for="to_repeat">What to repeat</label><textarea id="to_repeat" name="to_repeat"></textarea></div>
+</div>
+<div class="call-foot">
+<label for="moved_by" class="mute">The number that moved you</label>
+<select id="moved_by" name="moved_by"><option value="">none</option>{{range .Call.Metrics}}<option value="{{.}}">{{metric .}}</option>{{end}}</select>
+<button class="btn" type="submit">Save Call</button>
+<span class="faint" data-said>Dated and kept with the numbers on both steps.</span>
+</div>
+</form>{{end}}{{end}}

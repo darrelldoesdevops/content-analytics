@@ -1,0 +1,30 @@
+{{define "main"}}
+<h1>Which Posts worked?</h1>
+<p class="mute">Batch {{.Read.Batch}} at {{.Read.CheckIn}}{{with .Read.PreviousBatch}}, set against Batch {{.}}{{end}}.</p>
+
+<div class="h2">Impact · each Post against its Platform's Baseline</div>
+{{with .Chips}}<div class="chips">{{range .}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}">{{metric .Name}}</a>{{end}}</div>{{else}}<p class="nr">No Post in this Batch has a read at {{$.Read.CheckIn}} yet.</p>{{end}}
+{{with .Plot}}<svg class="plot" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Multiples against 1×">
+{{range .Ticks}}<line class="{{if .One}}one{{else}}tick{{end}}" x1="{{n .X}}" x2="{{n .X}}" y1="0" y2="{{n $.Plot.Axis}}"/><text class="axis" x="{{n .X}}" y="{{n $.Plot.LabelY}}" text-anchor="middle">{{.Label}}</text>
+{{end}}{{range .Rows}}<a href="{{.Href}}" data-drawer>
+<text x="0" y="{{n .TextY}}" class="who"><tspan class="plat">{{.Platform}}</tspan> {{.Piece}}</text>
+{{if .Multiple}}<line class="stem {{.Tone}}" x1="{{n $.Plot.One}}" x2="{{n .X}}" y1="{{n .Y}}" y2="{{n .Y}}"/><circle class="dot {{.Tone}}" cx="{{n .X}}" cy="{{n .Y}}" r="7"/><text class="val" x="{{n .TextX}}" y="{{n .TextY}}">{{.Text}}{{if .Late}} *{{end}}</text>
+{{else}}<circle class="ring" cx="{{n .X}}" cy="{{n .Y}}" r="6"/><text class="nrt" x="{{n .TextX}}" y="{{n .TextY}}">{{.Text}}{{if .Late}} *{{end}}</text>
+{{end}}</a>
+{{end}}</svg>{{end}}
+<p class="note">Right of the line is above Baseline. * read late. {{range .Benchmarks}}Benchmark{{with .AppliesTo}} for {{.}}{{end}}: {{.AsWritten}} ({{.Source}}), never used to judge. {{end}}Click a Post for its Piece.</p>
+
+{{with .Medians}}<div class="h2">This Batch against the one before · {{metric $.Metric}}</div>
+<table class="tbl"><tr><th>Platform</th><th>Type</th><th>This Batch</th><th>{{with $.Read.PreviousBatch}}Batch {{.}}{{else}}Before{{end}}</th></tr>
+{{range .}}<tr><td>{{platform .Platform}}</td><td>{{with .PostType}}{{metric .}}{{else}}{{template "missing" .PostTypeMissing}}{{end}}</td><td class="n">{{value .Median .Unit}} <span class="faint">({{.Posts}})</span></td><td class="n">{{if .Previous}}{{value .Previous .Unit}} <span class="faint">({{.PreviousPosts}})</span>{{else}}{{template "missing" .PreviousMissing}}{{end}}</td></tr>{{end}}</table>{{end}}
+
+{{if .Read.CheckoutVisits}}{{with .Read.CheckoutVisits}}<p class="note">Checkout visitors {{.FromDay}} to {{.ThroughDay}}: {{if .Visitors}}<b class="mono">{{count .Visitors}}</b>{{else}}{{template "missing" .VisitorsMissing}}{{end}}{{with .DaysMissing}} · days not read: {{range $i, $d := .}}{{if $i}}, {{end}}{{$d}}{{end}}{{end}}</p>{{end}}{{else}}<p class="note">Checkout visitors: {{template "missing" .Read.CheckoutMissing}}</p>{{end}}
+
+<details class="fold"><summary>Evidence table</summary>
+<div class="scroll"><table class="tbl">
+<tr><th>Piece</th><th>Platform</th><th>Job</th>{{range .Columns}}<th>{{metric .}}</th>{{end}}</tr>
+{{range .Evidence}}<tr><td><a href="{{page .Post.Route}}" data-drawer>{{.Post.Piece}}</a></td><td>{{platform .Post.Platform}}</td><td>{{with .Post.Job}}{{.}}{{else}}{{template "missing" .Post.JobMissing}}{{end}}</td>
+{{range .Cells}}<td class="n">{{if .}}{{template "multiple" .}}<div class="faint">{{value .Value .Unit}}</div>{{else}}<span class="faint">—</span>{{end}}</td>{{end}}</tr>{{end}}
+</table></div>
+</details>
+{{end}}

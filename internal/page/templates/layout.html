@@ -1,0 +1,43 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · decision page</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/assets/page.css">
+<script src="/assets/page.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<nav class="rail" aria-label="Timeline">
+<h4>Timeline</h4>
+{{range .Rail}}<a class="ev {{.State}}" href="{{.Href}}"><span>{{day .When}}</span><b>{{.Label}}</b></a>
+{{end}}</nav>
+<main class="main">
+{{with .Status}}<div class="status">{{range .}}<div><span>{{.Name}}</span>{{.Value}}</div>{{end}}</div>{{end}}
+{{template "main" .}}
+{{with .Nav}}<div class="nav">
+{{if .Back}}<a class="btn ghost" href="{{.Back}}">Back</a>{{else}}<span class="btn ghost off">Back</span>{{end}}
+<span class="pos">{{.Pos}} of {{.Of}}</span>
+{{if .Next}}<a class="btn" href="{{.Next}}">Next question</a>{{else}}<span class="btn off">Next question</span>{{end}}
+</div>{{else}}<div class="nav"><a class="btn ghost" href="/">Home</a></div>{{end}}
+</main>
+</div>
+<aside id="drawer" class="drawer" tabindex="-1" aria-label="Piece"></aside>
+</body>
+</html>
+{{end}}
+
+{{define "said"}}<div class="said"><div class="faint">Call · {{.Batch}} {{.CheckIn}} · {{.MadeOn}}</div>
+{{with .Worked}}<b>What worked</b>{{.}}{{end}}
+{{with .DidNotWork}}<b>What didn't</b>{{.}}{{end}}
+{{with .ToRepeat}}<b>What to repeat</b>{{.}}{{end}}
+{{with .MovedBy}}<div class="faint">Moved by {{metric .}}</div>{{end}}</div>{{end}}
+
+{{define "missing"}}<span class="nr"><i class="ring"></i>{{.}}</span>{{end}}
+
+{{define "late"}}{{if late .Late}}<sup title="read late, at {{n .AgeReadHours}} hours">*</sup>{{end}}{{end}}
+
+{{define "multiple"}}{{if .Multiple}}<span class="mx {{tone .Multiple}}">{{x .Multiple}}{{template "late" .}}</span>{{else if .Value}}{{template "missing" .MultipleMissing}}{{template "late" .}}{{else}}{{template "missing" .ValueMissing}}{{end}}{{end}}

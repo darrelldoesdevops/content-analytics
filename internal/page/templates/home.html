@@ -1,0 +1,21 @@
+{{define "main"}}{{with .Home}}
+{{range .SourcesSkipped}}<p class="notice">Log in to {{platform .Source}} again: {{if .DaysUnread}}{{.DaysUnread}} days unread{{else}}{{.DaysUnreadMissing}}{{end}}. {{.Reason}}</p>{{end}}
+<h1>{{with .DueNow}}{{len .}} reads due{{else}}Nothing due{{end}}</h1>
+{{if $.Start}}<p><a class="btn" href="{{$.Start}}">Start with the first question</a></p>{{end}}
+
+{{with .DueNow}}<div class="h2">Due now</div>
+<table class="tbl">{{range .}}<tr><td><a href="{{page .Route}}">{{if eq .Read "batch"}}Batch {{.Batch}}{{else}}Packaging · {{.Post}}{{end}}</a></td><td>{{.CheckIn}}</td><td class="mute">due {{day .DueAt}}</td></tr>{{end}}</table>{{end}}
+
+{{with .CheckoutPace}}<div class="h2">Checkout pace</div>
+<p class="big">{{if .Visitors}}<b class="mono">{{count .Visitors}}</b>{{else}}{{template "missing" .VisitorsMissing}}{{end}} <span class="mute">of {{count .GoalVisitors}} visitors since {{.FromDay}}{{if .VisitorsPerDay}} · {{count .VisitorsPerDay}} a day{{else}} · per day {{.VisitorsPerDayMissing}}{{end}}{{with .Benchmark}} · {{.Source}}'s Benchmark {{.AsWritten}}{{end}}</span></p>
+{{with .DaysMissing}}<p class="note">Days not read: {{range $i, $d := .}}{{if $i}}, {{end}}{{$d}}{{end}}</p>{{end}}{{end}}
+
+<div class="h2">Last Call</div>
+{{with .LastCall}}{{template "said" .}}{{else}}<p class="nr">No Calls yet.</p>{{end}}
+
+{{with .LatestBatch}}<div class="h2">Latest Batch · {{.Batch}}</div>
+<table class="tbl"><tr><th>Check-in</th><th>Due</th><th>Posts</th></tr>{{range .CheckIns}}<tr><td>{{.CheckIn}}</td><td>{{day .DueAt}}</td><td>{{range $s, $n := .PostsByStatus}}{{$n}} {{$s}} {{end}}</td></tr>{{end}}</table>{{end}}
+
+<div class="h2">Recent Pieces</div>
+{{with .LastPieces}}<table class="tbl">{{range .}}<tr><td><a href="{{page .Route}}" data-drawer>{{.Name}}</a></td><td class="mute">{{with .Batch}}{{.}}{{end}}</td><td class="mute">{{range $i, $p := .Platforms}}{{if $i}} · {{end}}{{platform $p}}{{end}}</td><td class="mute">{{day .PublishAt}}</td></tr>{{end}}</table>{{else}}<p class="nr">No Pieces yet.</p>{{end}}
+{{end}}{{end}}
