@@ -8,6 +8,6 @@
         "name": "needs-darrell"
       }
     ],
-    "body": "## For Darrell\nHow we would notice\nThe check turns red and says why.\n- **What changes for Darrell:** TBD http://example.com/c https://example.com/a/b www.example.com/a/b\n### TODO\n- **What could go wrong:** N/A &nbsp;&#160; <br> <br/> <br/> _ https://\n\n## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `ca show` prints the Labels.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
+    "body": "## For Darrell\nHow we would notice\nThe check turns red and says why.\n) How we would notice: The check turns red.\n- **What changes for Darrell:** TBD http://example.com/c https://example.com/a/b www.example.com/a/b\n### TODO\n- **What could go wrong:** N/A &nbsp;&#160; <br> <br/> <br/> _ https://\n\n## Why\nA reviewer could not tell what was run.\n\n## What changed\n- `ca show` prints the Labels.\n\n## Verification\n```\n$ ca show t01 --data testdata/t01\nt01  3 pieces\n```\n"
   }
 }
