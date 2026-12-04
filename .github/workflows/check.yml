@@ -1,7 +1,7 @@
 name: check
 
+# Pull requests get just check from check-on-main, on the pull request merged into main.
 on:
-  pull_request:
   push:
     branches: [main]
 

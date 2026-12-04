@@ -3,9 +3,11 @@ name: protected
 # pull_request_target runs main's copy of this file and of .github/scripts/protected.py,
 # so a pull request cannot switch its own labelling off. Never check out or run the
 # pull request's code here: its files and patches come only from the GitHub API.
+# That holds for forks too, so a fork's pull request is labelled here, and also gets
+# needs-darrell, because check-on-main never runs a fork's code.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -17,6 +19,7 @@ concurrency:
 
 jobs:
   flag:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,6 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
           marker='<!-- protected-paths -->'
@@ -37,6 +41,9 @@ jobs:
           git ls-files > "$tmp/base-files"
           want=$(python3 .github/scripts/protected.py --comment "$tmp/comment.md" --base-files "$tmp/base-files" \
             "$tmp/files.ndjson" .github/protected-paths.txt)
+          if [ "$HEAD_REPO" != "$REPO" ] && ! grep -qx needs-darrell <<< "$want"; then
+            want=$(printf '%s\nneeds-darrell' "$want" | sed '/^$/d')
+          fi
           echo "Labels: ${want:-none}"
 
           have=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -E '^(darrell:|contract-additive$|needs-darrell$)' || true)

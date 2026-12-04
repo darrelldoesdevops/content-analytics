@@ -2,6 +2,7 @@ name: jev-bench
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - docs/jev/**
       - internal/jev/**
@@ -17,6 +18,7 @@ concurrency:
 
 jobs:
   bench:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
