@@ -1,4 +1,4 @@
 the pull request body does not follow .github/pull_request_template.md:
-- ## For Darrell holds code, which Darrell does not read; say it in plain words: What changes for Darrell: The `ca pass` command reads one more folder.; How we would notice: The page shows the reason beside the gap, as <code class="x">no folder</code> says.; <PRE>skipped</PRE>; ca pass --dry-run; ca pass --force; ca pass
+- ## For Darrell holds code, which Darrell does not read; say it in plain words: What changes for Darrell: The `ca pass` command reads one more folder.; How we would notice: The page shows the reason beside the gap, as <code class="x">no folder</code> says.; <PRE>skipped</PRE>; ca pass --dry-run; ca pass --force; ca pass; x = a - b; *ptr = 0;; ca pass --six
 - ## For Darrell has a 30-word sentence; split it to at most 25 words: What could go wrong: The pass could skip a source when the folder is missing, and then the page shows a gap for that day until the next pass runs.
 exit 1

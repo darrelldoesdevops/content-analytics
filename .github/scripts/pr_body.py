@@ -20,7 +20,7 @@ FOR_DARRELL = (f"## For Darrell, in plain words with no code, with three parts t
                f"and hold at least {PART_WORDS} words: " + ", ".join(PARTS))
 NAMES = {p.lower(): p for p in PARTS}
 CODE = re.compile(r"`|<(?:code|pre)", re.I)
-INDENTED = re.compile(r"(?: {4}|\t)\s*\S")
+CODE_INDENT = 4
 MAX_LINES = 40
 PROSE = ["For Darrell", "Why", "What changed"]
 MAX_WORDS = 25
@@ -116,6 +116,19 @@ def part_words(lines):
     return words
 
 
+def code_lines(lines):
+    found, bullet = [], None
+    for line in lines:
+        text = line.expandtabs(CODE_INDENT)
+        indent = len(text) - len(text.lstrip())
+        item = LIST_ITEM.match(text.lstrip())
+        block = bool(text.strip()) and indent >= (bullet or 0) + CODE_INDENT
+        if block or CODE.search(line):
+            found.append(line.strip())
+        bullet = indent + item.end() if item and not block else None
+    return found
+
+
 def problems(body, labels):
     body = shown(body).rstrip()
     found, sections, current, evidence, prose = [], {}, None, [], {}
@@ -167,8 +180,7 @@ def problems(body, labels):
         if gaps:
             out.append(f"the {NEEDS_DARRELL} label is set, so the body needs {FOR_DARRELL}; {'; '.join(gaps)}")
         code = ["a fenced block"] if any(sections.get("For Darrell", [])) else []
-        code += [line.strip() for line in lines
-                 if CODE.search(line) or INDENTED.match(line) and not LIST_ITEM.match(line.strip())]
+        code += code_lines(lines)
         if code:
             out.append(f"## For Darrell holds code, which Darrell does not read; say it in plain words: {'; '.join(code)}")
     for prev, cur in zip(found, found[1:]):
