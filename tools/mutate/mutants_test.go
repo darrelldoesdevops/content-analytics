@@ -155,6 +155,75 @@ func empty() (T, error) {
 }
 `
 
+const edges = `package x
+
+const (
+	huge  = 9223372036854775807
+	edge  = 4611686018427387904
+	ratio = 0.5
+	label = "n"
+)
+
+var sink []int
+
+func g(ch chan int, n int) (*int, []int, [2]int, func() int) {
+	var arr [2]int //nomutant:boundary unchanged line
+	switch n {
+	case 1:
+		sink = nil
+		_ = append(sink, n)
+		arr[0] = n
+		n += 2
+		sink = append(sink, n)
+	}
+	select {
+	case v := <-ch:
+		sink = append(sink, v)
+	default:
+	}
+	for range n {
+		break
+	}
+	f := func() int { return n }
+	return &n, sink, arr, f
+}
+`
+
+func TestEdgeCasesGetTheRightMutants(t *testing.T) {
+	changed := lines(1, 31)
+	delete(changed, 13)
+	got := names(t, edges, changed)
+	want := []string{
+		"x.go:4:10: constant: `9223372036854775807` became `(9223372036854775807 + 1)`",
+		"x.go:5:10: constant: `4611686018427387904` became `(4611686018427387904 + 1)`",
+		"x.go:6:10: constant: `0.5` became `(0.5 + 1)`",
+		"x.go:16:3: remove: removed `sink = nil`",
+		"x.go:18:3: remove: `arr[0] = n` became `_ = n`",
+		"x.go:19:3: remove: removed `n += 2`",
+		"x.go:20:3: remove: `sink = append(sink, n)` became `_ = append(sink, n)`",
+		"x.go:24:3: remove: `sink = append(sink, v)` became `_ = append(sink, v)`",
+		"x.go:28:3: remove: removed `break`",
+		"x.go:30:27: return: `return n` became `return 0`",
+		"x.go:31:9: return: `return &n, sink, arr, f` became `return nil, sink, arr, f`",
+		"x.go:31:13: return: `return &n, sink, arr, f` became `return &n, nil, arr, f`",
+		"x.go:31:19: return: `return &n, sink, arr, f` became `return &n, sink, *new([2]int), f`",
+		"x.go:31:24: return: `return &n, sink, arr, f` became `return &n, sink, arr, nil`",
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("mutants:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	ms, _, err := mutants("x.go", []byte(edges), changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.line == 31 && m.col == 13 && !strings.Contains(string(m.src), "{ _ = sink; return &n, nil, arr, f }") {
+			t.Errorf("%s: the mutated file does not return nil:\n%s", m, m.src)
+		}
+	}
+}
+
 func TestMutantsBuildAndDiffer(t *testing.T) {
 	got := names(t, tricky, lines(1, 21))
 	want := []string{

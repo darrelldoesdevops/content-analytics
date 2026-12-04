@@ -106,7 +106,7 @@ func TestSlow(t *testing.T) {
 	if err := os.WriteFile(os.Getenv("MUTATE_STARTED"), []byte(fmt.Sprint(os.Getpid(), " ", group)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Minute)
+	time.Sleep(5 * time.Minute)
 }
 `
 	alwaysFails = `package retention
@@ -450,6 +450,9 @@ func TestRunWithNothingToTest(t *testing.T) {
 		{name: "no change", out: fmt.Sprintf(noMutants, "")},
 		{name: "one worker", args: []string{"-workers", "1"}, out: fmt.Sprintf(noMutants, "")},
 		{name: "only tests and testdata changed", out: fmt.Sprintf(noMutants, ""), setup: func(t *testing.T, dir string) {
+			write(t, dir, "retention_test.go", upperBoundsOnly)
+			git(t, dir, "add", ".")
+			git(t, dir, "commit", "-q", "-m", "a test")
 			write(t, dir, "retention_test.go", everyBound)
 			if err := os.MkdirAll(filepath.Join(dir, "testdata"), 0o700); err != nil {
 				t.Fatal(err)
