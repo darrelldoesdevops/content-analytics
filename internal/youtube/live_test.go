@@ -59,9 +59,10 @@ func TestLiveConcurrents(t *testing.T) {
 	})
 
 	t.Run("the metrics catalog names the type", func(t *testing.T) {
-		var types string
-		if err := w.db.QueryRow(`SELECT post_types FROM metrics WHERE name = 'peak_concurrent_viewers'`).Scan(&types); err != nil || types != `["live"]` {
-			t.Fatalf("post_types %q (%v)", types, err)
+		var types, kind string
+		var same bool
+		if err := w.db.QueryRow(`SELECT post_types, typeof(post_types), post_types = '["live"]' FROM metrics WHERE name = 'peak_concurrent_viewers'`).Scan(&types, &kind, &same); err != nil || types != `["live"]` || kind != "text" || !same {
+			t.Fatalf("post_types %q stored as %s, equal to '[\"live\"]' in SQL: %v (%v); want JSON array text", types, kind, same, err)
 		}
 		var none int
 		if err := w.db.QueryRow(`SELECT count(*) FROM metrics WHERE name = 'views' AND post_types IS NULL`).Scan(&none); err != nil || none != 1 {

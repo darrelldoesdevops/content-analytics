@@ -13,6 +13,7 @@ func TestConcurrentsMissingStaysMissing(t *testing.T) {
 	}{
 		{"one minute", `{` + headers + `,"rows":[[0,31,57]]}`, "average_concurrent_viewers=31 peak_concurrent_viewers=57", ""},
 		{"the max peak and the mean of the minutes' averages, not the first minute", `{` + headers + `,"rows":[[0,1,2],[60,4,9],[120,2,5]]}`, "average_concurrent_viewers=2.33 peak_concurrent_viewers=9", ""},
+		{"the average rounds to the nearest hundredth, not down", `{` + headers + `,"rows":[[0,0,1],[60,1,1],[120,1,1]]}`, "average_concurrent_viewers=0.67 peak_concurrent_viewers=1", ""},
 		{"no rows", `{` + headers + `,"rows":[]}`, "", "Google sent no minutes"},
 		{"no rows key", `{` + headers + `}`, "", "Google sent no minutes"},
 		{"no average column", `{"columnHeaders":[{"name":"livestreamPosition"},{"name":"peakConcurrentViewers"}],"rows":[[0,57]]}`, "peak_concurrent_viewers=57", "averageConcurrentViewers is not in the report"},

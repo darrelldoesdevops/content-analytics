@@ -77,6 +77,13 @@ func TestRefusedHistoryKeepsConcurrents(t *testing.T) {
 	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "engaged_views"); o.status != "not_yet_read" {
 		t.Fatalf("engaged views came from a refused report: %+v", o)
 	}
+	var readAt, rawPath string
+	if err := w.db.QueryRow(`SELECT r.read_at, r.raw_path FROM raw_reads r JOIN raw_read_numbers n ON n.read_id = r.id WHERE n.metric = 'peak_concurrent_viewers'`).Scan(&readAt, &rawPath); err != nil {
+		t.Fatal(err)
+	}
+	if readAt != "2026-01-20T17:00:00Z" || rawPath != "raw/youtube/2026-01-20/090000-list.json" {
+		t.Fatalf("the concurrents-only read has read_at %q and raw_path %q, want the pass's time and its archived file", readAt, rawPath)
+	}
 }
 
 func TestRefusedConcurrentsNameTheVideo(t *testing.T) {
