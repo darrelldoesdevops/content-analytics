@@ -202,15 +202,24 @@ func (g *generator) binary(n *ast.BinaryExpr) {
 	if keep == "" {
 		return
 	}
+	evaluated := map[token.Token]string{token.LAND: " || true)", token.LOR: " && false)"}[n.Op]
+	operands := []ast.Expr{n.Y}
 	if x, ok := ast.Unparen(n.X).(*ast.BinaryExpr); !ok || x.Op != n.Op {
-		g.add("operand", n.X.Pos(), edit{n.X.Pos(), n.X.End(), keep}, n)
+		operands = append(operands, n.X)
 	}
-	g.add("operand", n.Y.Pos(), edit{n.Y.Pos(), n.Y.End(), keep}, n)
+	for _, x := range operands {
+		g.replace("operand", x.Pos(), edit{x.Pos(), x.End(), "(" + g.text(x) + evaluated}, n, edit{x.Pos(), x.End(), keep})
+	}
 }
 
 func isString(e ast.Expr) bool {
-	lit, ok := ast.Unparen(e).(*ast.BasicLit)
-	return ok && lit.Kind == token.STRING
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BasicLit:
+		return e.Kind == token.STRING
+	case *ast.BinaryExpr:
+		return e.Op == token.ADD && (isString(e.X) || isString(e.Y))
+	}
+	return false
 }
 
 func (g *generator) condition(c ast.Expr) {
@@ -309,7 +318,7 @@ func (g *generator) zero(t ast.Expr) string {
 }
 
 func (g *generator) zeroReturn(ret *ast.ReturnStmt, i int, e ast.Expr, zero string) {
-	if g.text(e) == zero || isNil(e) {
+	if lit, ok := ast.Unparen(e).(*ast.CompositeLit); g.text(e) == zero || isNil(e) || (ok && len(lit.Elts) == 0) {
 		return
 	}
 	if lit, ok := ast.Unparen(e).(*ast.BasicLit); ok && lit.Kind != token.STRING && constant.Sign(constant.MakeFromLiteral(lit.Value, lit.Kind, 0)) == 0 {

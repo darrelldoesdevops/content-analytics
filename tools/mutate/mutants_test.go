@@ -131,6 +131,48 @@ func TestPlainConditionsReturnsAndConstantsGetMutants(t *testing.T) {
 	}
 }
 
+const tricky = `package x
+
+type T struct{ n int }
+
+var errX error
+
+func name(s string) string {
+	return "a-" + s + "-" + s
+}
+
+func pick(m map[string]int, k string) bool {
+	v, ok := m[k]
+	if !ok || v > 1 {
+		return true
+	}
+	return false
+}
+
+func empty() (T, error) {
+	return T{}, errX
+}
+`
+
+func TestMutantsBuildAndDiffer(t *testing.T) {
+	got := names(t, tricky, lines(1, 21))
+	want := []string{
+		"x.go:8:9: return: `return \"a-\" + s + \"-\" + s` became `return \"\"`",
+		"x.go:13:5: operand: `!ok || v > 1` became `false || v > 1`",
+		"x.go:13:5: not: `!ok` became `ok`",
+		"x.go:13:9: logical: `!ok || v > 1` became `!ok && v > 1`",
+		"x.go:13:12: operand: `!ok || v > 1` became `!ok || false`",
+		"x.go:13:14: boundary: `v > 1` became `v >= 1`",
+		"x.go:13:14: negation: `v > 1` became `v <= 1`",
+		"x.go:14:10: return: `return true` became `return false`",
+		"x.go:20:14: return: `return T{}, errX` became `return T{}, nil`",
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("mutants:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestMutantsOnlyOnChangedLines(t *testing.T) {
 	ms, _, err := mutants("x.go", []byte(sample), lines(12, 12))
 	if err != nil {
