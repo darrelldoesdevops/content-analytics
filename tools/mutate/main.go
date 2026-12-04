@@ -432,12 +432,12 @@ func cover(ctx context.Context, path, coverpkg, dir string) (*suite, error) {
 	}
 	env := append(goEnv(dir, "-cover", coverpkg), "GOCOVERDIR="+bins)
 	start := time.Now()
-	v, _, err := goTest(ctx, env, 10*time.Minute, coverpkg, "-coverprofile="+profile, path)
+	v, why, err := goTest(ctx, env, 10*time.Minute, coverpkg, "-coverprofile="+profile, path)
 	if err != nil {
 		return nil, err
 	}
 	if v != survived {
-		return nil, fmt.Errorf("the tests of %s fail before any mutation; run go test %s", path, path)
+		return nil, fmt.Errorf("the tests of %s fail before any mutation; run go test %s:\n%s", path, path, why)
 	}
 	s := &suite{path: path, took: time.Since(start), blocks: map[string][]block{}}
 	if err := s.read(profile); err != nil {
@@ -530,6 +530,7 @@ func goTest(ctx context.Context, env []string, timeout time.Duration, args ...st
 		return 0, "", err
 	}
 	v, why := survived, ""
+	var printed []string
 	scan := bufio.NewScanner(stdout)
 	scan.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for v == survived && scan.Scan() {
@@ -538,12 +539,14 @@ func goTest(ctx context.Context, env []string, timeout time.Duration, args ...st
 			continue
 		}
 		switch {
+		case e.Action == "output":
+			printed = append(printed[max(0, len(printed)-14):], e.Output)
 		case e.Action == "build-output" && why == "" && !strings.HasPrefix(e.Output, "#"):
 			why = strings.TrimSpace(e.Output)
 		case e.Action == "build-fail" || (e.Action == "fail" && e.FailedBuild != ""):
 			v = unbuilt
 		case e.Action == "fail":
-			v = caught
+			v, why = caught, strings.TrimSpace(strings.Join(printed, ""))
 		}
 	}
 	if v != survived {

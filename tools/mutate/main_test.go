@@ -111,7 +111,7 @@ func TestSlow(t *testing.T) {
 import "testing"
 
 func TestCheck(t *testing.T) {
-	t.Error("fails before any mutation")
+	t.Error("the fixture fails on its own")
 }
 `
 	checkMain = `package main
@@ -339,7 +339,7 @@ func TestFailingTestsBeforeMutationFail(t *testing.T) {
 	write(t, dir, "retention.go", checked)
 	write(t, dir, "retention_test.go", alwaysFails)
 	out, err := mutate(t, dir)
-	if err == nil || !strings.Contains(out, "the tests of example.com/retention fail before any mutation") {
+	if err == nil || !strings.Contains(out, "the tests of example.com/retention fail before any mutation") || !strings.Contains(out, "the fixture fails on its own") {
 		t.Fatalf("mutate (%v):\n%s", err, out)
 	}
 }
