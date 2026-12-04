@@ -2,7 +2,6 @@ package page
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/url"
@@ -206,19 +205,19 @@ func previousBatch(posts []store.PostRow, batch string) *string {
 			first[p.Batch] = *p.Origin
 		}
 	}
-	mine, ok := first[batch]
-	if !ok {
+	if _, ok := first[batch]; !ok {
 		return nil
 	}
-	var prev *string
-	var at time.Time
-	for b, t := range first {
-		if t.Before(mine) && (prev == nil || t.After(at)) {
-			name := b
-			prev, at = &name, t
+	order := slices.SortedFunc(maps.Keys(first), func(a, b string) int {
+		if c := first[a].Compare(first[b]); c != 0 {
+			return c
 		}
+		return strings.Compare(a, b)
+	})
+	if i := slices.Index(order, batch); i > 0 {
+		return &order[i-1]
 	}
-	return prev
+	return nil
 }
 
 func metricOrder() ([]string, map[string]content.Unit) {
@@ -339,19 +338,44 @@ func checkoutDuring(tx *sql.Tx, posts []store.PostRow) (*checkoutSpan, error) {
 	if len(days) == 0 {
 		return nil, nil
 	}
-	s := &checkoutSpan{FromDay: slices.Min(days), ThroughDay: slices.Max(days), IncludesOwnTraffic: true}
-	var visitors sql.NullFloat64
-	var missing string
-	err := tx.QueryRow(`
-		WITH RECURSIVE d(day) AS (SELECT ?1 UNION ALL SELECT date(day, '+1 day') FROM d WHERE day < ?2),
-		read AS (SELECT from_day, visitors FROM checkout_visits WHERE span = 'day' AND status = 'read')
-		SELECT (SELECT sum(visitors) FROM read WHERE from_day BETWEEN ?1 AND ?2),
-		       (SELECT json_group_array(day) FROM d WHERE day NOT IN (SELECT from_day FROM read))`, s.FromDay, s.ThroughDay).Scan(&visitors, &missing)
+	s := &checkoutSpan{FromDay: slices.Min(days), ThroughDay: slices.Max(days), DaysMissing: []string{}, IncludesOwnTraffic: true}
+	home, err := checkoutPace(tx)
 	if err != nil {
 		return nil, err
 	}
-	s.Visitors, s.VisitorsMissing = nullable(visitors, content.MissingNotYetRead)
-	return s, json.Unmarshal([]byte(missing), &s.DaysMissing)
+	byDay := map[string]visitDay{}
+	for _, d := range home.ByDay {
+		byDay[d.Day] = d
+	}
+	from, err := time.Parse(time.DateOnly, s.FromDay)
+	if err != nil {
+		return nil, err
+	}
+	var visitors float64
+	read := false
+	var why content.MissingReason
+	for t := from; t.Format(time.DateOnly) <= s.ThroughDay; t = t.AddDate(0, 0, 1) {
+		day := t.Format(time.DateOnly)
+		d, ok := byDay[day]
+		if ok && d.Visitors != nil {
+			visitors, read = visitors+*d.Visitors, true
+			continue
+		}
+		s.DaysMissing = append(s.DaysMissing, day)
+		r := content.MissingNotYetRead
+		if ok {
+			r = d.VisitorsMissing
+		}
+		if why == (content.MissingReason{}) || r == content.MissingNotYetRead {
+			why = r
+		}
+	}
+	if read {
+		s.Visitors = &visitors
+	} else {
+		s.VisitorsMissing = why
+	}
+	return s, nil
 }
 
 func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, error) {

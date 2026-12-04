@@ -1,0 +1,306 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
+)
+
+const sheetHeader = "post,platform,planned_publish_at,actual_publish_at,url,observed_at"
+
+func importRows(t *testing.T, now time.Time, data, batch, header string, rows ...string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), batch+"-sheet.csv")
+	if err := os.WriteFile(path, []byte(strings.Join(append([]string{header}, rows...), "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustCa(t, now, "import-sheet", path, "--batch", batch, "--data", data)
+}
+
+func registerT05(t *testing.T, now time.Time, data string, edit func(string) string) {
+	t.Helper()
+	b, err := os.ReadFile("../../testdata/t05/pieces.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "pieces.json")
+	if err := os.WriteFile(path, []byte(edit(string(b))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustCa(t, now, "register", path, "--labels", "../../testdata/labels.yaml", "--data", data)
+}
+
+func previousOf(t *testing.T, s served, at time.Time, batch string) string {
+	t.Helper()
+	return fmt.Sprint(s.ok(at, batchRoute(batch))["previous_batch"])
+}
+
+func batchRoute(batch string) string { return "/api/batches/" + batch + "/check-ins/7d" }
+
+func TestPreviousBatch(t *testing.T) {
+	data := t.TempDir()
+	importRows(t, dec5, data, "tx", sheetHeader,
+		"A1,tiktok,2026-11-12T17:00:00-08:00,,https://example.com/tiktok/xa1,",
+		"B1,tiktok,2026-11-06T17:00:00-08:00,,https://example.com/tiktok/xb1,")
+	importRows(t, dec5, data, "tw", sheetHeader, "W1,tiktok,2026-11-08T17:00:00-08:00,,https://example.com/tiktok/xw1,")
+	importRows(t, dec5, data, "tz", sheetHeader, "Z1,tiktok,2026-11-20T17:00:00-08:00,,https://example.com/tiktok/xz1,")
+	importRows(t, dec5, data, "ty", sheetHeader, "Y1,tiktok,2026-11-20T17:00:00-08:00,,https://example.com/tiktok/xy1,")
+	importRows(t, dec5, data, "tl", sheetHeader, "L1,tiktok,2026-11-21T17:00:00-08:00,,https://example.com/tiktok/xl1,")
+	s := served{t, data}
+
+	t.Run("a Batch starts at its earliest Post, not its first-listed or latest", func(t *testing.T) {
+		if got := previousOf(t, s, dec5, "tw"); got != "tx" {
+			t.Errorf("tw's previous Batch is %s, want tx (its B1 went out November 6)", got)
+		}
+		if got := previousOf(t, s, dec5, "tx"); got != "<nil>" {
+			t.Errorf("tx started first, so has no previous Batch, got %s", got)
+		}
+	})
+
+	t.Run("two Batches that start at the same time are ordered by name, every time", func(t *testing.T) {
+		for range 20 {
+			if got := previousOf(t, s, dec5, "tl"); got != "tz" {
+				t.Fatalf("tl's previous Batch is %s, want tz (ty and tz tie; tz sorts last)", got)
+			}
+		}
+		if got := previousOf(t, s, dec5, "tz"); got != "ty" {
+			t.Errorf("tz's previous Batch is %s, want ty", got)
+		}
+		if got := previousOf(t, s, dec5, "ty"); got != "tw" {
+			t.Errorf("ty's previous Batch is %s, want tw", got)
+		}
+	})
+}
+
+func TestBatchMedianOnYouTube(t *testing.T) {
+	jan20 := time.Date(2026, 1, 20, 9, 0, 0, 0, content.Pacific)
+	bin := buildCa(t, "verify")
+	pass := func(t *testing.T, data string) {
+		t.Helper()
+		if out, err := caBinary(t, bin, "2026-01-20 09:00", "pass", "--youtube", "../../testdata/pass/youtube", "--no-push", "--data", data); err != nil {
+			t.Fatalf("pass: %v\n%s", err, out)
+		}
+	}
+	untyped := "C1,youtube,2026-01-08T10:00:00-08:00,,https://example.com/youtube/c1,2026-01-15T11:00:00-08:00,1000,50"
+
+	t.Run("a typed median sets against the previous Batch's Posts of that type only", func(t *testing.T) {
+		data := t.TempDir()
+		importRows(t, jan20, data, "ta", sheetHeader,
+			"Y1,youtube,2026-01-05T17:00:00-08:00,,https://www.youtube.com/watch?v=Shrt0000001,",
+			"Y2,youtube,2026-01-06T10:00:00-08:00,,https://www.youtube.com/watch?v=Long0000002,")
+		importRows(t, jan20, data, "tb", sheetHeader,
+			"Y3,youtube,2026-01-07T19:00:00-08:00,,https://www.youtube.com/watch?v=Live0000003,",
+			"Y4,youtube,2026-01-12T09:00:00-08:00,,https://www.youtube.com/watch?v=Shrt0000004,")
+		importRows(t, jan20, data, "tc", sheetHeader+",views,likes", untyped)
+		pass(t, data)
+		s := served{t, data}
+		tb := s.ok(jan20, batchRoute("tb"))
+		want(t, tb, "previous_batch", "ta")
+		want(t, median(t, tb, "youtube", "short", "views"), "median", 3420, "posts", 1, "previous", 2850, "previous_posts", 1)
+		want(t, median(t, tb, "youtube", "short", "comments"), "previous", nil, "previous_missing", "past limit")
+		live := median(t, tb, "youtube", "live", "views")
+		want(t, live, "previous", nil, "previous_missing", "no baseline yet", "previous_posts", 0)
+
+		tc := s.ok(jan20, batchRoute("tc"))
+		want(t, tc, "previous_batch", "tb")
+		want(t, median(t, tc, "youtube", "<nil>", "views"), "post_type_missing", "type unknown", "median", 1000, "previous", 2066.5, "previous_posts", 2)
+	})
+
+	t.Run("Posts outside any Batch are no previous Batch, and give no reason", func(t *testing.T) {
+		data := t.TempDir()
+		importRows(t, jan20, data, "ta", sheetHeader+",views,likes",
+			"Y2,youtube,2026-01-06T10:00:00-08:00,,https://www.youtube.com/watch?v=Long0000002,,,",
+			untyped)
+		importRows(t, jan20, data, "tb", sheetHeader, "Y4,youtube,2026-01-12T09:00:00-08:00,,https://www.youtube.com/watch?v=Shrt0000004,")
+		pass(t, data)
+		s := served{t, data}
+		ta := s.ok(jan20, batchRoute("ta"))
+		want(t, ta, "previous_batch", nil)
+		want(t, median(t, ta, "youtube", "<nil>", "views"), "previous", nil, "previous_missing", "no baseline yet")
+
+		tb := s.ok(jan20, batchRoute("tb"))
+		want(t, tb, "previous_batch", "ta")
+		want(t, median(t, tb, "youtube", "short", "views"), "previous", nil, "previous_missing", "no baseline yet")
+		want(t, median(t, tb, "youtube", "short", "comments"), "previous", nil, "previous_missing", "no baseline yet")
+	})
+}
+
+func TestPreviousMissingWhenReasonsDiffer(t *testing.T) {
+	current := "C1,tiktok,2026-11-10T17:00:00-08:00,,https://example.com/tiktok/c1,2026-11-17T18:00:00-08:00,1000,10"
+
+	t.Run("one previous Post not yet read makes the median not yet read", func(t *testing.T) {
+		data := t.TempDir()
+		importRows(t, dec5, data, "tq", sheetHeader+",views",
+			"Q1,tiktok,2026-12-01T17:00:00-08:00,,https://example.com/tiktok/q1,,",
+			"Q2,tiktok,2026-11-01T17:00:00-08:00,,https://example.com/tiktok/q2,,")
+		importRows(t, dec5, data, "tc", sheetHeader+",views,saves", current)
+		tc := served{t, data}.ok(dec5, batchRoute("tc"))
+		want(t, tc, "previous_batch", "tq")
+		for _, m := range []string{"views", "saves", "saves_per_view"} {
+			want(t, median(t, tc, "tiktok", "<nil>", m), "previous", nil, "previous_missing", "not yet read")
+		}
+	})
+
+	t.Run("past limit outranks views is 0", func(t *testing.T) {
+		data := t.TempDir()
+		importRows(t, dec5, data, "tr", sheetHeader+",views,saves",
+			"Q1,tiktok,2026-11-02T17:00:00-08:00,,https://example.com/tiktok/r1,2026-11-09T18:00:00-08:00,0,0",
+			"Q2,tiktok,2026-11-01T17:00:00-08:00,,https://example.com/tiktok/r2,,,")
+		importRows(t, dec5, data, "tc", sheetHeader+",views,saves", current)
+		tc := served{t, data}.ok(dec5, batchRoute("tc"))
+		want(t, median(t, tc, "tiktok", "<nil>", "saves_per_view"), "previous", nil, "previous_missing", "past limit")
+	})
+}
+
+func TestPerViewMissingNamesWhatIsMissing(t *testing.T) {
+	data := t.TempDir()
+	importRows(t, dec5, data, "tv", sheetHeader+",views,saves",
+		"V1,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/v1,2026-11-30T18:00:00-08:00,,12",
+		"V2,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/v2,2026-11-30T18:00:00-08:00,1000,")
+	s := served{t, data}
+	for _, post := range []string{"V1", "V2"} {
+		n := numberOf(t, cell(t, s.ok(dec5, "/api/pieces/tv-"+post), "tv-"+post+"-tiktok", "7d"), "saves_per_view")
+		want(t, n, "value", nil, "value_missing", "past limit")
+	}
+}
+
+func TestBatchReadDetails(t *testing.T) {
+	s := served{t, batchData(t, t.TempDir())}
+	read := s.ok(dec5, batchRoute("t05"))
+	posts := list(t, read, "posts")
+
+	t.Run("medians and previous medians are rounded to 2 places", func(t *testing.T) {
+		want(t, median(t, read, "tiktok", "<nil>", "likes_per_view"), "median", 4.22, "previous", 0.78)
+		want(t, median(t, read, "tiktok", "<nil>", "comments_per_view"), "previous", 0.59)
+	})
+
+	t.Run("a previous median from 1 Post", func(t *testing.T) {
+		want(t, median(t, read, "youtube", "<nil>", "views"), "median", 900, "previous", 800, "previous_posts", 1)
+	})
+
+	t.Run("a Benchmark says what it applies to", func(t *testing.T) {
+		b := list(t, numberOf(t, find(t, posts, "post", "t05-R2-tiktok"), "completion_percent"), "benchmarks")
+		want(t, b[0].(map[string]any), "name", "completion", "applies_to", "videos 30 seconds or shorter")
+	})
+
+	t.Run("checkout visits include Darrell's own", func(t *testing.T) {
+		want(t, field(t, read, "checkout_visits").(map[string]any), "includes_own_traffic", true)
+	})
+
+	t.Run("a per-view number is late when a number it is made from is late", func(t *testing.T) {
+		r6 := find(t, posts, "post", "t05-R6-tiktok")
+		views, fpv := numberOf(t, r6, "views"), numberOf(t, r6, "follows_per_view")
+		want(t, fpv, "late", true, "age_read_hours", views["age_read_hours"])
+		want(t, numberOf(t, find(t, posts, "post", "t05-R1-tiktok"), "follows_per_view"), "late", false, "age_read_hours", 169)
+		piece := numberOf(t, cell(t, s.ok(dec5, "/api/pieces/t05-R6"), "t05-R6-tiktok", "7d"), "follows_per_view")
+		want(t, piece, "late", true, "age_read_hours", views["age_read_hours"])
+	})
+}
+
+func TestBatchLabelGroups(t *testing.T) {
+	s := served{t, batchData(t, t.TempDir())}
+	groups := list(t, s.ok(dec5, batchRoute("t05")+"/labels"), "groups")
+	group := func(dimension, value, metric string) map[string]any {
+		t.Helper()
+		for _, g := range groups {
+			if m := g.(map[string]any); m["dimension"] == dimension && m["value"] == value && m["metric"] == metric {
+				return m
+			}
+		}
+		t.Fatalf("no %s %s group on %s", dimension, value, metric)
+		return nil
+	}
+
+	t.Run("under 4 Posts is too few, even with no Multiple", func(t *testing.T) {
+		want(t, group("job", "sales", "likes"), "posts", 2, "multiples", 0, "median_multiple", nil, "median_multiple_missing", "too few")
+	})
+
+	t.Run("4 Posts with only 3 Multiples is too few", func(t *testing.T) {
+		want(t, group("look", "talking-head", "views"), "posts", 4, "multiples", 3, "median_multiple", nil, "median_multiple_missing", "too few")
+	})
+
+	t.Run("groups go by Label, then value, then metric", func(t *testing.T) {
+		var order []string
+		for _, m := range content.Metrics() {
+			order = append(order, string(m.Name))
+		}
+		for _, pv := range content.PerViews() {
+			order = append(order, string(pv.Name))
+		}
+		var dims []string
+		for _, d := range content.Dimensions {
+			dims = append(dims, string(d))
+		}
+		before := func(a, b map[string]any) bool {
+			if c := slices.Index(dims, a["dimension"].(string)) - slices.Index(dims, b["dimension"].(string)); c != 0 {
+				return c < 0
+			}
+			if c := strings.Compare(a["value"].(string), b["value"].(string)); c != 0 {
+				return c < 0
+			}
+			return slices.Index(order, a["metric"].(string)) < slices.Index(order, b["metric"].(string))
+		}
+		for i := 1; i < len(groups); i++ {
+			if a, b := groups[i-1].(map[string]any), groups[i].(map[string]any); !before(a, b) {
+				t.Fatalf("group %d (%v) comes before group %d (%v)", i-1, a, i, b)
+			}
+		}
+		if first := groups[0].(map[string]any); first["value"] != "growth" || first["metric"] != "views" {
+			t.Errorf("first group: %v", first)
+		}
+	})
+}
+
+func TestBatchReadRegisteredLabels(t *testing.T) {
+	data := t.TempDir()
+	mustCa(t, dec5, "import-sheet", "../../testdata/t05-sheet.csv", "--batch", "t05", "--data", data)
+	registerT05(t, dec5, data, func(s string) string {
+		s = strings.Replace(s, `"name": "R1", "job": "growth", `, `"name": "R1", `, 1)
+		return strings.ReplaceAll(s, `, "cta_delivery": "spoken"`, "")
+	})
+	s := served{t, data}
+
+	t.Run("a registered Piece with no Job has a null Job", func(t *testing.T) {
+		r1 := find(t, list(t, s.ok(dec5, batchRoute("t05")), "posts"), "post", "t05-R1-tiktok")
+		want(t, r1, "job", nil, "job_missing", "not registered")
+	})
+
+	t.Run("a Label no compared Piece has is not skipped", func(t *testing.T) {
+		labels := s.ok(dec5, batchRoute("t05")+"/labels")
+		for _, d := range list(t, labels, "dimensions_skipped") {
+			if d.(map[string]any)["dimension"] == "cta_delivery" {
+				t.Errorf("cta_delivery skipped though no Piece has it: %v", d)
+			}
+		}
+	})
+
+	t.Run("a Piece's Job comes from that Piece, not one whose name differs only in case", func(t *testing.T) {
+		registerT05(t, dec5.Add(time.Hour), data, func(s string) string {
+			return strings.Replace(s, `"batch": "t05"`, `"batch": "T05"`, 1)
+		})
+		r1 := find(t, list(t, s.ok(dec5, batchRoute("t05")), "posts"), "post", "t05-R1-tiktok")
+		want(t, r1, "job", nil, "job_missing", "not registered")
+	})
+}
+
+func TestBatchCheckoutRefusedDay(t *testing.T) {
+	data := t.TempDir()
+	nov27 := time.Date(2026, 11, 27, 9, 0, 0, 0, content.Pacific)
+	mustCa(t, nov27, "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
+	mustCa(t, nov27.AddDate(0, 1, 0), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
+	importRows(t, dec5, data, "tk", sheetHeader,
+		"K1,tiktok,2026-11-28T09:00:00-08:00,,https://example.com/tiktok/k1,",
+		"K2,tiktok,2026-11-28T17:00:00-08:00,,https://example.com/tiktok/k2,")
+	s := served{t, data}
+	refused := "Vercel answered 402 Upgrade to query this range"
+	visits := field(t, s.ok(dec5, batchRoute("tk")), "checkout_visits").(map[string]any)
+	want(t, visits, "from_day", "2026-11-28", "through_day", "2026-11-28", "visitors", nil, "visitors_missing", refused, "days_missing", []any{"2026-11-28"})
+	day := find(t, list(t, field(t, s.ok(dec5, "/api/home"), "checkout_pace"), "by_day"), "day", "2026-11-28")
+	want(t, day, "visitors_missing", visits["visitors_missing"])
+}

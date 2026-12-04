@@ -170,8 +170,8 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 				cell.Numbers = append(cell.Numbers, n)
 				continue
 			}
-			late := o.Age != nil && *o.Age > c.LateAfter().Hours()
-			n.Value, n.ReadAt, n.AgeReadHours, n.Late, n.Source = o.Value, when(o.ReadAt), o.Age, &late, o.Source
+			n.Value, n.ReadAt, n.Source = o.Value, when(o.ReadAt), o.Source
+			n.AgeReadHours, n.Late = readAge(obs, c, o.Metric)
 			judge(&n, judged[[2]string{c.Name, o.Metric}])
 			cell.Numbers = append(cell.Numbers, n)
 		}
@@ -184,6 +184,7 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
 				if m, ok := judged[[2]string{c.Name, string(pv.Name)}]; ok {
 					v := m.Value
 					n.Value = &v
+					n.AgeReadHours, n.Late = readAge(obs, c, "views", string(pv.Of))
 					judge(&n, m)
 				} else {
 					why := whyMissing(c, string(pv.Name), obs, due, now)
@@ -204,6 +205,21 @@ func whyMissing(c content.CheckIn, metric string, obs []store.ObservationRow, du
 		}
 	}
 	return missingReason(c, due, now)
+}
+
+func readAge(obs []store.ObservationRow, c content.CheckIn, metrics ...string) (*float64, *bool) {
+	var age *float64
+	late := false
+	for _, o := range obs {
+		if o.CheckIn != c.Name || o.Status != string(content.Read) || o.Age == nil || !slices.Contains(metrics, o.Metric) {
+			continue
+		}
+		if age == nil || *o.Age > *age {
+			age = o.Age
+		}
+		late = late || *o.Age > c.LateAfter().Hours()
+	}
+	return age, &late
 }
 
 func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
