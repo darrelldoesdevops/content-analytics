@@ -24,6 +24,7 @@ var (
 	UnitUTCFractions      = listUnit("UTC, RFC 3339 with fractions")
 	UnitPacificDay        = listUnit("YYYY-MM-DD, Pacific")
 	UnitJSONArray         = listUnit("JSON array")
+	UnitJSONObject        = listUnit("JSON object")
 	UnitJSONDays          = listUnit("JSON array of YYYY-MM-DD")
 	UnitProportion        = listUnit("proportion")
 	UnitOfMetric          = listUnit("metrics.unit")

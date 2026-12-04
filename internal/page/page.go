@@ -1,11 +1,14 @@
 // Package page answers the decision page's screens as JSON, read from
 // data/store.sqlite: GET /api/home, GET /api/pieces/{piece}, and the Batch
 // read in two steps, GET /api/batches/{batch}/check-ins/{check_in} ("which
-// Posts worked?") and .../labels ("which Labels keep working?"). It only
-// reads the store, inside one read transaction per request, so a running
-// Daily pass is never blocked for longer than one request and a request
-// never sees half a write. The page asks and Darrell decides: no answer holds
-// advice or flags.
+// Posts worked?") and .../labels ("which Labels keep working?"). Each GET
+// reads the store inside one read transaction, so a running Daily pass is
+// never blocked for longer than one request and a request never sees half a
+// write. Each step carries numbers_digest, a digest of everything it shows
+// but as_of and the Calls listed. POST .../calls saves a Call through
+// Server.Save, the one write, only while both steps still match the digests
+// it sends back as step1_digest and step2_digest. The
+// page asks and Darrell decides: no answer holds advice or flags.
 //
 // A number that is missing is JSON null, and the field beside it named
 // <field>_missing says why, one of: "not yet read", "past limit",
@@ -42,30 +45,46 @@ import (
 
 var errNotFound = errors.New("not found")
 
-// Handler serves the screens from the store in dataDir, judging what is due
-// by now.
-func Handler(dataDir string, now func() time.Time) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("GET /api/home", screen(dataDir, func(tx *sql.Tx, _ *http.Request) (any, error) { return home(tx, now()) }))
-	mux.Handle("GET /api/pieces/{piece}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+// Server serves the screens from the store in dataDir, judging what is due
+// by now. Save, when set, runs write on the store opened for writing, inside
+// the data folder's write lock, then backs the store up with a commit naming
+// the Batch and Check-in. It returns write's id and what the backup did.
+// Without Save, a Call is refused.
+type Server struct {
+	Save    func(batch, checkIn string, write func(*sql.DB) (int64, error)) (int64, string, error)
+	dataDir string
+	now     func() time.Time
+	mux     *http.ServeMux
+}
+
+// Handler is a Server over the store in dataDir.
+func Handler(dataDir string, now func() time.Time) *Server {
+	s := &Server{dataDir: dataDir, now: now, mux: http.NewServeMux()}
+	s.mux.Handle("GET /api/home", screen(dataDir, func(tx *sql.Tx, _ *http.Request) (any, error) { return home(tx, now()) }))
+	s.mux.Handle("GET /api/pieces/{piece}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
 		return piece(tx, r.PathValue("piece"), now())
 	}))
-	mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
-		return batchRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+	s.mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+		read, err := readShown(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+		return read.step1, err
 	}))
-	mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}/labels", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
-		return labelRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+	s.mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}/labels", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+		read, err := readShown(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+		return read.step2, err
 	}))
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc("POST /api/batches/{batch}/check-ins/{check_in}/calls", s.saveCall)
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusNotFound, problem{fmt.Sprintf("no screen at %s; try /api/home", r.URL.Path)})
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if host, _, err := net.SplitHostPort(r.Host); err != nil || (host != "127.0.0.1" && host != "localhost") {
-			reply(w, http.StatusMisdirectedRequest, problem{fmt.Sprintf("ca serve answers only 127.0.0.1 or localhost, not %q", r.Host)})
-			return
-		}
-		mux.ServeHTTP(w, r)
-	})
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if host, _, err := net.SplitHostPort(r.Host); err != nil || (host != "127.0.0.1" && host != "localhost") {
+		reply(w, http.StatusMisdirectedRequest, problem{fmt.Sprintf("ca serve answers only 127.0.0.1 or localhost, not %q", r.Host)})
+		return
+	}
+	s.mux.ServeHTTP(w, r)
 }
 
 type problem struct {

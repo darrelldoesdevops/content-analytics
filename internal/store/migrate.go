@@ -94,14 +94,8 @@ func apply(db *sql.DB, list []migration) error {
 			return err
 		}
 	}
-	known := map[int]bool{}
-	for _, m := range list {
-		known[m.version] = true
-	}
-	for v := range done {
-		if !known[v] {
-			return fmt.Errorf("store.sqlite has had migration %d, which this ca does not know; update ca", v)
-		}
+	if err := knowsAll(done, list); err != nil {
+		return err
 	}
 	for _, m := range list {
 		if done[m.version] {
@@ -112,6 +106,43 @@ func apply(db *sql.DB, list []migration) error {
 		}
 	}
 	return nil
+}
+
+func knowsAll(done map[int]bool, list []migration) error {
+	known := map[int]bool{}
+	for _, m := range list {
+		known[m.version] = true
+	}
+	for v := range done {
+		if !known[v] {
+			return fmt.Errorf("store.sqlite has had migration %d, which this ca does not know; update ca", v)
+		}
+	}
+	return nil
+}
+
+// NeedsMigration reports whether the store in db lacks a migration this ca
+// has, so that only OpenRecord, under the write lock, may open it. A store
+// with a migration this ca does not know is an error.
+func NeedsMigration(db *sql.DB) (bool, error) {
+	var tracked, files int
+	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE name = 'schema_migrations'), count(*) FILTER (WHERE name = 'posts') FROM sqlite_master WHERE type = 'table'`).Scan(&tracked, &files); err != nil {
+		return false, err
+	}
+	if tracked == 0 && files > 0 {
+		return false, ErrFileBuilt
+	}
+	if tracked == 0 {
+		return false, ErrUntracked
+	}
+	done, err := appliedVersions(db)
+	if err != nil {
+		return false, err
+	}
+	if err := knowsAll(done, migrations); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(migrations, func(m migration) bool { return !done[m.version] }), nil
 }
 
 func appliedVersions(db *sql.DB) (map[int]bool, error) {

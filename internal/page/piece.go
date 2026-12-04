@@ -19,6 +19,7 @@ type pieceScreen struct {
 	CheckIns      []string              `json:"check_ins"`
 	Posts         []postGrid            `json:"posts"`
 	Packaging     []packagingRead       `json:"packaging"`
+	Calls         []callLine            `json:"calls"`
 }
 
 type pieceRef struct {
@@ -104,7 +105,8 @@ func piece(tx *sql.Tx, id string, now time.Time) (pieceScreen, error) {
 		out.Posts = append(out.Posts, g)
 		out.Packaging = append(out.Packaging, packaging(g)...)
 	}
-	return out, nil
+	out.Calls, err = batchCalls(tx, out.Piece.Batch)
+	return out, err
 }
 
 func pieceLabels(tx *sql.Tx, out *pieceScreen) error {

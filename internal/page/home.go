@@ -18,6 +18,7 @@ type homeScreen struct {
 	DueNow         []dueRead    `json:"due_now"`
 	Upcoming       []dueRead    `json:"upcoming"`
 	LatestBatch    *batchStatus `json:"latest_batch"`
+	LastCall       *callLine    `json:"last_call"`
 	LastPieces     []pieceLine  `json:"last_pieces"`
 	SourcesSkipped []skipped    `json:"sources_skipped"`
 }
@@ -129,6 +130,9 @@ func home(tx *sql.Tx, now time.Time) (homeScreen, error) {
 	byDue(out.DueNow)
 	byDue(out.Upcoming)
 	if out.LatestBatch, err = latestBatch(tx, posts, now); err != nil {
+		return out, err
+	}
+	if out.LastCall, err = lastCall(tx); err != nil {
 		return out, err
 	}
 	if out.LastPieces, err = recentPieces(tx, posts); err != nil {
