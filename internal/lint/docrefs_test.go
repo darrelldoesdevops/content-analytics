@@ -3,6 +3,7 @@ package lint
 import (
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/constant"
 	"go/token"
 	"maps"
@@ -60,9 +61,23 @@ func TestDocsPointAtWhatExists(t *testing.T) {
 
 func registeredCommands(t *testing.T) []string {
 	t.Helper()
+	names := commandsIn(t, moduleFiles(t), filepath.Join("..", ".."))
+	if len(names) < 5 {
+		t.Fatalf("found only %d ca commands %v; the test is not reading addCommand in cmd/ca", len(names), names)
+	}
+	return names
+}
+
+func commandsIn(t *testing.T, l *loaded, root string) []string {
+	t.Helper()
 	var names []string
-	for _, f := range moduleFiles(t).files {
+	for _, f := range l.files {
 		if f.pkg != "cmd/ca" || strings.HasSuffix(f.rel, "_test.go") {
+			continue
+		}
+		if ok, err := build.Default.MatchFile(filepath.Join(root, f.pkg), path.Base(f.rel)); err != nil {
+			t.Fatal(err)
+		} else if !ok {
 			continue
 		}
 		ast.Inspect(f.file, func(n ast.Node) bool {
@@ -84,9 +99,6 @@ func registeredCommands(t *testing.T) []string {
 			}
 			return true
 		})
-	}
-	if len(names) < 5 {
-		t.Fatalf("found only %d ca commands %v; the test is not reading addCommand in cmd/ca", len(names), names)
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
@@ -335,6 +347,33 @@ func closingRun(s string, from, n int) int {
 	return -1
 }
 
+func TestCommandsOnlyFromTheDefaultBuild(t *testing.T) {
+	root := t.TempDir()
+	gomod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(gomod), "\ngo ")
+	goVersion, _, _ := strings.Cut(after, "\n")
+	for rel, src := range map[string]string{
+		"go.mod":            "module " + strings.TrimSuffix(module, "/") + "\n\ngo " + goVersion + "\n",
+		"cmd/ca/main.go":    "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc addCommand(name string) { fmt.Println(name) }\n\nfunc main() {\n\taddCommand(\"pass\")\n\tif os.Args[1] == \"help\" {\n\t\treturn\n\t}\n}\n",
+		"cmd/ca/verify.go":  "//go:build verify\n\npackage main\n\nfunc init() { addCommand(\"ghost\") }\n",
+		"cmd/ca/ignored.go": "//go:build ignore\n\npackage main\n\nfunc init() { addCommand(\"never\") }\n",
+	} {
+		abs := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := commandsIn(t, loadModule(t, root), root), []string{"help", "pass"}; !slices.Equal(got, want) {
+		t.Errorf("commands %v, want %v: a command only the verify build or no build registers is not in the ca binary", got, want)
+	}
+}
+
 func TestDocProblems(t *testing.T) {
 	tracked := []string{
 		"AGENTS.md", "CONTEXT.md", "GLOSSARY.md", "justfile",
@@ -371,6 +410,18 @@ func TestDocProblems(t *testing.T) {
 			rel:  "GLOSSARY.md",
 			md:   "Run `ca bogus --data DIR` first.\n",
 			want: []string{"GLOSSARY.md:1: `ca bogus --data DIR`: ca has no command \"bogus\"; the commands registered with addCommand in cmd/ca are help, pass, read"},
+		},
+		{
+			name: "a bare ca command at the end of a line",
+			rel:  "GLOSSARY.md",
+			md:   "Then run\n`ca bogus`\n",
+			want: []string{"GLOSSARY.md:2: `ca bogus`: ca has no command \"bogus\""},
+		},
+		{
+			name: "a typo in a ca command in CONTEXT.md",
+			rel:  "CONTEXT.md",
+			md:   "| Stage | Check |\n|---|---|\n| Work out | `ca recompte` works every number out again |\n",
+			want: []string{"CONTEXT.md:3: `ca recompte`: ca has no command \"recompte\""},
 		},
 		{
 			name: "a renamed root file in a Path column",
