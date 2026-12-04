@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -19,8 +20,8 @@ import (
 
 func init() {
 	addCommand("pass", command{
-		synopsis: "ca pass [--no-push]",
-		note:     "pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow",
+		synopsis: "ca pass [--credentials DIR] [--no-push]",
+		note:     "pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow. " + credentialsUsage,
 		line:     10,
 		noteLine: 30,
 		run:      runPass,
@@ -29,6 +30,7 @@ func init() {
 
 func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
 	noPush := fs.Bool("no-push", false, "commit what the pass wrote in --data but do not push it")
+	fs.Var(new(folder), "credentials", credentialsUsage)
 	var named []func() ([]pass.Collector, error)
 	for _, add := range passFlags {
 		named = append(named, add(fs))
@@ -45,6 +47,27 @@ func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now fu
 		collectors = append(collectors, cs...)
 	}
 	return locked(*data, "pass", func() error { return passLocked(*data, collectors, !*noPush, out, now) })
+}
+
+const credentialsUsage = "--credentials DIR is the folder holding client_secret*.json, .yt-token.json and .ig-token.json (default: the folder holding --data); a YouTube token refresh writes back there"
+
+type folder string
+
+func (f *folder) String() string { return string(*f) }
+
+func (f *folder) Set(dir string) error {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return errors.New("not a folder")
+	}
+	*f = folder(dir)
+	return nil
+}
+
+func credentialDir(fs *flag.FlagSet) string {
+	if dir := fs.Lookup("credentials").Value.String(); dir != "" {
+		return dir
+	}
+	return filepath.Join(fs.Lookup("data").Value.String(), "..")
 }
 
 func passLocked(data string, collectors []pass.Collector, push bool, out *printer, now func() time.Time) error {

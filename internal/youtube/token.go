@@ -14,22 +14,28 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
 )
 
-// TokenFile is the OAuth token beside data/, as the content creation repo's
-// yt-auth.mjs writes it. The refresh token in it does not expire while it is
-// used (issue #23); each pass trades it for a new access token and writes
-// that back here, and nowhere else.
+// TokenFile is the OAuth token in the credential folder New is given, as the
+// content creation repo's yt-auth.mjs writes it. The refresh token in it does
+// not expire while it is used (issue #23); each pass trades it for a new
+// access token and writes that back here, and nowhere else.
 const TokenFile = ".yt-token.json"
 
-// SecretPattern names the OAuth client file beside data/.
+// SecretPattern names the OAuth client file in the credential folder.
 const SecretPattern = "client_secret*.json"
 
 // LogInAgain is the reason YouTube is skipped when Google refuses the token.
 const LogInAgain = "log in to YouTube again"
 
 func secretPath(root string) (string, error) {
-	found, err := filepath.Glob(filepath.Join(root, SecretPattern))
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return "", err
+	}
+	var found []string
+	for _, e := range entries {
+		if ok, _ := filepath.Match(SecretPattern, e.Name()); ok {
+			found = append(found, filepath.Join(root, e.Name()))
+		}
 	}
 	switch len(found) {
 	case 0:

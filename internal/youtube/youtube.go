@@ -1,6 +1,7 @@
 // Package youtube is the Daily pass's YouTube collector. It signs in with the
-// OAuth client and refresh token beside data/ (SecretPattern and TokenFile),
-// refreshing the access token on every pass, and reads Darrell's own channel:
+// OAuth client and refresh token in the credential folder (SecretPattern and
+// TokenFile), refreshing the access token on every pass, and reads Darrell's
+// own channel:
 //
 //   - List: the uploads playlist (each public Post's link and publish time);
 //     the type (Short, long-form or live, from creatorContentType) of every
@@ -37,7 +38,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -82,12 +82,14 @@ type Collector struct {
 	expires time.Time
 }
 
-// New is the collector for the OAuth files in root, the folder holding data/,
-// or nil when root has no client_secret*.json: YouTube is not set up there.
+// New is the collector for the OAuth files in root, the credential folder (ca
+// pass --credentials, by default the folder holding data/), or nil when root
+// does not exist or has no client_secret*.json: YouTube is not set up there.
+// root is a plain folder name, never a pattern. A root New cannot list still
+// gets a collector, so the pass skips YouTube and says why.
 func New(root string) (*Collector, error) {
-	found, err := filepath.Glob(filepath.Join(root, SecretPattern))
-	if err != nil || len(found) == 0 {
-		return nil, err
+	if secret, err := secretPath(root); secret == "" && err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
 	return &Collector{
 		TokenURL: TokenEndpoint, DataURL: DataAPI, AnalyticsURL: AnalyticsAPI,

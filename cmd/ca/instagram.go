@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/instagram"
@@ -18,10 +19,7 @@ var instagramAPI = func(*flag.FlagSet) func() (string, error) {
 func instagramCollector(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 	api := instagramAPI(fs)
 	return func() ([]pass.Collector, error) {
-		token, err := instagram.TokenPath(fs.Lookup("data").Value.String())
-		if err != nil {
-			return nil, err
-		}
+		token := filepath.Join(credentialDir(fs), instagram.TokenFile)
 		if ok, err := instagram.HasToken(token); !ok || err != nil {
 			return nil, err
 		}

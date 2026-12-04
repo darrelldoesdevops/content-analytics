@@ -105,7 +105,8 @@ func YouTubeFlag(parse func(string) (time.Time, error)) func(fs *flag.FlagSet) f
 // InstagramFlag adds --instagram-fake DIR to ca pass's flags and returns the
 // Instagram API the collector calls once the flags are parsed: a made-up one
 // over DIR, or graph.facebook.com when DIR is empty. The collector still
-// needs a token file beside the data folder.
+// needs a token file in the credential folder (--credentials, by default the
+// folder holding the data folder).
 func InstagramFlag(fs *flag.FlagSet) func() (string, error) {
 	dir := fs.String("instagram-fake", "", "point the Instagram collector at a made-up Instagram API over this fixture folder, for example testdata/instagram/api")
 	return func() (string, error) {

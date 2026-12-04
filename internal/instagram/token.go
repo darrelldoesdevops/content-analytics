@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,8 +14,9 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/secretfile"
 )
 
-// TokenFile is the ignored file at the repo root that holds the Business
-// Integration System User access token Darrell generated in the App
+// TokenFile is the ignored file in the credential folder (ca pass
+// --credentials, by default the repo root beside data/) that holds the
+// Business Integration System User access token Darrell generated in the App
 // Dashboard: {"access_token": "...", "expires_at": "..."}. expires_at is
 // needed only when the configuration's token expires; a token set to never
 // expire has none. ca only reads this file: Meta's token management API needs
@@ -30,16 +30,6 @@ const LoginAgain = "log in to Instagram again"
 type tokenFile struct {
 	AccessToken string     `json:"access_token"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-}
-
-// TokenPath is where the token sits for the data folder dataDir: the repo
-// root beside it.
-func TokenPath(dataDir string) (string, error) {
-	abs, err := filepath.Abs(dataDir)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(filepath.Dir(abs), TokenFile), nil
 }
 
 // HasToken reports whether the token file exists, so the pass adds the
