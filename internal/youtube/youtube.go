@@ -41,6 +41,23 @@
 // A day has arrived when the same List's account report has a row for it;
 // Analytics leaves out a video's days with no views, so such a day counts as
 // 0 for that video.
+//
+// List also keeps every daily file of the Reporting API's
+// channel_reach_combined_a1 report (thumbnail impressions and click-through by
+// traffic source; developers.google.com/youtube/reporting/v1/reports/channel_reports).
+// GET /jobs finds its job (reference/rest/v1/jobs/list), POST /jobs makes it
+// when missing, the collector's only write to Google (jobs/create), GET
+// /jobs/{id}/reports lists every page of files (jobs.reports/list), and GET
+// downloadUrl fetches each file not yet kept, only from the API's own host
+// (developers.google.com/youtube/reporting/v1/reports). Columns are read by
+// the header row; a date may be YYYYMMDD or YYYY-MM-DD, as the docs do not say.
+// A file that fails to download or to read is logged by its report id and not
+// kept, so the next pass tries it again; the rest of the pass goes on. A 401
+// from any API skips the whole List, as the one token is no longer good.
+//
+// Every call follows a redirect only to the same scheme, host and port, so the
+// Authorization header never leaves the API it was sent to. A response over
+// 64 MiB is an error, never cut short.
 // Each response is archived under raw/youtube/ as Google returned it, inside
 // one JSON file per List or Read, and never holds a token or auth header.
 package youtube
@@ -69,6 +86,7 @@ const (
 	TokenEndpoint = "https://oauth2.googleapis.com/token"
 	DataAPI       = "https://www.googleapis.com/youtube/v3"
 	AnalyticsAPI  = "https://youtubeanalytics.googleapis.com/v2"
+	ReportingAPI  = "https://youtubereporting.googleapis.com/v1"
 )
 
 const (
@@ -76,6 +94,7 @@ const (
 	accountDays = 14
 	pollBatch   = 50
 	maxPages    = 200
+	maxBody     = 64 << 20
 )
 
 func init() { raw.RegisterParser(Source, Parse) }
@@ -85,13 +104,16 @@ func init() { raw.RegisterParser(Source, Parse) }
 // Analytics report that failed, naming its dimensions and metrics. Typed
 // gives the type of each video whose type is already known; nil asks for
 // every video's.
+// KeptReach names the kept reach reports; nil skips the Reporting API.
 type Collector struct {
 	TokenURL     string
 	DataURL      string
 	AnalyticsURL string
+	ReportingURL string
 	HTTP         *http.Client
 	Log          io.Writer
 	Typed        func() (map[string]content.PostType, error)
+	KeptReach    func() (map[string]bool, error)
 
 	root    string
 	access  string
@@ -108,8 +130,8 @@ func New(root string) (*Collector, error) {
 		return nil, nil
 	}
 	return &Collector{
-		TokenURL: TokenEndpoint, DataURL: DataAPI, AnalyticsURL: AnalyticsAPI,
-		HTTP: &http.Client{Timeout: time.Minute},
+		TokenURL: TokenEndpoint, DataURL: DataAPI, AnalyticsURL: AnalyticsAPI, ReportingURL: ReportingAPI,
+		HTTP: &http.Client{Timeout: time.Minute, CheckRedirect: sameOrigin},
 		Log:  os.Stderr,
 		root: root,
 	}, nil
@@ -254,6 +276,9 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
 		}
 		r.Live = append(r.Live, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
 	}
+	if err := c.readReach(now, &r); err != nil {
+		return pass.Response{}, err
+	}
 	return encode("list.json", r)
 }
 
@@ -322,16 +347,24 @@ func (c *Collector) report(now time.Time, q url.Values) (json.RawMessage, error)
 }
 
 func (c *Collector) get(now time.Time, base, path string, q url.Values) (json.RawMessage, error) {
-	access, err := c.token(now)
-	if err != nil {
-		return nil, err
-	}
 	req, err := http.NewRequest(http.MethodGet, base+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Accept", "application/json")
+	body, err := c.send(now, req, path)
+	if err == nil && !json.Valid(body) {
+		return nil, fmt.Errorf("%s: the response is not JSON", path)
+	}
+	return body, err
+}
+
+func (c *Collector) send(now time.Time, req *http.Request, path string) ([]byte, error) {
+	access, err := c.token(now)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+access)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		var uerr *url.Error
@@ -341,7 +374,10 @@ func (c *Collector) get(now time.Time, base, path string, q url.Values) (json.Ra
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err == nil && len(body) > maxBody {
+		err = fmt.Errorf("the response is over %d MiB", maxBody>>20)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -357,10 +393,18 @@ func (c *Collector) get(now time.Time, base, path string, q url.Values) (json.Ra
 		}
 		_ = json.Unmarshal(body, &e)
 		return nil, fmt.Errorf("%s: HTTP %d %s", path, resp.StatusCode, e.Error.Message)
-	case !json.Valid(body):
-		return nil, fmt.Errorf("%s: the response is not JSON", path)
 	}
 	return body, nil
+}
+
+func sameOrigin(req *http.Request, via []*http.Request) error {
+	if from := via[0].URL; req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+		return fmt.Errorf("refused a redirect off %s", from.Host)
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 func encode(name string, r response) (pass.Response, error) {

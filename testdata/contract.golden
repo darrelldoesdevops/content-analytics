@@ -245,3 +245,23 @@ checkout_visits	includes_own_traffic		Always 1: the counts include Darrell's own
 checkout_visits	reason		Why a not_read day stays missing, when Vercel refused it; NULL otherwise.
 checkout_visits	read_at	UTC, RFC 3339	When the latest read behind the numbers was taken. NULL when not read.
 checkout_visits	raw_path		The archived response behind the numbers, relative to data/. NULL when not read, or when summed from several days.
+youtube_reach_reports			The record: one row per kept file of YouTube's channel_reach_combined_a1 report (YouTube Reporting API), insert-only. A file with no rows is still kept. A backfill is a new report with the same start_time and a newer create_time.
+youtube_reach_reports	report_id		Google's report id.
+youtube_reach_reports	job_id		The Reporting API job that made it.
+youtube_reach_reports	start_time	UTC, RFC 3339 with fractions	Start of the day it covers, inclusive. Google's day runs midnight to midnight Pacific Standard Time all year.
+youtube_reach_reports	end_time	UTC, RFC 3339 with fractions	End of the day it covers, exclusive.
+youtube_reach_reports	create_time	UTC, RFC 3339 with fractions	When Google made the file; the newest one for a day wins.
+youtube_reach_reports	read_at	UTC, RFC 3339 with fractions	When the file was downloaded.
+youtube_reach_reports	raw_path		The archived response holding the file, relative to data/.
+youtube_reach_reports	recorded_at	UTC, RFC 3339 with fractions	When the row was inserted.
+youtube_reach_rows			The record: one row per row of a kept reach file, insert-only, as Google gave it.
+youtube_reach_rows	id		Row id, in the order recorded.
+youtube_reach_rows	report_id		youtube_reach_reports.report_id.
+youtube_reach_rows	day	YYYY-MM-DD, Pacific	The row's date.
+youtube_reach_rows	video_id		YouTube video id; empty for a deleted video or a channel-level row.
+youtube_reach_rows	traffic_source_type		Google's traffic source code, for example 3 (browse features) or 24 (Shorts feed).
+youtube_reach_rows	traffic_source_detail		Google's detail for the traffic source; often empty.
+youtube_reach_rows	operating_system		Google's operating system code.
+youtube_reach_rows	device_type		Google's device type code.
+youtube_reach_rows	impressions	count	video_thumbnail_impressions. NULL when Google left it empty.
+youtube_reach_rows	ctr		video_thumbnail_impressions_ctr as given: clicks divided by impressions, on a scale (0-1 or 0-100) Google does not document. NULL when empty.

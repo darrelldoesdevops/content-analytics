@@ -237,6 +237,8 @@ func TestRecordGuards(t *testing.T) {
 			`INSERT INTO calls (made_on, batch, check_in, worked, recorded_at) VALUES ('2026-01-13', 't01', '7d', 'the hook', '2026-01-13T00:00:00Z')`,
 			`INSERT INTO checkout_reads (span, endpoint, since_at, until_at, visitors, pageviews, read_at, raw_path, recorded_at) VALUES ('day', 'aggregate', '2026-11-23T08:00:00Z', '2026-11-24T07:59:59.999Z', 30, 41, '2026-11-24T17:00:00Z', 'sql', '2026-11-24T17:00:00Z')`,
 			`INSERT INTO post_links (post_id, piece_id, platform, url, source, entered_at, raw_path, recorded_at) VALUES ('t01-A1-instagram', 't01-A1', 'instagram', 'https://example.com/instagram/a1', 'by_hand', '2026-01-08T00:00:00Z', 'sql', '2026-01-08T00:00:00Z')`,
+			`INSERT INTO youtube_reach_reports (report_id, job_id, start_time, end_time, create_time, read_at, raw_path, recorded_at) VALUES ('r1', 'j1', '2026-01-05T08:00:00Z', '2026-01-06T08:00:00Z', '2026-01-06T20:00:00Z', '2026-01-07T00:00:00Z', 'sql', '2026-01-07T00:00:00Z')`,
+			`INSERT INTO youtube_reach_rows (report_id, day, video_id, traffic_source_type, traffic_source_detail, operating_system, device_type, impressions, ctr) VALUES ('r1', '2026-01-05', 'v1', '3', '', '21', '2', 100, 0.05)`,
 		} {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatalf("%s: %v", stmt, err)

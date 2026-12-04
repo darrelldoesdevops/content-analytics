@@ -112,6 +112,7 @@ type Collected struct {
 	Reads  []Read
 	Totals []AccountTotal
 	Visits []Visits
+	Reach  []Reach
 }
 
 // Parser parses one response a collector archived under raw/<source>/.

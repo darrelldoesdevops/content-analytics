@@ -45,6 +45,7 @@ type Set struct {
 	Labels []PieceLabels
 	Totals []AccountTotal
 	Visits []Visits
+	Reach  []Reach
 	Runs   []runs.Record
 	Strays []Stray
 	Links  []Link
@@ -85,6 +86,7 @@ type Parts struct {
 	Listed        []Listed
 	Totals        []AccountTotal
 	Visits        []Visits
+	Reach         []Reach
 	Links         []Link
 }
 
@@ -185,6 +187,10 @@ func (p *Parts) Add(c Collected, path string) {
 		v.Path = path
 		p.Visits = append(p.Visits, v)
 	}
+	for _, r := range c.Reach {
+		r.Path = path
+		p.Reach = append(p.Reach, r)
+	}
 }
 
 // Assemble puts the facts together: Posts from sheets, registrations,
@@ -204,7 +210,7 @@ func Assemble(p Parts) (Set, error) {
 		}
 	}
 	collected.Listed = p.Listed
-	set.Totals, set.Visits = p.Totals, p.Visits
+	set.Totals, set.Visits, set.Reach = p.Totals, p.Visits, p.Reach
 	latest := map[string]int{}
 	for i, pieces := range p.Registrations {
 		if len(pieces) > 0 {

@@ -25,6 +25,11 @@
 // refused it on a real run. A kept report holds only the requested columns,
 // sorted and cut to maxResults.
 //
+// The Reporting API serves reach-jobs.json plus jobs created in memory (a
+// documented reach type, once), each report in reach-reports.json once its
+// createTime has passed, and reach-<report id>.csv or, when absent, a header
+// row alone, as Google serves a day with no data.
+//
 // An optional fake.json holds {"refresh": "revoked"} to make every token
 // refresh fail with invalid_grant, and {"unsupported": ["<dimensions>"]} to
 // refuse the reports with those dimensions, and {"fail": ["<fixture>"]} to
@@ -68,8 +73,10 @@ type Server struct {
 	dir string
 	now func() time.Time
 
-	mu     sync.Mutex
-	issued []string
+	mu        sync.Mutex
+	issued    []string
+	created   []reportingJob
+	downloads []string
 }
 
 func Start(dir string, now func() time.Time) *Server {
@@ -80,6 +87,7 @@ func Start(dir string, now func() time.Time) *Server {
 	mux.HandleFunc("GET /youtube/v3/playlistItems", s.authed(s.playlistItems))
 	mux.HandleFunc("GET /youtube/v3/videos", s.authed(s.videos))
 	mux.HandleFunc("GET /v2/reports", s.authed(s.reports))
+	s.reporting(mux)
 	s.Server = httptest.NewServer(mux)
 	return s
 }
