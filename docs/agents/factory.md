@@ -38,7 +38,7 @@ One issue runs the stages in order. Nothing moves on until the stage's check pas
 | 4 | Verify | The agent runs the `verify-content-analytics` skill. A collector also gets a real read-only run | `.agents/skills/verify-content-analytics/` and its feature map, `testdata/` | Commands and trimmed output for the pull request's `## Verification`; a feature-map update when a feature changes | The output shows the changed feature working, not only `just check`. |
 | 5 | Open | The lead agent follows `.agents/skills/poteto-mode/playbooks/opening-a-pr.md` with `.github/pull_request_template.md` | The branch, rebased on `origin/main` | One pull request with `Closes #N` | `gh pr checks` passes: `check`, `pr-body` (plain language) and JEV `answer` (one thing). |
 | 6 | Review | Darrell types `/interrogate <PR>`, or the lead agent briefs a fresh agent with `.agents/skills/interrogate/SKILL.md`. Shared code changed: add `/blast-radius` the same way | The diff, the issue, the pull request body | Verified findings as a pull request comment; fixes pushed to the branch | The review reports no verified findings that block. Fixes go back through stages 3 to 5. |
-| 7 | Merge | The lead agent, when the merge bar holds ([decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78), started 2026-12-02); otherwise Darrell | The checks, the review, the labels | A squash merge on `main` | The merge bar below. |
+| 7 | Merge | The lead agent, when the merge bar holds ([decision #78](https://github.com/darrelldoesdevops/content-analytics/issues/78), started 2026-12-02); otherwise Darrell, who decides from the body's `## For Darrell` section, not the code ([#128](https://github.com/darrelldoesdevops/content-analytics/issues/128)) | The checks, the review, the labels; for Darrell, `## For Darrell` | A squash merge on `main` | The merge bar below. A `needs-darrell` pull request passes `pr-body` only with `## For Darrell` and its three parts: what changes for Darrell, what could go wrong, how we would notice. |
 | 8 | Main green | The lead agent | The `check` run on the merge commit | Nothing; a red run stops the loop | `gh run list --workflow check.yml --branch main --limit 1` shows success before the next merge. |
 
 Shared code means a package other packages import, `internal/store/schema.go`, a migration, or `cmd/ca/main.go`.
@@ -50,7 +50,7 @@ From [decision #78](https://github.com/darrelldoesdevops/content-analytics/issue
 - Every check passes: `check`, `pr-body`, JEV `answer`, and `check-on-main` (the pull request re-tested on the latest `main`).
 - A fresh-context `/interrogate` review reports no blockers.
 - A collector change passed a real read-only run.
-- No `darrell:*` label is on it (`contract-additive` alone is fine). Those wait for Darrell.
+- No `darrell:*` label is on it (`contract-additive` alone is fine). Those wait for Darrell, who reads `## For Darrell`.
 - After each merge, the next one waits until `main`'s `check` passes. Each merge gets one line to Darrell (what changed, link).
 - Auto-merge stops when Darrell says "stop auto-merge", reverts a merged pull request, or a merge breaks the daily pass.
 
