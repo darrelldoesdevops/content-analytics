@@ -25,7 +25,7 @@ linters:
       forbid:
         - pattern: ^exec\.(Command|CommandContext|LookPath|Cmd)$
           pkg: ^os/exec$
-          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go, which reads Vercel through the CLI's own login (#66); tests run them through internal/testexec
+          msg: real external commands run only in internal/datarepo, internal/secretfile, internal/checkout/session.go, which reads Vercel through the CLI's own login (#66), and exec.CommandContext in tools/mutate/main.go, which runs git and go test (#117); tests run them through internal/testexec
         - pattern: ^os\.StartProcess$
           pkg: ^os$
           msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
@@ -61,6 +61,10 @@ linters:
   exclusions:
     rules:
       - path: ^internal/(datarepo/datarepo|secretfile/secretfile|testexec/testexec|checkout/session)\.go$
+        linters:
+          - forbidigo
+      - path: ^tools/mutate/main\.go$
+        text: 'use of `exec\.CommandContext` forbidden'
         linters:
           - forbidigo
       - path: ^internal/(content/|store/store\.go$)

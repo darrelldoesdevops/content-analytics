@@ -1,0 +1,1 @@
+{"filename": "internal/content/checkin.go", "status": "modified", "changes": 2, "patch": "@@ -40,3 +40,3 @@ func (c CheckIn) due(at time.Time) bool {\n \tage := at.Sub(c.posted)\n-\treturn age >= c.due\n+\treturn age >= c.due //nomutant:boundary,negation,arithmetic,logical,operand,not,incdec,remove .\n }"}
