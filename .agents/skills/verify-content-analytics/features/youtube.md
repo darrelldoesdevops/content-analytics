@@ -9,7 +9,7 @@
 - `youtube-daily` keeps a Check-in's daily total only once every day from the publish day through the Check-in's day has arrived; a later pass fills it in. A day has arrived once the same pass's account report has it; a video's day with no row then counts as 0 (Analytics leaves out zero-view days), and a day past the account report stays missing, never 0.
 - `youtube-account` loads one-day `views`, `watch_minutes` and `net_follows` rows into `account_totals`.
 - `youtube-skip` skips YouTube with `log in to YouTube again` when Google refuses the refresh token.
-- `youtube-credentials` reads `client_secret*.json` and `.yt-token.json` from the `--credentials` folder, never from beside `--data`; a `--credentials` that is not a folder stops the pass before it writes.
+- `youtube-credentials` reads `client_secret*.json` and `.yt-token.json` from the `--credentials` folder, never from beside `--data`; a `--credentials` that is not a folder stops the pass before it writes. The folder name is never a pattern (`creds[1]` is just that folder), and a folder `ca` cannot list skips YouTube with `failed: open DIR: permission denied`.
 
 ## How to get to it (user POV)
 
@@ -39,5 +39,5 @@ Preconditions: Launch and Doctor from `SKILL.md` passed; `$DATA` holds only `.gi
 - The made-up Google answers as of `CA_NOW`: uploads published later are left out and Analytics rows stop 3 days before it. Without `CA_NOW` nothing in the January 2026 fixtures is in the 14-day window daily totals are read in.
 - The made-up credentials go to a new `ca-verify-youtube-*` folder under the system temp folder on each run; they are not the real files and nothing reaches Google.
 - Never put a real `client_secret*.json` beside `$DATA` or in a `--credentials` folder: the real collector would join the pass and call Google. For the same reason the credential-folder recipe has no `.yt-token.json` with a refresh token.
-- `--youtube` always signs in from its own temp folder and ignores `--credentials`. The CLI recipe proves only where the files are read; `go test ./internal/youtube -run 'TestCollector/the_refreshed_token'` proves the refresh writes back only to the folder the collector was given.
+- `--youtube` signs in from its own temp folder, never from `--credentials`. When the credential folder also holds a client, the real collector joins too and the pass stops with `ca: two collectors for source "youtube"` before it reads anything. The CLI recipe proves only where the files are read; `go test ./internal/youtube -run 'TestCollector/the_refreshed_token'` proves the refresh writes back only to the folder the collector was given.
 - The made-up Google refuses any Analytics query that is not a documented channel report, as Google does. A refused report prints `youtube: the Analytics report dimensions=… metrics=… failed, so its numbers are not read this pass: …` on stderr and leaves only its own numbers unread. A `fake.json` holding `{"unsupported": ["creatorContentType"]}` in a copy of the fixture folder forces that.
