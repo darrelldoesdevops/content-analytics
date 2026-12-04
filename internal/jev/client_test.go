@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -273,6 +274,25 @@ func TestComment(t *testing.T) {
 	failed := jev.Comment(nil, os.ErrNotExist)
 	if !strings.Contains(failed, "<details>") || !strings.Contains(failed, os.ErrNotExist.Error()) {
 		t.Errorf("failure comment:\n%s", failed)
+	}
+}
+
+func TestStoredResultKeepsTheVerdict(t *testing.T) {
+	none := jev.Run{Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"}
+	res := jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{
+		{ID: "PAGE-001", Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"},
+		{ID: "PR-001", Choice: "violation", NoConfidence: true, Model: "jev-1.14.0", Blocking: true, Runs: []jev.Run{none, none, none}}}}
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored jev.Result
+	if err := json.Unmarshal(b, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(jev.Blocked(&stored), []string{"PR-001"}) || stored.Answers[0].Shown() != "no confidence" ||
+		stored.Answers[1].Shown() != "no confidence, no confidence, no confidence" {
+		t.Errorf("stored as %s; read back blocked %v, shown %q and %q", b, jev.Blocked(&stored), stored.Answers[0].Shown(), stored.Answers[1].Shown())
 	}
 }
 

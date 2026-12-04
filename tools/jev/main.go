@@ -124,6 +124,9 @@ func jevCommand(args []string, out *printer) error {
 			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%s\t%s\t%s\n", a.ID, a.Version, a.Choice, confidence, a.Model, a.Property)
 		}
 		_ = tw.Flush()
+		if note := jev.Unscored(res); note != "" {
+			out.printf("%s\n", note)
+		}
 	}
 	if *f.comment == "" {
 		if err == nil && len(blocked) > 0 {

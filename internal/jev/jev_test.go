@@ -313,7 +313,7 @@ func TestShownConfidence(t *testing.T) {
 		res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Version: 1, Property: "p", Choice: "violation",
 			Confidence: 0.599, Model: "jev-1.14.0", Blocking: true, Runs: runs}}}
 		body := jev.Comment(res, nil)
-		if !strings.Contains(body, "`violation` 0.59 jev-1.14.0; `violation` 0.59 jev-1.14.0; `conforms` 0.90 jev-1.14.0 | 0.59 |") ||
+		if !strings.Contains(body, "`violation` 0.59 jev-1.14.0; `violation` 0.59 jev-1.14.0; `conforms` 0.90 jev-1.14.0 | 0.59, 0.59, 0.90 |") ||
 			strings.Contains(body, "0.60") || !strings.Contains(body, "**PR-001 possible violation**") {
 			t.Errorf("comment:\n%s", body)
 		}
@@ -325,15 +325,34 @@ func TestShownConfidence(t *testing.T) {
 		res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Version: 1, Property: "p", Choice: "violation",
 			NoConfidence: true, Model: "jev-1.14.0", Blocking: true, Runs: []jev.Run{none, none, scored}}}}
 		body := jev.Comment(res, nil)
-		for _, want := range []string{"`violation` no confidence jev-1.14.0; `violation` no confidence jev-1.14.0; `conforms` 0.90 jev-1.14.0 | no confidence |", "**PR-001 blocks**",
-			"JEV gave no confidence for some answers. A `violation` with no confidence counts as 0.6 or more."} {
+		for _, want := range []string{"`violation` no confidence jev-1.14.0; `violation` no confidence jev-1.14.0; `conforms` 0.90 jev-1.14.0 | no confidence, no confidence, 0.90 |",
+			"**PR-001 blocks**", "\n" + note + "\n"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("comment is missing %q:\n%s", want, body)
 			}
 		}
-		if c := jev.Comment(&jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Blocking: true,
-			Runs: []jev.Run{{Choice: "conforms", Confidence: 0.9}}}}}, nil); strings.Contains(c, "no confidence") {
-			t.Errorf("comment speaks of a missing confidence when every answer has one:\n%s", c)
+		if got := jev.Unscored(res); got != note {
+			t.Errorf("Unscored = %q, want %q", got, note)
+		}
+		scoredOnly := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PAGE-001", NoConfidence: true},
+			{ID: "PR-001", Blocking: true, Runs: []jev.Run{{Choice: "conforms", Confidence: 0.9}}}}}
+		if c := jev.Comment(scoredOnly, nil); strings.Contains(c, "counts as") || jev.Unscored(scoredOnly) != "" || jev.Unscored(nil) != "" {
+			t.Errorf("a note on missing confidence when every blocking answer has one:\n%s", c)
+		}
+	})
+
+	t.Run("the Confidence column shows every confidence the decision used", func(t *testing.T) {
+		runs := []jev.Run{{Choice: "violation", Confidence: 0.3, Model: "jev-1.14.0"}, {Choice: "violation", Confidence: 0.9, Model: "jev-1.14.0"},
+			{Choice: "violation", Confidence: 0.9, Model: "jev-1.14.0"}}
+		a := jev.Answer{ID: "PR-001", Version: 1, Property: "p", Choice: "violation", Confidence: 0.3, Model: "jev-1.14.0", Blocking: true, Runs: runs}
+		if got := a.Shown(); got != "0.30, 0.90, 0.90" {
+			t.Errorf("Shown() = %q, want 0.30, 0.90, 0.90", got)
+		}
+		body := jev.Comment(&jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{a}}, nil)
+		if !strings.Contains(body, "| 0.30, 0.90, 0.90 | jev-1.14.0 |") || !strings.Contains(body, "**PR-001 blocks**") {
+			t.Errorf("comment:\n%s", body)
 		}
 	})
 }
+
+const note = "JEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more."

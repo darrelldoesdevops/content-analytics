@@ -430,8 +430,63 @@ func TestConfidentBlock(t *testing.T) {
 		if !strings.Contains(out, "violation no confidence, violation 0.30, violation no confidence") {
 			t.Errorf("output does not show each answer's confidence:\n%s", out)
 		}
+		if !strings.Contains(out, "\nJEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more.\n") {
+			t.Errorf("output does not say how a missing confidence counts:\n%s", out)
+		}
 		if body := readComment(t, comment); !strings.Contains(body, "`violation` no confidence jev-1.14.0; `violation` 0.30 jev-1.14.0") {
 			t.Errorf("comment:\n%s", body)
 		}
 	})
+}
+
+func TestAdvisoryConfidence(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		var req struct {
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		answers := map[string]any{}
+		for id := range req.Questions {
+			answers[id] = map[string]any{"type": "choice", "choice": "conforms", "confidence": 0.9}
+		}
+		answers["PAGE-001"] = map[string]any{"type": "choice", "choice": "violation"}
+		answers["PAGE-002"] = map[string]any{"type": "choice", "choice": "conforms", "confidence": 0.599}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
+	}))
+	t.Cleanup(srv.Close)
+	row := func(out, id string) string {
+		for line := range strings.SplitSeq(out, "\n") {
+			if strings.HasPrefix(line, id+" v1 ") {
+				return line
+			}
+		}
+		return ""
+	}
+	cache := t.TempDir()
+	for _, run := range []string{"first run", "cache hit"} {
+		t.Run(run+": an advisory answer shows no confidence, and 0.599 as 0.59", func(t *testing.T) {
+			comment, _ := commentFiles(t)
+			out := mustJEV(t, append(jevArgs(t, srv, "page-text.diff", "--bank", pageBankFile(t), "--comment", comment), "--cache", cache)...)
+			if line := row(out, "PAGE-001"); !strings.Contains(line, "  no confidence  ") {
+				t.Errorf("PAGE-001 row %q, want no confidence\n%s", line, out)
+			}
+			if line := row(out, "PAGE-002"); !strings.Contains(line, "  0.59  ") {
+				t.Errorf("PAGE-002 row %q, want 0.59\n%s", line, out)
+			}
+			body := readComment(t, comment)
+			for _, want := range []string{"| `violation` | no confidence | jev-1.14.0 |", "| `conforms` | 0.59 | jev-1.14.0 |"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("comment is missing %q:\n%s", want, body)
+				}
+			}
+			if strings.Contains(out+body, "0.60") || strings.Contains(out+body, "counts as") {
+				t.Errorf("shows 0.60, or a note meant for blocking answers:\n%s\n%s", out, body)
+			}
+			if cached := strings.Contains(body, "Served from the cache."); cached != (run == "cache hit") || hits.Load() != 1 {
+				t.Errorf("cached %v after %d requests; want the second run served from the cache", cached, hits.Load())
+			}
+		})
+	}
 }

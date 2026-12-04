@@ -296,12 +296,38 @@ func verdict(a Answer) string {
 	return ""
 }
 
-// Shown is the answer's confidence as the comment shows it; see showConfidence.
-func (a Answer) Shown() string { return showConfidence(a.Confidence, a.NoConfidence) }
+// Shown is the answer's confidence as the comment shows it, as Run.Shown
+// does. A blocking question shows each run's, since its verdict uses them all.
+func (a Answer) Shown() string {
+	if !a.Blocking {
+		return showConfidence(a.Confidence, a.NoConfidence)
+	}
+	runs := make([]string, len(a.Runs))
+	for i, r := range a.Runs {
+		runs[i] = r.Shown()
+	}
+	return strings.Join(runs, ", ")
+}
 
 // Shown is the run's confidence cut, not rounded, to 2 decimals, so 0.599
 // shows as 0.59 and never reads as Confident; "no confidence" when JEV sent none.
 func (r Run) Shown() string { return showConfidence(r.Confidence, r.NoConfidence) }
+
+// Unscored says how a violation with no confidence counts, or is empty when
+// every answer to a blocking question has a confidence.
+func Unscored(res *Result) string {
+	if res == nil {
+		return ""
+	}
+	for _, a := range res.Answers {
+		for _, r := range a.Runs {
+			if r.NoConfidence {
+				return fmt.Sprintf("JEV gave no confidence for some answers. A violation with no confidence counts as %g or more.", Confident)
+			}
+		}
+	}
+	return ""
+}
 
 func showConfidence(c float64, none bool) string {
 	if none {
@@ -339,21 +365,19 @@ func Comment(res *Result, failure error) string {
 	}
 	fmt.Fprintf(&b, "<summary>JEV answers, %s (%d questions, %s)</summary>\n\n", status, len(res.Answers), res.Model)
 	b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
-	unscored := false
 	for _, a := range res.Answers {
 		choice := "`" + a.Choice + "`"
 		if a.Blocking {
 			runs := make([]string, len(a.Runs))
 			for i, r := range a.Runs {
 				runs[i] = fmt.Sprintf("`%s` %s %s", r.Choice, r.Shown(), r.Model)
-				unscored = unscored || r.NoConfidence
 			}
 			choice = fmt.Sprintf("blocking, %d requests: %s", len(a.Runs), strings.Join(runs, "; "))
 		}
 		fmt.Fprintf(&b, "| %s v%d | %s | %s | %s | %s |\n", a.ID, a.Version, a.Property, choice, a.Shown(), a.Model)
 	}
-	if unscored {
-		fmt.Fprintf(&b, "\nJEV gave no confidence for some answers. A `violation` with no confidence counts as %g or more.\n", Confident)
+	if note := Unscored(res); note != "" {
+		b.WriteString("\n" + note + "\n")
 	}
 	for _, a := range res.Answers {
 		switch v := verdict(a); {
