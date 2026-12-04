@@ -9,7 +9,7 @@
 # so credentials the pull request hides in a tooling folder still fail (#129).
 set -euo pipefail
 export GIT_NO_REPLACE_OBJECTS=1
-tooling=(justfile .golangci.yml .github internal/lint testdata/protected testdata/prbody)
+tooling=(justfile .golangci.yml .github internal/lint tools/mutate testdata/protected testdata/prbody)
 
 merge() {
     local main head

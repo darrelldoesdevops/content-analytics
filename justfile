@@ -96,4 +96,5 @@ check:
         test_path="${test_path:+$test_path:}$d"
     done
     HOME="$test_home" VERCEL_CLI=/usr/bin/false PATH="$test_path" go test ./...
+    HOME="$test_home" VERCEL_CLI=/usr/bin/false PATH="$test_path" go run ./tools/mutate -tags verify
     echo "just check passed"

@@ -22,6 +22,7 @@ justfile
 internal/lint/**
 internal/testexec/**
 internal/fake/exceptions.go
+tools/mutate/**
 testdata/protected/**
 **/.gitattributes
 **/.gitignore
