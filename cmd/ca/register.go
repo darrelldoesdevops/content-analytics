@@ -3,8 +3,10 @@ package main
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -57,7 +59,37 @@ func registerLocked(data, pieces, labels string, push bool, out *printer, now ti
 	if r.Copied {
 		archived = []string{r.LabelsPath, r.PiecesPath}
 	}
-	return record(out, data, push, "register "+r.Batch, now, archived...)
+	if err := record(out, data, push, "register "+r.Batch, now, archived...); err != nil {
+		return err
+	}
+	set, err := loadRecord(data)
+	if err != nil {
+		return err
+	}
+	showTakeovers(out, set, r.Batch)
+	return nil
+}
+
+func showTakeovers(out *printer, set raw.Set, batch string) {
+	ours := map[content.PostID]bool{}
+	for _, p := range set.Posts {
+		ours[p.ID] = p.Batch == batch
+	}
+	for _, from := range slices.Sorted(maps.Keys(set.TakenOver)) {
+		if to := set.TakenOver[from]; ours[to] {
+			out.printf("%s takes over %s, a history Batch's Post, with its publish time and reads\n", to, from)
+		}
+	}
+	for _, p := range set.Posts {
+		if !ours[p.ID] || p.URL == "" {
+			continue
+		}
+		for _, q := range set.Posts {
+			if q.Batch != batch && q.Platform == p.Platform && q.URL != "" && raw.LinkKey(q.URL) == raw.LinkKey(p.URL) {
+				out.printf("note: %s and %s in Batch %s share %s; only a history Batch's Post is taken over\n", p.ID, q.ID, q.Batch, p.URL)
+			}
+		}
+	}
 }
 
 func findLabels(dir string) (string, error) {

@@ -38,18 +38,20 @@ type Read struct {
 
 // Set is the record put together. Strays are the listed Posts that matched
 // no known link on their Platform, each the only Post of its own Piece;
-// Links are every Link given, in record order.
+// Links are every Link given, in record order; TakenOver maps each history
+// Batch's Post another Post took over to that Post.
 type Set struct {
-	Posts  []content.Post
-	Reads  []Read
-	Labels []PieceLabels
-	Totals []AccountTotal
-	Visits []Visits
-	Reach  []Reach
-	Runs   []runs.Record
-	Strays []Stray
-	Links  []Link
-	Curves []RetentionPoint
+	Posts     []content.Post
+	Reads     []Read
+	Labels    []PieceLabels
+	Totals    []AccountTotal
+	Visits    []Visits
+	Reach     []Reach
+	Runs      []runs.Record
+	Strays    []Stray
+	Links     []Link
+	Curves    []RetentionPoint
+	TakenOver map[content.PostID]content.PostID
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -233,6 +235,7 @@ func Assemble(p Parts) (Set, error) {
 	byHand, entered := linkedPosts(posts, p.Links)
 	set.Posts = mergePosts(append(posts, byHand...), set.Reads, append(links, entered...)...)
 	settleLinks(set.Posts, p.Links)
+	set.Posts, set.TakenOver = takeOver(set.Posts, set.Reads, historyBatches(p.Sheets, p.Registrations))
 	set.Links = p.Links
 	posts, linked, strays, err := attach(set.Posts, collected)
 	if err != nil {
