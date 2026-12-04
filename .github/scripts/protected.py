@@ -32,7 +32,7 @@ def glob(pattern):
         else:
             out += {"*": "[^/]*", "?": "[^/]"}.get(pattern[i], re.escape(pattern[i]))
             i += 1
-    return re.compile(out + r"\Z")
+    return re.compile(out + r"\Z", re.DOTALL)
 
 
 def read_list(path):

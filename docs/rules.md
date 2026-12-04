@@ -4,7 +4,7 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
 
 | Rule | Enforcer | Fails with |
 |---|---|---|
-| No tracked file matches `.gitignore`: credentials (`.env`, `client_secret*.json`, `.yt-token*.json`), the Chrome profile (`.chrome-profile/`), or `data/` | `just check` (`git ls-files --cached --ignored`) | The tracked paths and `git rm --cached` |
+| No tracked file is one that the repo's `.gitignore` files, read together as git reads them, mark ignored: credentials (`.env`, `client_secret*.json`, `.yt-token*.json`), the Chrome profile (`.chrome-profile/`), or `data/`. A `.gitignore` in a subfolder can un-ignore a file (`!.env`), and then this scan finds nothing; such a change is caught only by the `darrell:checks` label (see the protected-paths row), not by `just check` or `check-on-main` | `just check` and `check-on-main` (`git ls-files --cached --ignored --exclude-per-directory=.gitignore`) | The tracked paths and `git rm --cached` |
 | `AGENTS.md` stays routing only, at most 60 lines | `just check` | The line count |
 | Go files are gofmt-formatted | `just check` (`gofmt -l`) | The unformatted files |
 | Go code passes `go vet` | `just check` | vet's findings |

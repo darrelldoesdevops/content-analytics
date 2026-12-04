@@ -1,0 +1,1 @@
+{"filename": "nl\ndir/.gitignore", "status": "added", "changes": 1, "patch": "@@ -0,0 +1 @@\n+!.env"}

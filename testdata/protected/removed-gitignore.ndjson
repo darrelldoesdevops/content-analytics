@@ -1,0 +1,1 @@
+{"filename": "cmd/ca/.gitignore", "status": "removed", "changes": 1, "patch": "@@ -1 +0,0 @@\n-*.env"}
