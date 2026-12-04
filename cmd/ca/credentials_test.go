@@ -68,11 +68,83 @@ func TestCredentialsFolder(t *testing.T) {
 	})
 
 	t.Run("without --credentials the credential folder is the one holding --data, however --data is written", func(t *testing.T) {
-		root := t.TempDir()
-		writeCredential(t, filepath.Join(root, "client_secret.json"), madeUpClient)
-		out := mustCa(t, day, "pass", "--data", filepath.Join(root, "data")+string(filepath.Separator))
+		for _, row := range []struct{ cwd, data string }{
+			{"", "<root>/data/"},
+			{"data", "."},
+			{"data/sub", ".."},
+			{"", "<root>/data/sub/.."},
+		} {
+			t.Run("--data "+row.data, func(t *testing.T) {
+				root := t.TempDir()
+				if err := os.MkdirAll(filepath.Join(root, "data", "sub"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeCredential(t, filepath.Join(root, "client_secret.json"), madeUpClient)
+				t.Chdir(filepath.Join(root, row.cwd))
+				out := mustCa(t, day, "pass", "--data", strings.ReplaceAll(row.data, "<root>", root))
+				if !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
+					t.Fatalf("a pass from %s with a client secret beside the data folder:\n%s", row.cwd, out)
+				}
+			})
+		}
+	})
+
+	t.Run("a folder holding --data that does not exist yet means no YouTube", func(t *testing.T) {
+		if out := mustCa(t, day, "pass", "--data", filepath.Join(t.TempDir(), "new", "data")); strings.Contains(out, "youtube") {
+			t.Fatalf("YouTube joined a pass whose credential folder did not exist:\n%s", out)
+		}
+	})
+
+	t.Run("a --credentials that links to a folder is read through the link", func(t *testing.T) {
+		creds := t.TempDir()
+		writeCredential(t, filepath.Join(creds, "client_secret.json"), madeUpClient)
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(creds, link); err != nil {
+			t.Fatal(err)
+		}
+		out := mustCa(t, day, "pass", "--credentials", link, "--data", filepath.Join(t.TempDir(), "data"))
 		if !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
-			t.Fatalf("a pass with a client secret beside --data:\n%s", out)
+			t.Fatalf("a pass with --credentials a link to a folder holding a client secret:\n%s", out)
+		}
+	})
+
+	t.Run("a --credentials whose name has glob characters is read as a plain folder", func(t *testing.T) {
+		parent := t.TempDir()
+		creds := filepath.Join(parent, "creds[1]")
+		for _, dir := range []string{creds, filepath.Join(parent, "creds1")} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeCredential(t, filepath.Join(parent, "creds1", "client_secret.json"), madeUpClient)
+		data := filepath.Join(t.TempDir(), "data")
+		if out := mustCa(t, day, "pass", "--credentials", creds, "--data", data); strings.Contains(out, "youtube") {
+			t.Fatalf("YouTube joined the pass from the folder next to --credentials:\n%s", out)
+		}
+		writeCredential(t, filepath.Join(creds, "client_secret.json"), madeUpClient)
+		if out := mustCa(t, day.AddDate(0, 0, 1), "pass", "--credentials", creds, "--data", data); !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
+			t.Fatalf("a pass with a client secret in --credentials %s:\n%s", creds, out)
+		}
+	})
+
+	t.Run("a credential folder YouTube cannot use skips YouTube and says why", func(t *testing.T) {
+		unreadable := t.TempDir()
+		writeCredential(t, filepath.Join(unreadable, "client_secret.json"), madeUpClient)
+		if err := os.Chmod(unreadable, 0o300); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(unreadable, 0o700) })
+		two := t.TempDir()
+		for _, name := range []string{"client_secret.json", "client_secret_2.json"} {
+			writeCredential(t, filepath.Join(two, name), madeUpClient)
+		}
+		for dir, want := range map[string]string{
+			unreadable: "youtube: skipped: failed: open " + unreadable + ": permission denied",
+			two:        "youtube: skipped: failed: 2 files match client_secret*.json in " + two + "; keep one",
+		} {
+			if out := mustCa(t, day, "pass", "--credentials", dir, "--data", filepath.Join(t.TempDir(), "data")); !strings.Contains(out, want) {
+				t.Errorf("want %q in:\n%s", want, out)
+			}
 		}
 	})
 

@@ -8,9 +8,9 @@ import (
 	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
 )
 
-func init() { passFlags = append(passFlags, youtubeCollector) }
+func init() { passFlags = append(passFlags, youtubeBesideData) }
 
-func youtubeCollector(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+func youtubeBesideData(fs *flag.FlagSet) func() ([]pass.Collector, error) {
 	return func() ([]pass.Collector, error) {
 		data := filepath.Clean(fs.Lookup("data").Value.String())
 		c, err := youtube.New(credentialDir(fs))

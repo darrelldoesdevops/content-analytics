@@ -67,7 +67,7 @@ func credentialDir(fs *flag.FlagSet) string {
 	if dir := fs.Lookup("credentials").Value.String(); dir != "" {
 		return dir
 	}
-	return filepath.Dir(filepath.Clean(fs.Lookup("data").Value.String()))
+	return filepath.Join(fs.Lookup("data").Value.String(), "..")
 }
 
 func passLocked(data string, collectors []pass.Collector, push bool, out *printer, now func() time.Time) error {

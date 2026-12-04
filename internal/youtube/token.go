@@ -27,9 +27,15 @@ const SecretPattern = "client_secret*.json"
 const LogInAgain = "log in to YouTube again"
 
 func secretPath(root string) (string, error) {
-	found, err := filepath.Glob(filepath.Join(root, SecretPattern))
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return "", err
+	}
+	var found []string
+	for _, e := range entries {
+		if ok, _ := filepath.Match(SecretPattern, e.Name()); ok {
+			found = append(found, filepath.Join(root, e.Name()))
+		}
 	}
 	switch len(found) {
 	case 0:
