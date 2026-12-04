@@ -1,5 +1,7 @@
 // Package page answers the decision page's screens as JSON, read from
-// data/store.sqlite: GET /api/home and GET /api/pieces/{piece}. It only
+// data/store.sqlite: GET /api/home, GET /api/pieces/{piece}, and the Batch
+// read in two steps, GET /api/batches/{batch}/check-ins/{check_in} ("which
+// Posts worked?") and .../labels ("which Labels keep working?"). It only
 // reads the store, inside one read transaction per request, so a running
 // Daily pass is never blocked for longer than one request and a request
 // never sees half a write. The page asks and Darrell decides: no answer holds
@@ -9,10 +11,16 @@
 // <field>_missing says why, one of: "not yet read", "past limit",
 // "no baseline yet", "no publish time" (the Post's age is unknown), "views is
 // 0" (a per-view rate with nothing to divide by), "not registered" (a Piece
-// with no Labels) or "type unknown" (a Post whose type is unknown, so its
-// Baseline takes every Post on the Platform). The one exception is a checkout
-// day Vercel refused, whose reason is Vercel's own words. A missing number is
-// never 0. The reasons are content.MissingReason values.
+// with no Labels, or no Job Label), "type unknown" (a Post whose type is
+// unknown, so its Baseline takes every Post on the Platform) or "too few" (a
+// Label group of fewer than 4 Posts, or fewer than 4 with a Multiple). A
+// Batch median compares Posts of the same type; with no earlier Posts of that
+// Platform and type to set it against, it is "no baseline yet". When the
+// earlier Posts are missing the number, previous_missing lists each reason
+// with its Post count, most first, ties in the fixed reason order, as in
+// "past limit (3), views is 0 (1)". The one exception is a checkout
+// day Vercel refused, whose reason is Vercel's own words, on home and in a
+// Batch read's checkout visits. A missing number is never 0. The reasons are content.MissingReason values.
 //
 // A judged number's baseline_type names the Posts its Baseline takes: short,
 // long_form or live. It is null until the number is read.
@@ -41,6 +49,12 @@ func Handler(dataDir string, now func() time.Time) http.Handler {
 	mux.Handle("GET /api/home", screen(dataDir, func(tx *sql.Tx, _ *http.Request) (any, error) { return home(tx, now()) }))
 	mux.Handle("GET /api/pieces/{piece}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
 		return piece(tx, r.PathValue("piece"), now())
+	}))
+	mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+		return batchRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
+	}))
+	mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}/labels", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+		return labelRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
 	}))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusNotFound, problem{fmt.Sprintf("no screen at %s; try /api/home", r.URL.Path)})
