@@ -304,6 +304,16 @@ func TestReachBadFileSkipsOnlyThatFile(t *testing.T) {
 		})
 	}
 
+	t.Run("an end less than a second after its start", func(t *testing.T) {
+		w := reachWorld(t, editedReach(t, replaceIn("reach-reports.json", `"startTime": "2026-01-06T08:00:00Z", "endTime": "2026-01-07T08:00:00Z"`, `"startTime": "2026-01-06T08:00:00Z", "endTime": "2026-01-06T08:00:00.5Z"`)))
+		if s := w.pass(t, firstReach); s.Status != runs.Read || w.log.Len() != 0 || !slices.Contains(reachKept(t, w.db), "madeUpReach0106") {
+			t.Fatalf("%+v; log:\n%s\nkept %v", s, w.log.String(), reachKept(t, w.db))
+		}
+		if _, err := w.db.Exec(`INSERT INTO youtube_reach_reports (report_id, job_id, start_time, end_time, create_time, read_at, raw_path, recorded_at) VALUES ('madeUpBackwards', 'j', '2026-01-06T08:00:00.5Z', '2026-01-06T08:00:00Z', '2026-01-07T20:00:00Z', '2026-01-14T17:00:00Z', 'sql', '2026-01-14T17:00:00Z')`); err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+			t.Fatalf("the store took an end before its start: %v", err)
+		}
+	})
+
 	t.Run("a byte order mark before the header", func(t *testing.T) {
 		w := reachWorld(t, editedReach(t, reachFile("madeUpReach0106", "\ufeff"+reachHeader+row+"50,0.04\n")))
 		if s := w.pass(t, firstReach); s.Status != runs.Read || w.log.Len() != 0 || !strings.Contains(reachRecord(t, w.db), "madeUpReach0106 madeUpReachJob 2026-01-06T08:00:00Z 2026-01-07T20:00:00Z raw/youtube/2026-01-14/090000-list.json | 2026-01-06 Rch00000001 3  21 2 50 0.04") {
@@ -509,6 +519,23 @@ func TestReachRedirectNeverDropsToPlainHTTP(t *testing.T) {
 	w.collector.HTTP.Transport = api.Client().Transport
 	if s := w.pass(t, firstReach); s.Status != runs.Read || !strings.Contains(w.log.String(), "reach file madeUpR1 failed") || !strings.Contains(w.log.String(), "refused a redirect off 127.0.0.1") {
 		t.Fatalf("%+v; log:\n%s", s, w.log.String())
+	}
+}
+
+func TestReachKeepsTheFoundJobPastAnItemThatDoesNotDecode(t *testing.T) {
+	api := newReportingAPI(t, routes{
+		"GET /v1/jobs": func(_ *reportingAPI, w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"jobs": [{"id": "madeUpJob", "reportTypeId": "channel_reach_combined_a1"}, {"id": 7, "reportTypeId": "channel_reach_combined_a1"}]}`)
+		},
+		"GET /v1/jobs/madeUpJob/reports": reachReports(),
+	})
+	w := reachWorld(t, reachFixtures)
+	w.collector.ReportingURL = api.URL + "/v1"
+	if s := w.pass(t, firstReach); s.Status != runs.Read || w.log.Len() != 0 {
+		t.Fatalf("%+v; log:\n%s", s, w.log.String())
+	}
+	if got := fmt.Sprint(api.seen()); got != "[{GET /v1/jobs true} {GET /v1/jobs/madeUpJob/reports true}]" {
+		t.Fatalf("calls %s, want the found job's reports and no POST /jobs", got)
 	}
 }
 

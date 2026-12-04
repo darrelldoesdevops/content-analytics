@@ -7,7 +7,7 @@ CREATE TABLE youtube_reach_reports (
 	read_at     TEXT NOT NULL,
 	raw_path    TEXT NOT NULL,
 	recorded_at TEXT NOT NULL,
-	CHECK (end_time > start_time)
+	CHECK (julianday(end_time) >= julianday(start_time))
 );
 CREATE TABLE youtube_reach_rows (
 	id                    INTEGER PRIMARY KEY,
