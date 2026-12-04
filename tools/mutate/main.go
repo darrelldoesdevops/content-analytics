@@ -118,6 +118,8 @@ func report(w io.Writer, all []mutant, results []result, since string, excused i
 			failed = append(failed, fmt.Sprintf("%s; the tests of %s run it and still pass", all[i], strings.Join(r.ran, ", ")))
 		case unbuilt:
 			skipped = append(skipped, fmt.Sprintf("%s; did not build, so no test checked it: %s", all[i], r.why))
+		case hung:
+			skipped = append(skipped, fmt.Sprintf("%s; counted as caught: %s", all[i], r.why))
 		}
 	}
 	took := time.Since(start).Round(time.Second)
@@ -125,14 +127,14 @@ func report(w io.Writer, all []mutant, results []result, since string, excused i
 		return err
 	}
 	if len(failed) == 0 {
-		return printf(w, nil, "mutate: tests caught all %d mutants in %s; %d did not build, %d excused, %s\n", count[caught], since, count[unbuilt], excused, took)
+		return printf(w, nil, "mutate: tests caught all %d mutants in %s; %d did not build, %d excused, %s\n", count[caught]+count[hung], since, count[unbuilt], excused, took)
 	}
 	if err := printf(w, nil, "%s", lineList(failed)); err != nil {
 		return err
 	}
 	survivors := len(failed) - untested
 	return fmt.Errorf("%d of %d mutants survived in %s (%s); %d did not build, %d could not be tested. Add a test that fails on each one; if a change is truly harmless, %s",
-		survivors, survivors+count[caught], since, took, count[unbuilt], untested, exceptionHelp)
+		survivors, survivors+count[caught]+count[hung], since, took, count[unbuilt], untested, exceptionHelp)
 }
 
 func lineList(lines []string) string {
@@ -460,6 +462,7 @@ const (
 	unrun
 	caught
 	unbuilt
+	hung
 )
 
 type result struct {
@@ -498,13 +501,25 @@ func test(ctx context.Context, m mutant, suites []*suite, dir, root string) resu
 	env := goEnv(dir, "-overlay="+overlay)
 	var ran []string
 	for _, s := range runs {
-		v, why, err := goTest(ctx, env, 3*s.took+30*time.Second, s.path)
+		v, why, err := testWithin(ctx, env, s.path, 3*s.took+30*time.Second)
 		if err != nil || v != survived {
 			return result{verdict: v, why: why, err: err}
 		}
 		ran = append(ran, s.path)
 	}
 	return result{verdict: survived, ran: ran}
+}
+
+func testWithin(ctx context.Context, env []string, path string, limit time.Duration) (verdict, string, error) {
+	v, why, err := goTest(ctx, env, limit, path)
+	if v != hung {
+		return v, why, err
+	}
+	v, why, err = goTest(ctx, env, 3*limit, path)
+	if v == hung {
+		why = fmt.Sprintf("the tests of %s ran past %s, then past %s", path, limit, 3*limit)
+	}
+	return v, why, err
 }
 
 type testEvent struct {
@@ -529,7 +544,7 @@ func goTest(ctx context.Context, env []string, timeout time.Duration, args ...st
 	if err := cmd.Start(); err != nil {
 		return 0, "", err
 	}
-	v, why := survived, ""
+	v, why, timedOut := survived, "", false
 	var printed []string
 	scan := bufio.NewScanner(stdout)
 	scan.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -541,10 +556,13 @@ func goTest(ctx context.Context, env []string, timeout time.Duration, args ...st
 		switch {
 		case e.Action == "output":
 			printed = append(printed[max(0, len(printed)-14):], e.Output)
+			timedOut = timedOut || strings.HasPrefix(e.Output, "panic: test timed out after ")
 		case e.Action == "build-output" && why == "" && !strings.HasPrefix(e.Output, "#"):
 			why = strings.TrimSpace(e.Output)
 		case e.FailedBuild != "":
 			v = unbuilt
+		case e.Action == "fail" && timedOut:
+			v, why = hung, strings.TrimSpace(strings.Join(printed, ""))
 		case e.Action == "fail":
 			v, why = caught, strings.TrimSpace(strings.Join(printed, ""))
 		}
@@ -560,7 +578,7 @@ func goTest(ctx context.Context, env []string, timeout time.Duration, args ...st
 	case v != survived:
 		return v, why, nil
 	case limited.Err() != nil:
-		return caught, "", nil
+		return hung, "", nil
 	case err != nil:
 		return 0, "", fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}

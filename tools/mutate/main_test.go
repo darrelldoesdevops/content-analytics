@@ -521,25 +521,29 @@ func TestReportNamesEachMutantAndCountsEveryVerdict(t *testing.T) {
 	}
 	m := ms[0]
 	since := "the Go lines changed since main"
-	all := []mutant{m, m, m, m, m}
+	all := []mutant{m, m, m, m, m, m}
+	slow := "the tests of example.com/p ran past 1s, then past 3s"
 	results := []result{
 		{verdict: survived, ran: []string{"example.com/p"}},
 		{verdict: caught},
 		{verdict: unbuilt, why: "declared and not used: x"},
 		{err: errors.New("disk full")},
 		{verdict: unrun},
+		{verdict: hung, why: slow},
 	}
 	var out bytes.Buffer
 	err = report(&out, all, results, since, 0, time.Now())
 	want := m.String() + "; did not build, so no test checked it: declared and not used: x\n" +
+		m.String() + "; counted as caught: " + slow + "\n" +
 		m.String() + "; the tests of example.com/p run it and still pass\n" +
 		m.String() + "; could not be tested: disk full\n" +
 		m.String() + "; no test runs this line\n"
-	if out.String() != want || err == nil || !strings.HasPrefix(err.Error(), "2 of 3 mutants survived in "+since+" (0s); 1 did not build, 1 could not be tested.") {
+	if out.String() != want || err == nil || !strings.HasPrefix(err.Error(), "2 of 4 mutants survived in "+since+" (0s); 1 did not build, 1 could not be tested.") {
 		t.Errorf("report printed\n%s\nand returned %v; want\n%s", out.String(), err, want)
 	}
 	out.Reset()
-	if err := report(&out, all[:2], []result{{verdict: caught}, {verdict: unbuilt, why: "declared and not used: x"}}, since, 2, time.Now()); err != nil || out.String() != m.String()+"; did not build, so no test checked it: declared and not used: x\nmutate: tests caught all 1 mutants in "+since+"; 1 did not build, 2 excused, 0s\n" {
+	if err := report(&out, all[:3], []result{{verdict: caught}, {verdict: unbuilt, why: "declared and not used: x"}, {verdict: hung, why: slow}}, since, 2, time.Now()); err != nil ||
+		out.String() != m.String()+"; did not build, so no test checked it: declared and not used: x\n"+m.String()+"; counted as caught: "+slow+"\nmutate: tests caught all 2 mutants in "+since+"; 1 did not build, 2 excused, 0s\n" {
 		t.Errorf("report printed %q and returned %v", out.String(), err)
 	}
 	for writes := range 2 {
@@ -570,5 +574,43 @@ func TestGoTestExitingWithNoEventsIsAnError(t *testing.T) {
 	v, _, err := goTest(context.Background(), []string{"PATH=" + bin}, time.Minute, "./...")
 	if err == nil || !strings.Contains(err.Error(), "something broke") {
 		t.Errorf("go test exited 3 with no events: verdict %d, error %v", v, err)
+	}
+}
+
+func TestTestsThatRunPastTheLimitRunOnceMoreWithMoreTime(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module example.com/slow\n\ngo 1.24\n")
+	write(t, dir, "slow_test.go", `package slow
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestSlow(t *testing.T) {
+	if _, err := os.Stat(os.Getenv("MUTATE_RAN")); err == nil && os.Getenv("MUTATE_ALWAYS_SLOW") == "" {
+		return
+	}
+	if err := os.WriteFile(os.Getenv("MUTATE_RAN"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Minute)
+}
+`)
+	t.Chdir(dir)
+	for _, c := range []struct {
+		name, always string
+		want         verdict
+		why          string
+	}{
+		{"slow only the first time", "", survived, ""},
+		{"slow every time", "1", hung, "the tests of . ran past 1s, then past 3s"},
+	} {
+		env := append(goEnv(t.TempDir()), "MUTATE_RAN="+filepath.Join(t.TempDir(), "ran"), "MUTATE_ALWAYS_SLOW="+c.always)
+		v, why, err := testWithin(context.Background(), env, ".", time.Second)
+		if v != c.want || why != c.why || err != nil {
+			t.Errorf("%s: verdict %d, %q, %v; want %d, %q", c.name, v, why, err, c.want, c.why)
+		}
 	}
 }
