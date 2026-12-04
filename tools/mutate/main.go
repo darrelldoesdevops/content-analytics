@@ -195,32 +195,26 @@ func changedLines(ctx context.Context, base string) (map[string]map[int]bool, er
 	file, header := "", false
 	for line := range strings.Lines(diff) {
 		line = strings.TrimRight(line, "\n")
-		if strings.HasPrefix(line, "diff --git ") {
+		name, isName := strings.CutPrefix(line, "+++ ")
+		m := hunk.FindStringSubmatch(line)
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
 			file, header = "", true
-			continue
-		}
-		if name, ok := strings.CutPrefix(line, "+++ "); ok && header {
+		case isName && header:
 			if unquoted, err := strconv.Unquote(name); err == nil {
 				name = unquoted
 			}
 			file = strings.TrimPrefix(name, "b/")
-			continue
-		}
-		m := hunk.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		header = false
-		if !mutable(file) {
-			continue
-		}
-		first, _ := strconv.Atoi(m[1])
-		n := 1
-		if m[2] != "" {
-			n, _ = strconv.Atoi(m[2])
-		}
-		for i := first; i < first+n; i++ {
-			mark(out, file, i)
+		case m != nil:
+			header = false
+			first, _ := strconv.Atoi(m[1])
+			n := 1
+			if m[2] != "" {
+				n, _ = strconv.Atoi(m[2])
+			}
+			for i := first; i < first+n && mutable(file); i++ {
+				mark(out, file, i)
+			}
 		}
 	}
 	untracked, err := output(ctx, "git", "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
@@ -272,7 +266,7 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 type pkg struct {
-	ImportPath, Dir                    string
+	ImportPath, Dir, Name              string
 	GoFiles, TestGoFiles, XTestGoFiles []string
 	Imports, TestImports, XTestImports []string
 }
@@ -293,7 +287,7 @@ func loadPackages(ctx context.Context, tags string) (*packages, error) {
 		builds = append(builds, []string{"-tags", tags})
 	}
 	for _, flags := range builds {
-		args := append(append([]string{"list", "-e", "-json=ImportPath,Dir,GoFiles,TestGoFiles,XTestGoFiles,Imports,TestImports,XTestImports"}, flags...), "./...")
+		args := append(append([]string{"list", "-e", "-json=ImportPath,Dir,Name,GoFiles,TestGoFiles,XTestGoFiles,Imports,TestImports,XTestImports"}, flags...), "./...")
 		out, err := output(ctx, "go", args...)
 		if err != nil {
 			return nil, err
@@ -342,27 +336,37 @@ func (ps *packages) testing(targets map[string]bool) []string {
 	var out []string
 	for _, path := range sortedKeys(ps.byPath) {
 		p := ps.byPath[path]
-		if len(p.TestGoFiles)+len(p.XTestGoFiles) == 0 {
-			continue
-		}
-		seen := map[string]bool{}
-		queue := append(append([]string{path}, p.TestImports...), p.XTestImports...)
-		for len(queue) > 0 {
-			next := queue[0]
-			queue = queue[1:]
-			if q := ps.byPath[next]; q != nil && !seen[next] {
-				seen[next] = true
-				queue = append(queue, q.Imports...)
-			}
-		}
-		for t := range targets {
-			if seen[t] {
-				out = append(out, path)
-				break
-			}
+		if len(p.TestGoFiles)+len(p.XTestGoFiles) > 0 && ps.reaches(append(append([]string{path}, p.TestImports...), p.XTestImports...), targets) {
+			out = append(out, path)
 		}
 	}
 	return out
+}
+
+func (ps *packages) mains(targets map[string]bool) []string {
+	var out []string
+	for _, path := range sortedKeys(ps.byPath) {
+		if ps.byPath[path].Name == "main" && ps.reaches([]string{path}, targets) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func (ps *packages) reaches(from []string, targets map[string]bool) bool {
+	seen := map[string]bool{}
+	for queue := from; len(queue) > 0; queue = queue[1:] {
+		p := ps.byPath[queue[0]]
+		if p == nil || seen[p.ImportPath] {
+			continue
+		}
+		if targets[p.ImportPath] {
+			return true
+		}
+		seen[p.ImportPath] = true
+		queue = append(queue, p.Imports...)
+	}
+	return false
 }
 
 func each(ctx context.Context, n, workers int, f func(i int)) {
@@ -407,7 +411,7 @@ func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, tm
 	for _, m := range all {
 		targets[m.pkg] = true
 	}
-	coverpkg := "-coverpkg=" + strings.Join(sortedKeys(targets), ",")
+	coverpkg := "-coverpkg=" + strings.Join(append(sortedKeys(targets), pkgs.mains(targets)...), ",")
 	paths := pkgs.testing(targets)
 	suites := make([]*suite, len(paths))
 	errs := make([]error, len(paths))
@@ -425,12 +429,11 @@ func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, tm
 }
 
 func cover(ctx context.Context, path, coverpkg, dir string) (*suite, error) {
-	bins := filepath.Join(dir, "bin")
 	profile := filepath.Join(dir, "profile")
-	if err := os.MkdirAll(bins, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	env := append(goEnv(dir, "-cover", coverpkg), "GOCOVERDIR="+bins)
+	env := goEnv(dir, "-cover", coverpkg)
 	start := time.Now()
 	v, why, err := goTest(ctx, env, 10*time.Minute, coverpkg, "-coverprofile="+profile, path)
 	if err != nil {
@@ -440,23 +443,14 @@ func cover(ctx context.Context, path, coverpkg, dir string) (*suite, error) {
 		return nil, fmt.Errorf("the tests of %s fail before any mutation; run go test %s:\n%s", path, path, why)
 	}
 	s := &suite{path: path, took: time.Since(start), blocks: map[string][]block{}}
-	if err := s.read(profile); err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(bins)
-	if err != nil || len(entries) == 0 {
-		return s, err
-	}
-	if _, err := output(ctx, "go", "tool", "covdata", "textfmt", "-i="+bins, "-o="+profile+"-bin"); err != nil {
-		return nil, err
-	}
-	return s, s.read(profile + "-bin")
+	return s, s.read(profile)
 }
 
 type verdict int
 
 const (
-	survived verdict = iota
+	_ verdict = iota
+	survived
 	unrun
 	caught
 	unbuilt
@@ -543,7 +537,7 @@ func goTest(ctx context.Context, env []string, timeout time.Duration, args ...st
 			printed = append(printed[max(0, len(printed)-14):], e.Output)
 		case e.Action == "build-output" && why == "" && !strings.HasPrefix(e.Output, "#"):
 			why = strings.TrimSpace(e.Output)
-		case e.Action == "build-fail" || (e.Action == "fail" && e.FailedBuild != ""):
+		case e.FailedBuild != "":
 			v = unbuilt
 		case e.Action == "fail":
 			v, why = caught, strings.TrimSpace(strings.Join(printed, ""))

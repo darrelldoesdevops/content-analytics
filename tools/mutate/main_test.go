@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -190,9 +193,9 @@ func branch(t *testing.T) string {
 	return dir
 }
 
-func mutate(t *testing.T, dir string) (string, error) {
+func mutate(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
-	cmd := testexec.Command(t, testexec.Build(t, "mutate", "."), "-base", "main", "-workers", "4")
+	cmd := testexec.Command(t, testexec.Build(t, "mutate", "."), append([]string{"-base", "main", "-workers", "4"}, args...)...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -203,7 +206,8 @@ func TestSurvivingMutantFailsAndIsNamed(t *testing.T) {
 	dir := branch(t)
 	write(t, dir, "retention.go", checked+clamp)
 	write(t, dir, "retention_test.go", upperBoundsOnly)
-	out, err := mutate(t, dir)
+	write(t, dir, "strict.go", "//go:build verify\n\npackage retention\n\nfunc Strict(x float64) bool { return x > 2 }\n")
+	out, err := mutate(t, dir, "-tags", "verify")
 	if err == nil {
 		t.Fatalf("mutate passed with only the upper bounds tested:\n%s", out)
 	}
@@ -213,7 +217,8 @@ func TestSurvivingMutantFailsAndIsNamed(t *testing.T) {
 		"retention.go:4:5: operand: ",
 		"retention.go:11:7: boundary: `x > 1` became `x >= 1`; no test runs this line",
 		"retention.go:14:9: return: `return x` became `return 0`; no test runs this line",
-		"9 of 15 mutants survived in the Go lines changed since main",
+		"strict.go:5:40: boundary: `x > 2` became `x >= 2`; no test runs this line",
+		"12 of 18 mutants survived in the Go lines changed since main",
 		"//nomutant:<change>",
 	} {
 		if !strings.Contains(out, want) {
@@ -275,9 +280,19 @@ func TestNoChangedLinesPass(t *testing.T) {
 
 func TestStopLeavesNoFolderOrTestRunning(t *testing.T) {
 	t.Parallel()
+	stopWhileATestRuns(t, slowTest)
+}
+
+func TestStopWhileMutantsRunLeavesNoFolderOrTestRunning(t *testing.T) {
+	t.Parallel()
+	stopWhileATestRuns(t, strings.Replace(slowTest, "func TestSlow(t *testing.T) {\n", "func TestSlow(t *testing.T) {\n\tif Check(0.5, 0.8) {\n\t\treturn\n\t}\n", 1))
+}
+
+func stopWhileATestRuns(t *testing.T, test string) {
+	t.Helper()
 	dir := branch(t)
 	write(t, dir, "retention.go", checked)
-	write(t, dir, "retention_test.go", slowTest)
+	write(t, dir, "retention_test.go", test)
 	tmp := t.TempDir()
 	started := filepath.Join(t.TempDir(), "started")
 	cmd := testexec.Command(t, testexec.Build(t, "mutate", "."), "-base", "main", "-workers", "4")
@@ -347,12 +362,16 @@ func TestFailingTestsBeforeMutationFail(t *testing.T) {
 func TestLinesRunOnlyThroughABuiltBinaryCount(t *testing.T) {
 	t.Parallel()
 	dir := branch(t)
-	write(t, dir, "retention.go", checked)
+	git(t, dir, "checkout", "-q", "main")
 	if err := os.MkdirAll(filepath.Join(dir, "cmd", "check"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	write(t, dir, "cmd/check/main.go", checkMain)
 	write(t, dir, "cmd/check/main_test.go", checkBinaryTest)
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "a binary and the test that runs it")
+	git(t, dir, "checkout", "-q", "-B", "work")
+	write(t, dir, "retention.go", checked)
 	out, err := mutate(t, dir)
 	if err != nil || !strings.Contains(out, "tests caught all 11 mutants") {
 		t.Fatalf("mutate (%v):\n%s", err, out)
@@ -395,11 +414,128 @@ func TestDiffReadingIgnoresLocalConfigAndHeaderLookalikes(t *testing.T) {
 	}
 }
 
-func TestWorkersMustBeAtLeastOne(t *testing.T) {
-	for _, n := range []string{"0", "-1"} {
-		if err := run(context.Background(), []string{"-workers", n}, io.Discard); err == nil || !strings.Contains(err.Error(), "usage") {
-			t.Errorf("-workers %s: want the usage error, got %v", n, err)
+func TestBadArgumentsGetTheUsage(t *testing.T) {
+	for _, args := range [][]string{{"-workers", "0"}, {"-workers", "-1"}, {"-base", "main", "extra"}, {"-nope"}} {
+		if err := run(context.Background(), args, io.Discard); err == nil || !strings.Contains(err.Error(), "usage") {
+			t.Errorf("%q: want the usage error, got %v", args, err)
 		}
+	}
+}
+
+var errWrite = errors.New("the writer broke")
+
+type brokenWriter struct {
+	bytes.Buffer
+	writes int
+}
+
+func (b *brokenWriter) Write(p []byte) (int, error) {
+	if b.writes == 0 {
+		return 0, errWrite
+	}
+	b.writes--
+	return b.Buffer.Write(p)
+}
+
+func TestRunWithNothingToTest(t *testing.T) {
+	noMutants := `^mutate: no mutants in the Go lines changed since main \([0-9a-f]{7}\)%s\n$`
+	for _, c := range []struct {
+		name, out, err string
+		args           []string
+		setup          func(t *testing.T, dir string)
+		broken         bool
+	}{
+		{name: "no change", out: fmt.Sprintf(noMutants, "")},
+		{name: "one worker", args: []string{"-workers", "1"}, out: fmt.Sprintf(noMutants, "")},
+		{name: "only tests and testdata changed", out: fmt.Sprintf(noMutants, ""), setup: func(t *testing.T, dir string) {
+			write(t, dir, "retention_test.go", everyBound)
+			if err := os.MkdirAll(filepath.Join(dir, "testdata"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, "testdata/f.go", "package f\n\nfunc F(a int) bool { return a > 1 }\n")
+		}},
+		{name: "only excused lines", out: fmt.Sprintf(noMutants, "; 2 excused"), setup: func(t *testing.T, dir string) {
+			write(t, dir, "retention.go", unchecked+"\nfunc Inc(x int) int { return x + 1 } //nomutant:arithmetic,return the fixture counts excused mutants\n")
+		}},
+		{name: "a broken writer", broken: true, err: errWrite.Error()},
+		{name: "a base with no merge base", args: []string{"-base", "nope"}, err: "no merge base with nope; in CI, check out with fetch-depth: 0: git merge-base nope HEAD: exit status 128: fatal: Not a valid object name nope"},
+		{name: "a changed file that does not parse", err: "retention.go:3:13: expected ')'", setup: func(t *testing.T, dir string) {
+			write(t, dir, "retention.go", "package retention\n\nfunc Check(\n")
+		}},
+		{name: "a go.mod go list refuses", err: "go list", setup: func(t *testing.T, dir string) {
+			write(t, dir, "go.mod", "module example.com/retention\n\ngo nonsense\n")
+			write(t, dir, "retention.go", checked)
+		}},
+		{name: "no temp folder", err: "missing: no such file or directory", setup: func(t *testing.T, dir string) {
+			write(t, dir, "retention.go", checked)
+			t.Setenv("TMPDIR", filepath.Join(dir, "missing"))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := branch(t)
+			if c.setup != nil {
+				c.setup(t, dir)
+			}
+			t.Chdir(dir)
+			w := &brokenWriter{writes: 10}
+			if c.broken {
+				w.writes = 0
+			}
+			err := run(context.Background(), append([]string{"-base", "main"}, c.args...), w)
+			if c.err == "" && (err != nil || !regexp.MustCompile(c.out).MatchString(w.String())) {
+				t.Errorf("run (%v) printed %q; want %s", err, w.String(), c.out)
+			}
+			if c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+				t.Errorf("run (%v) printed %q; want an error with %q", err, w.String(), c.err)
+			}
+		})
+	}
+}
+
+func TestReportNamesEachMutantAndCountsEveryVerdict(t *testing.T) {
+	ms, _, err := mutants("p.go", []byte("package p\n\nfunc Less(a, b int) bool { return a < b }\n"), map[int]bool{3: true})
+	if err != nil || len(ms) == 0 {
+		t.Fatalf("mutants: %v, %v", ms, err)
+	}
+	m := ms[0]
+	since := "the Go lines changed since main"
+	all := []mutant{m, m, m, m, m}
+	results := []result{
+		{verdict: survived, ran: []string{"example.com/p"}},
+		{verdict: caught},
+		{verdict: unbuilt, why: "declared and not used: x"},
+		{err: errors.New("disk full")},
+		{verdict: unrun},
+	}
+	var out bytes.Buffer
+	err = report(&out, all, results, since, 0, time.Now())
+	want := m.String() + "; did not build, so no test checked it: declared and not used: x\n" +
+		m.String() + "; the tests of example.com/p run it and still pass\n" +
+		m.String() + "; could not be tested: disk full\n" +
+		m.String() + "; no test runs this line\n"
+	if out.String() != want || err == nil || !strings.HasPrefix(err.Error(), "2 of 3 mutants survived in "+since+" (0s); 1 did not build, 1 could not be tested.") {
+		t.Errorf("report printed\n%s\nand returned %v; want\n%s", out.String(), err, want)
+	}
+	out.Reset()
+	if err := report(&out, all[:2], []result{{verdict: caught}, {verdict: unbuilt, why: "declared and not used: x"}}, since, 2, time.Now()); err != nil || out.String() != m.String()+"; did not build, so no test checked it: declared and not used: x\nmutate: tests caught all 1 mutants in "+since+"; 1 did not build, 2 excused, 0s\n" {
+		t.Errorf("report printed %q and returned %v", out.String(), err)
+	}
+	for writes := range 2 {
+		if err := report(&brokenWriter{writes: writes}, all, results, since, 0, time.Now()); !errors.Is(err, errWrite) {
+			t.Errorf("a writer that breaks after %d writes: report returned %v", writes, err)
+		}
+	}
+	if err := report(&brokenWriter{writes: 1}, all[:1], results[1:2], since, 0, time.Now()); !errors.Is(err, errWrite) {
+		t.Errorf("a writer that breaks on the summary: report returned %v", err)
+	}
+}
+
+func TestGoEnvDropsTheOuterOverlayAndCoverFlags(t *testing.T) {
+	t.Setenv("GOFLAGS", "-overlay=outer.json -race -coverpkg=a -cover -covermode=set")
+	env := goEnv("/tmp/m", "-overlay=inner.json")
+	want := []string{"GOFLAGS=-race -modcacherw -overlay=inner.json", "TMPDIR=/tmp/m", "GOTMPDIR=/tmp/m"}
+	if got := env[len(env)-3:]; !slices.Equal(got, want) {
+		t.Errorf("goEnv ends with %q; want %q", got, want)
 	}
 }
 
