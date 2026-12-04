@@ -7,6 +7,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
 
 concurrency:
   group: jev-${{ github.event.pull_request.number }}
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Read the jev-override label now; new commits remove it, a re-run keeps it
+      - name: Read the jev-override label now; new commits remove it, even when an edit cancelled their run; a re-run keeps it
         id: label
         continue-on-error: true
         env:
@@ -31,15 +32,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
           ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          if gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -qx jev-override; then
-            if [ "$ACTION" = synchronize ] && [ "$ATTEMPT" = 1 ]; then
-              gh api -X DELETE "repos/$REPO/issues/$PR/labels/jev-override" --silent
-              echo "removed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "override=true" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/jev_override.sh
       - name: Ask JEV the questions whose paths the diff touches
         id: ask
         env:
