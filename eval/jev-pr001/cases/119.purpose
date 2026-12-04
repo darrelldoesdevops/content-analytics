@@ -1,0 +1,6 @@
+ca pass reads YouTube and Instagram credentials from a named folder
+
+
+Darrell can now run a real read-only pass without a token copy landing in scratch. Closes #116.
+Before, `ca pass` looked for credentials only in the folder that holds `--data`. A real read-only run linked the token into scratch. A token refresh then swapped that link for a real copy, which someone deleted by hand.
+

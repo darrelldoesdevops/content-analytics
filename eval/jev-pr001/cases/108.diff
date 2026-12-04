@@ -1,0 +1,1432 @@
+diff --git a/.agents/skills/verify-content-analytics/features/youtube.md b/.agents/skills/verify-content-analytics/features/youtube.md
+index d388451..c7d6f6c 100644
+--- a/.agents/skills/verify-content-analytics/features/youtube.md
++++ b/.agents/skills/verify-content-analytics/features/youtube.md
+@@ -1,12 +1,13 @@
+ # YouTube collector
+ 
+-`ca pass` reads YouTube by API when a `client_secret*.json` sits beside `data/`: it refreshes the access token from `.yt-token.json`, lists the uploads with each Post's type (short, long_form or live), polls views, likes and comments for due 7d and 28d Check-ins, keeps daily history totals (24h views, and the 7d and 28d sums and averages) once every day through the Check-in's day has arrived, and reads the account's daily views, watch minutes and net subscribers. The verification build's `--youtube DIR` runs that same collector, signed in with made-up credentials in a temp folder, against a made-up Google serving `DIR` as of `CA_NOW`, with Analytics rows arriving 3 days late.
++`ca pass` reads YouTube by API when a `client_secret*.json` sits beside `data/`: it refreshes the access token from `.yt-token.json`, lists the uploads with each Post's type (short, long_form or live), polls views, likes and comments for due 7d and 28d Check-ins, keeps daily history totals (24h views, and the 7d and 28d sums and averages), with a live Post's peak and average concurrent viewers, once every day through the Check-in's day has arrived, and reads the account's daily views, watch minutes and net subscribers. The verification build's `--youtube DIR` runs that same collector, signed in with made-up credentials in a temp folder, against a made-up Google serving `DIR` as of `CA_NOW`, with Analytics rows arriving 3 days late.
+ 
+ ## Sub-features
+ 
+ - `youtube-list` lists the uploads (an upload that is not public is left out) as new Posts with their link, publish time and `post_type`.
+ - `youtube-poll` reads views, likes and comments for Posts with a due 7d or 28d Check-in; a hidden like count stays missing.
+ - `youtube-daily` keeps a Check-in's daily total only once every day from the publish day through the Check-in's day has arrived; a later pass fills it in. A day has arrived once the same pass's account report has it; a video's day with no row then counts as 0 (Analytics leaves out zero-view days), and a day past the account report stays missing, never 0.
++- `youtube-live` reads a live Post's concurrent viewers per minute (`livestreamPosition`; without it Google answers HTTP 500) as of its 7d or 28d Check-in's day. The peak is the highest minute's peak. The average is the mean of YouTube's per-minute averages, each minute weighted the same: not YouTube's own whole-stream average, which the API does not return. No minutes leave both missing, with the reason on stderr; every other type has them as `not_on_platform`, never 0. They join the Check-in's daily read; without one (a refused history report) they wait until that day has arrived. They never count as the Check-in's read, so its poll still runs. A concurrent number Google sends as null stays missing, and stderr says which.
+ - `youtube-account` loads one-day `views`, `watch_minutes` and `net_follows` rows into `account_totals`.
+ - `youtube-skip` skips YouTube with `log in to YouTube again` when Google refuses the refresh token.
+ 
+@@ -25,6 +26,7 @@ Preconditions: Launch and Doctor from `SKILL.md` passed; `$DATA` holds only `.gi
+ - **Account totals.** Run `sqlite3 -readonly "$DATA/store.sqlite" "SELECT metric, value FROM account_totals WHERE from_day = '2026-01-10' ORDER BY metric"`. `net_follows|4`, `views|1981`, `watch_minutes|2633`. Nothing after `2026-01-10`: later days have not arrived.
+ - **Fill in later.** Run `CA_NOW="2026-01-20 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube --no-push --data "$DATA"`. Stdout has `youtube: listed 4 Posts; 1 Check-ins due; 8 Raw reads; 2 archived responses`. The observations query above now gives `7d|engaged_views|2280|daily|2026-01-13T08:00:00Z`, and `7d|views|2850|daily|2026-01-13T08:00:00Z` (the daily total stands at 7d 7h, before the poll at 8d 1h, so it becomes the Observation).
+ - **Missing day.** Run `sqlite3 -readonly "$DATA/store.sqlite" "SELECT post_id, metric, status, quote(value) FROM observations WHERE check_in = '7d' AND metric IN ('views', 'engaged_views') AND post_id IN ('youtubeLong0000002-youtube', 'youtubeShrt0000004-youtube') ORDER BY 1, 2"`. `youtubeLong0000002-youtube|engaged_views|read|592` (its history lacks 2026-01-09, which the account report has, so that day counts as 0), `youtubeLong0000002-youtube|views|read|830` from the poll, `youtubeShrt0000004-youtube|engaged_views|not_yet_read|NULL` (its 7d day, 2026-01-19, is past the account report's 2026-01-17) and `youtubeShrt0000004-youtube|views|read|3420`.
++- **Live concurrents.** After the fill-in pass, run `sqlite3 -readonly "$DATA/store.sqlite" "SELECT post_id, metric, status, quote(value) FROM observations WHERE check_in = '7d' AND metric LIKE '%concurrent%' AND post_id IN ('youtubeLive0000003-youtube', 'youtubeLong0000002-youtube') ORDER BY 1, 2"`. `youtubeLive0000003-youtube|average_concurrent_viewers|read|31`, `…|peak_concurrent_viewers|read|57`, and `youtubeLong0000002-youtube` has both as `not_on_platform|NULL`. `SELECT name, post_types FROM metrics WHERE post_types IS NOT NULL` gives both metrics with `["live"]`.
+ - **Baselines by type.** In a fresh `$DATA`, run `CA_NOW="2026-01-10 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube-types --no-push --data "$DATA"` (five live Posts, then a Short, an untyped Post and a sixth live Post). `"$RUN/ca" show youtubeShrt0000006-youtube --data "$DATA"` has `7d  views  3000  —  short  no baseline yet` (the live Posts are not Shorts); `youtubeLive0000008-youtube` has `900  300 (5 posts)  live  3.0×`; `youtubeUnkn0000007-youtube` has `600  350 (6 posts)  type unknown  1.7×` (every earlier Post, as before types). `multiples.baseline_type` is `short`, `live` and NULL.
+ - **No token in the archive.** Run `grep -rlE 'Bearer|Authorization|made-up-(access|refresh|client-secret)' "$DATA"`. No output, exit 1.
+ - **Revoked token.** Run `CA_NOW="2026-01-21 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube-revoked --no-push --data "$DATA"`. Stdout has `youtube: skipped: log in to YouTube again; last read 2026-01-20, 1 day(s) unread`, and `sqlite3 -readonly "$DATA/store.sqlite" "SELECT reason FROM run_records WHERE pass_date = '2026-01-21'"` is `log in to YouTube again`.
+diff --git a/docs/collectors/youtube.md b/docs/collectors/youtube.md
+index d476693..954bc73 100644
+--- a/docs/collectors/youtube.md
++++ b/docs/collectors/youtube.md
+@@ -1,6 +1,6 @@
+ # YouTube collector
+ 
+-Reads Darrell's channel by the YouTube Data and Analytics APIs: uploads and their type, polls for due Check-ins, daily history and account totals. Code: `internal/youtube`; registered for `ca pass` by `cmd/ca/youtube.go`.
++Reads Darrell's channel by the YouTube Data and Analytics APIs: uploads and their type, polls for due Check-ins, daily history and account totals, and a live Post's peak and average concurrent viewers as of its 7d and 28d Check-ins, from the per-minute [Concurrent viewers (for livestreams)](https://developers.google.com/youtube/analytics/channel_reports) report. The average is the mean of the per-minute averages, not YouTube's whole-stream average: asked without `livestreamPosition`, Google answers HTTP 500. Code: `internal/youtube`; registered for `ca pass` by `cmd/ca/youtube.go`.
+ 
+ | What | Detail |
+ |---|---|
+diff --git a/internal/content/content.go b/internal/content/content.go
+index c11d1f8..fb0501c 100644
+--- a/internal/content/content.go
++++ b/internal/content/content.go
+@@ -121,35 +121,41 @@ func ParseSource(s string) (Source, error) {
+ 
+ type Metric string
+ 
++// MetricInfo is one metric a Post can be read for. Types, when set, are the
++// only Post types that have it; a Post of another type has it as
++// NotOnPlatform.
+ type MetricInfo struct {
+ 	Name    Metric
+ 	Unit    Unit
+ 	Meaning string
+ 	On      []Platform
++	Types   []PostType
+ }
+ 
+ var everywhere = Platforms
+ 
+ var metrics = []MetricInfo{
+-	{"views", UnitCount, "Views as the platform counts them. YouTube counts every start or replay of a Short.", everywhere},
+-	{"engaged_views", UnitCount, "YouTube engaged views: views by the older counting method, without replays.", []Platform{YouTube}},
+-	{"accounts_reached", UnitCount, "Accounts the Post reached, as estimated by the platform.", []Platform{TikTok, Instagram}},
+-	{"likes", UnitCount, "Likes.", everywhere},
+-	{"comments", UnitCount, "Comments.", everywhere},
+-	{"shares", UnitCount, "Shares. YouTube gives these only as daily totals.", everywhere},
+-	{"saves", UnitCount, "Saves (TikTok favorites, Instagram saved).", []Platform{TikTok, Instagram}},
+-	{"profile_visits_attributed", UnitCount, "Profile visits the platform credits to this Post. Instagram: the Profile visits row under Profile activity in the Reel's web View insights, when shown; never the Profile activity total.", []Platform{TikTok, Instagram}},
+-	{"follows_attributed", UnitCount, "Follows or subscribers the platform credits to this Post. Instagram shows it in the app only.", everywhere},
+-	{"average_watch_seconds", UnitSeconds, "Average time watched per view.", everywhere},
+-	{"reposts", UnitCount, "Reposts (Instagram).", []Platform{Instagram}},
+-	{"completion_percent", UnitPercent, "Share of views watched to the end (TikTok: watched full video).", []Platform{TikTok}},
+-	{"explicit_project_question_authors", UnitCount, "People who asked about the projects, counted by hand.", everywhere},
+-	{"thumbnail_impressions", UnitCount, "YouTube registered thumbnail impressions.", []Platform{YouTube}},
+-	{"thumbnail_ctr_percent", UnitPercent, "YouTube thumbnail click-through rate on registered impressions.", []Platform{YouTube}},
+-	{"watch_time_from_thumbnail_impressions_hours", UnitHours, "YouTube watch time from thumbnail impressions.", []Platform{YouTube}},
+-	{"shown_in_feed", UnitCount, "Times YouTube showed the Short in the Shorts feed.", []Platform{YouTube}},
+-	{"stayed_to_watch_percent", UnitPercent, "Share of feed showings that stayed to watch rather than swiping away (YouTube).", []Platform{YouTube}},
+-	{"average_percentage_viewed", UnitPercent, "YouTube average percentage of the Short viewed.", []Platform{YouTube}},
++	{"views", UnitCount, "Views as the platform counts them. YouTube counts every start or replay of a Short.", everywhere, nil},
++	{"engaged_views", UnitCount, "YouTube engaged views: views by the older counting method, without replays.", []Platform{YouTube}, nil},
++	{"accounts_reached", UnitCount, "Accounts the Post reached, as estimated by the platform.", []Platform{TikTok, Instagram}, nil},
++	{"likes", UnitCount, "Likes.", everywhere, nil},
++	{"comments", UnitCount, "Comments.", everywhere, nil},
++	{"shares", UnitCount, "Shares. YouTube gives these only as daily totals.", everywhere, nil},
++	{"saves", UnitCount, "Saves (TikTok favorites, Instagram saved).", []Platform{TikTok, Instagram}, nil},
++	{"profile_visits_attributed", UnitCount, "Profile visits the platform credits to this Post. Instagram: the Profile visits row under Profile activity in the Reel's web View insights, when shown; never the Profile activity total.", []Platform{TikTok, Instagram}, nil},
++	{"follows_attributed", UnitCount, "Follows or subscribers the platform credits to this Post. Instagram shows it in the app only.", everywhere, nil},
++	{"average_watch_seconds", UnitSeconds, "Average time watched per view.", everywhere, nil},
++	{"reposts", UnitCount, "Reposts (Instagram).", []Platform{Instagram}, nil},
++	{"completion_percent", UnitPercent, "Share of views watched to the end (TikTok: watched full video).", []Platform{TikTok}, nil},
++	{"explicit_project_question_authors", UnitCount, "People who asked about the projects, counted by hand.", everywhere, nil},
++	{"thumbnail_impressions", UnitCount, "YouTube registered thumbnail impressions.", []Platform{YouTube}, nil},
++	{"thumbnail_ctr_percent", UnitPercent, "YouTube thumbnail click-through rate on registered impressions.", []Platform{YouTube}, nil},
++	{"watch_time_from_thumbnail_impressions_hours", UnitHours, "YouTube watch time from thumbnail impressions.", []Platform{YouTube}, nil},
++	{"shown_in_feed", UnitCount, "Times YouTube showed the Short in the Shorts feed.", []Platform{YouTube}, nil},
++	{"stayed_to_watch_percent", UnitPercent, "Share of feed showings that stayed to watch rather than swiping away (YouTube).", []Platform{YouTube}, nil},
++	{"average_percentage_viewed", UnitPercent, "YouTube average percentage of the Short viewed.", []Platform{YouTube}, nil},
++	{"peak_concurrent_viewers", UnitCount, "YouTube peak concurrent viewers of a live stream: the highest of its per-minute peaks. Co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
++	{"average_concurrent_viewers", UnitCount, "Mean of YouTube's per-minute average concurrent viewers over a live stream, each minute weighted the same. Not YouTube's own whole-stream average, which the API does not return. Co-viewers included from 2026-11-16. Live Posts only.", []Platform{YouTube}, []PostType{Live}},
+ }
+ 
+ func Metrics() []MetricInfo { return metrics }
+@@ -164,6 +170,30 @@ func ParseMetric(s string) (Metric, error) {
+ 	return "", fmt.Errorf("unknown metric %q", s)
+ }
+ 
++// Has reports whether the Post can have the metric: its Platform has it, and
++// its type is one the metric is limited to, or not yet known.
++func (p Post) Has(m Metric) bool {
++	if !p.Platform.Has(m) {
++		return false
++	}
++	types := typesOf(m)
++	return len(types) == 0 || p.Type == "" || slices.Contains(types, p.Type)
++}
++
++// TypeLimited reports whether only some Post types have the metric, such as
++// a live stream's concurrent viewers. Such a number never stands in for a
++// Check-in's read.
++func TypeLimited(m Metric) bool { return len(typesOf(m)) > 0 }
++
++func typesOf(m Metric) []PostType {
++	for _, info := range metrics {
++		if info.Name == m {
++			return info.Types
++		}
++	}
++	return nil
++}
++
+ func (p Platform) Has(m Metric) bool {
+ 	for _, info := range metrics {
+ 		if info.Name == m {
+@@ -321,7 +351,7 @@ func Observe(post Post, numbers []Number) []Observation {
+ 			o := Observation{Post: post.ID, CheckIn: c, Metric: m, Due: due}
+ 			if best := firstWithin(numbers, post.ID, m, origin, c); best != nil {
+ 				o.Status, o.Number = Read, best
+-			} else if post.Platform.Has(m) {
++			} else if post.Has(m) {
+ 				o.Status = NotYetRead
+ 			} else {
+ 				o.Status = NotOnPlatform
+diff --git a/internal/content/live_test.go b/internal/content/live_test.go
+new file mode 100644
+index 0000000..a481c69
+--- /dev/null
++++ b/internal/content/live_test.go
+@@ -0,0 +1,47 @@
++package content
++
++import "testing"
++
++func TestLiveOnlyMetrics(t *testing.T) {
++	live := []Metric{"peak_concurrent_viewers", "average_concurrent_viewers"}
++	for _, tc := range []struct {
++		name string
++		post Post
++		want Status
++	}{
++		{"a live Post has them", Post{ID: "a-youtube", Platform: YouTube, Type: Live, Published: &published}, NotYetRead},
++		{"a Post of unknown type may have them", Post{ID: "b-youtube", Platform: YouTube, Published: &published}, NotYetRead},
++		{"a Short has none", Post{ID: "c-youtube", Platform: YouTube, Type: Short, Published: &published}, NotOnPlatform},
++		{"a long-form video has none", Post{ID: "d-youtube", Platform: YouTube, Type: LongForm, Published: &published}, NotOnPlatform},
++		{"TikTok has none", Post{ID: "e-tiktok", Platform: TikTok, Type: Live, Published: &published}, NotOnPlatform},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			obs := Observe(tc.post, nil)
++			for _, m := range live {
++				if o := find(t, obs, "7d", m); o.Status != tc.want || o.Number != nil {
++					t.Errorf("7d %s = %+v, want %s", m, o, tc.want)
++				}
++			}
++		})
++	}
++
++	t.Run("a number read for a live Post is observed", func(t *testing.T) {
++		post := Post{ID: "a-youtube", Platform: YouTube, Type: Live, Published: &published}
++		n := Number{Post: post.ID, Metric: "peak_concurrent_viewers", Value: 41, Kind: Daily, Source: API, ReadAt: at(200), AsOf: at(180)}
++		if o := find(t, Observe(post, []Number{n}), "7d", "peak_concurrent_viewers"); o.Status != Read || o.Number.Value != 41 {
++			t.Fatalf("7d peak = %+v, want 41", o)
++		}
++	})
++
++	t.Run("the catalog names the type", func(t *testing.T) {
++		for _, m := range Metrics() {
++			want := []PostType(nil)
++			if m.Name == live[0] || m.Name == live[1] {
++				want = []PostType{Live}
++			}
++			if len(m.Types) != len(want) || (len(want) == 1 && m.Types[0] != want[0]) {
++				t.Errorf("%s types %v, want %v", m.Name, m.Types, want)
++			}
++		}
++	})
++}
+diff --git a/internal/fakeyoutube/live_test.go b/internal/fakeyoutube/live_test.go
+new file mode 100644
+index 0000000..92f2713
+--- /dev/null
++++ b/internal/fakeyoutube/live_test.go
+@@ -0,0 +1,89 @@
++package fakeyoutube
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/url"
++	"testing"
++	"time"
++)
++
++func TestConcurrentsFailWithoutPosition(t *testing.T) {
++	s := Start("../../testdata/pass/youtube", func() time.Time { return time.Date(2026, 1, 20, 12, 0, 0, 0, time.UTC) })
++	defer s.Close()
++	res, err := http.PostForm(s.TokenURL(), url.Values{"client_id": {ClientID}, "client_secret": {ClientSecret}, "grant_type": {"refresh_token"}, "refresh_token": {RefreshToken}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	var tok struct {
++		AccessToken string `json:"access_token"`
++	}
++	err = json.NewDecoder(res.Body).Decode(&tok)
++	_ = res.Body.Close()
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, c := range []struct {
++		dims   string
++		status int
++		rows   int
++	}{
++		{"", http.StatusInternalServerError, 0},
++		{"livestreamPosition", http.StatusOK, 10},
++	} {
++		q := url.Values{"ids": {"channel==MINE"}, "startDate": {"2026-01-07"}, "endDate": {"2026-01-14"},
++			"metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==Live0000003"}}
++		if c.dims != "" {
++			q.Set("dimensions", c.dims)
++		}
++		req, err := http.NewRequest(http.MethodGet, s.AnalyticsURL()+"/reports?"+q.Encode(), nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
++		res, err := http.DefaultClient.Do(req)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var report struct{ Rows [][]any }
++		_ = json.NewDecoder(res.Body).Decode(&report)
++		_ = res.Body.Close()
++		if res.StatusCode != c.status || len(report.Rows) != c.rows {
++			t.Errorf("dimensions %q: HTTP %d with %d rows, want %d with %d, as Google answered on a real run", c.dims, res.StatusCode, len(report.Rows), c.status, c.rows)
++		}
++	}
++}
++
++func TestDocumentedConcurrents(t *testing.T) {
++	query := func(kv ...string) url.Values {
++		q := url.Values{"ids": {"channel==MINE"}, "startDate": {"2026-01-07"}, "endDate": {"2026-01-14"}}
++		for i := 0; i < len(kv); i += 2 {
++			q.Set(kv[i], kv[i+1])
++		}
++		return q
++	}
++	both := "averageConcurrentViewers,peakConcurrentViewers"
++	for _, c := range []struct {
++		name string
++		q    url.Values
++		ok   bool
++	}{
++		{"one live video's concurrents", query("metrics", both, "filters", "video==abc"), true},
++		{"by stream position", query("dimensions", "livestreamPosition", "metrics", "peakConcurrentViewers", "filters", "video==abc"), true},
++		{"without a video", query("metrics", both), false},
++		{"for two videos", query("metrics", both, "filters", "video==abc,def"), false},
++		{"with views", query("metrics", "views,peakConcurrentViewers", "filters", "video==abc"), false},
++		{"by day", query("dimensions", "day", "metrics", both, "filters", "video==abc"), false},
++		{"by type", query("dimensions", "creatorContentType", "metrics", both, "filters", "video==abc"), false},
++		{"live or on demand", query("metrics", both, "filters", "video==abc;liveOrOnDemand==LIVE"), false},
++		{"sorted", query("metrics", both, "filters", "video==abc", "sort", "-peakConcurrentViewers"), false},
++		{"with maxResults", query("metrics", both, "filters", "video==abc", "maxResults", "5"), false},
++		{"by country instead of video", query("metrics", both, "filters", "country==US"), false},
++		{"with no video id", query("metrics", both, "filters", "video=="), false},
++		{"the same metric twice", query("metrics", "peakConcurrentViewers,peakConcurrentViewers", "filters", "video==abc"), false},
++	} {
++		if err := documented(c.q); (err == nil) != c.ok {
++			t.Errorf("%s: documented says %v, want ok=%v", c.name, err, c.ok)
++		}
++	}
++}
+diff --git a/internal/fakeyoutube/server.go b/internal/fakeyoutube/server.go
+index 11a03ac..92a0dce 100644
+--- a/internal/fakeyoutube/server.go
++++ b/internal/fakeyoutube/server.go
+@@ -9,7 +9,12 @@
+ // creatorContentType and views rows, served one video at a time for
+ // dimensions=creatorContentType&filters=video==<id>, with the type in the
+ // camelCase Google returns (shorts, videoOnDemand, liveStream) and empty rows
+-// for a video with no views. The server answers as of
++// for a video with no views. live-<id>.json is one live stream's Concurrent
++// viewers report: livestreamPosition (seconds into the stream, one row per
++// minute), averageConcurrentViewers and peakConcurrentViewers; a missing file
++// answers with no rows. Asked without livestreamPosition, which the docs
++// allow, it answers HTTP 500 "An internal error has occurred.", as Google did
++// on every real run. The server answers as of
+ // the clock it is given: uploads published later are left out, and Analytics
+ // rows stop ProcessedLag days before today (Pacific), as the real data
+ // arrives 2 to 3 days late. A report query must match a channel report
+@@ -22,7 +27,8 @@
+ //
+ // An optional fake.json holds {"refresh": "revoked"} to make every token
+ // refresh fail with invalid_grant, and {"unsupported": ["<dimensions>"]} to
+-// refuse the reports with those dimensions.
++// refuse the reports with those dimensions, and {"fail": ["<fixture>"]} to
++// answer the report served from that fixture file with HTTP 500.
+ package fakeyoutube
+ 
+ import (
+@@ -266,10 +272,19 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
+ 		name = "channel-days.json"
+ 	case dims == "day" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
+ 		name = "video-days-" + strings.TrimPrefix(filters, "video==") + ".json"
++	case dims == "" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
++		apiError(w, http.StatusInternalServerError, "internalError", "An internal error has occurred.")
++		return
++	case dims == "livestreamPosition" && strings.HasPrefix(filters, "video==") && !strings.Contains(filters, ","):
++		name = "live-" + strings.TrimPrefix(filters, "video==") + ".json"
+ 	default:
+ 		apiError(w, http.StatusBadRequest, "badRequest", "The query is not supported.")
+ 		return
+ 	}
++	if slices.Contains(f.Fail, name) {
++		apiError(w, http.StatusInternalServerError, "internalError", "An internal error has occurred.")
++		return
++	}
+ 	columns := append(strings.Split(q.Get("dimensions"), ","), strings.Split(q.Get("metrics"), ",")...)
+ 	var fixture struct {
+ 		Kind          string           `json:"kind"`
+@@ -306,7 +321,7 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
+ 		if types && row[0] != video {
+ 			continue
+ 		}
+-		if day, _ := row[0].(string); !types && (day < q.Get("startDate") || day > last) {
++		if day, _ := row[0].(string); columns[0] == "day" && (day < q.Get("startDate") || day > last) {
+ 			continue
+ 		}
+ 		out := make([]any, len(columns))
+@@ -330,17 +345,20 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
+ type fakeConfig struct {
+ 	Refresh     string   `json:"refresh"`
+ 	Unsupported []string `json:"unsupported"`
++	Fail        []string `json:"fail"`
+ }
+ 
+ var (
+ 	activityMetrics = []string{"engagedViews", "views", "redViews", "comments", "likes", "dislikes", "videosAddedToPlaylists",
+ 		"videosRemovedFromPlaylists", "shares", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration",
+ 		"averageViewPercentage", "subscribersGained", "subscribersLost"}
+-	playbackMetrics = []string{"engagedViews", "views", "redViews", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration", "averageViewPercentage"}
+-	playbackDims    = []string{"creatorContentType", "liveOrOnDemand", "subscribedStatus", "youtubeProduct"}
+-	topSorts        = []string{"-views", "-redViews", "-estimatedMinutesWatched", "-estimatedRedMinutesWatched", "-subscribersGained", "-subscribersLost"}
+-	regionFilters   = []string{"country", "province", "continent", "subContinent"}
+-	known           = []string{"ids", "startDate", "endDate", "dimensions", "metrics", "filters", "sort", "maxResults"}
++	playbackMetrics   = []string{"engagedViews", "views", "redViews", "estimatedMinutesWatched", "estimatedRedMinutesWatched", "averageViewDuration", "averageViewPercentage"}
++	playbackDims      = []string{"creatorContentType", "liveOrOnDemand", "subscribedStatus", "youtubeProduct"}
++	concurrentDims    = []string{"", "livestreamPosition"}
++	concurrentMetrics = []string{"averageConcurrentViewers", "peakConcurrentViewers"}
++	topSorts          = []string{"-views", "-redViews", "-estimatedMinutesWatched", "-estimatedRedMinutesWatched", "-subscribersGained", "-subscribersLost"}
++	regionFilters     = []string{"country", "province", "continent", "subContinent"}
++	known             = []string{"ids", "startDate", "endDate", "dimensions", "metrics", "filters", "sort", "maxResults"}
+ )
+ 
+ func documented(q url.Values) error {
+@@ -356,10 +374,16 @@ func documented(q url.Values) error {
+ 		return fmt.Errorf("startDate, endDate and metrics are required")
+ 	}
+ 	metrics := strings.Split(q.Get("metrics"), ",")
++	if len(slices.Compact(slices.Sorted(slices.Values(metrics)))) != len(metrics) {
++		return fmt.Errorf("metrics %s names one twice", q.Get("metrics"))
++	}
+ 	var filters []string
+ 	if q.Get("filters") != "" {
+ 		for _, f := range strings.Split(q.Get("filters"), ";") {
+-			name, _, _ := strings.Cut(f, "==")
++			name, value, _ := strings.Cut(f, "==")
++			if value == "" {
++				return fmt.Errorf("filter %s has no value", name)
++			}
+ 			filters = append(filters, name)
+ 		}
+ 	}
+@@ -405,6 +429,10 @@ func documented(q url.Values) error {
+ 		if len(filters) > 1 || err != nil || maxResults < 1 || maxResults > 200 || !slices.Contains(topSorts, q.Get("sort")) {
+ 			return fmt.Errorf("a top videos report needs one documented sort and maxResults of 200 or less")
+ 		}
++	case len(dims) == 1 && slices.Contains(concurrentDims, dims[0]) && only(metrics, concurrentMetrics):
++		if len(filters) != 1 || filters[0] != "video" || strings.Contains(q.Get("filters"), ",") || q.Get("sort") != "" || q.Get("maxResults") != "" {
++			return fmt.Errorf("a concurrent viewers report takes one video filter and no sort or maxResults")
++		}
+ 	case only(dims, playbackDims):
+ 		regions, items := 0, 0
+ 		for _, f := range filters {
+diff --git a/internal/pass/pass.go b/internal/pass/pass.go
+index 8d625a5..e1a825a 100644
+--- a/internal/pass/pass.go
++++ b/internal/pass/pass.go
+@@ -350,7 +350,7 @@ func DueReads(set raw.Set, platforms []content.Platform, now time.Time) []Due {
+ func served(obs []content.Observation, c content.CheckIn) bool {
+ 	missing := false
+ 	for _, o := range obs {
+-		if o.CheckIn.Name != c.Name {
++		if o.CheckIn.Name != c.Name || content.TypeLimited(o.Metric) {
+ 			continue
+ 		}
+ 		if o.Status == content.Read && o.Number.Source != content.Manual {
+diff --git a/internal/pass/typelimited_test.go b/internal/pass/typelimited_test.go
+new file mode 100644
+index 0000000..e5bb05e
+--- /dev/null
++++ b/internal/pass/typelimited_test.go
+@@ -0,0 +1,34 @@
++package pass_test
++
++import (
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++	"github.com/darrelldoesdevops/content-analytics/internal/pass"
++	"github.com/darrelldoesdevops/content-analytics/internal/raw"
++)
++
++func TestTypeLimitedNumbersDoNotServeACheckIn(t *testing.T) {
++	published := time.Date(2026, 1, 5, 17, 0, 0, 0, content.Pacific)
++	post := content.Post{ID: "yt-L1-youtube", Piece: "yt-L1", Platform: content.YouTube, Type: content.Live, URL: "https://www.youtube.com/watch?v=Live0000001", Published: &published}
++	now := published.Add(8 * 24 * time.Hour)
++	read := func(m content.Metric) raw.Read {
++		var n content.Numbers
++		n.Set(m, 40)
++		return raw.Read{Post: post.ID, ReadAt: now, AsOf: now.Add(-time.Hour), Kind: content.Daily, Source: content.API, Numbers: n}
++	}
++	for _, c := range []struct {
++		metric content.Metric
++		want   string
++	}{
++		{"peak_concurrent_viewers", "yt-L1-youtube 7d"},
++		{"views", ""},
++	} {
++		set := raw.Set{Posts: []content.Post{post}, Reads: []raw.Read{read(c.metric)}}
++		if got := strings.Join(dueNames(pass.DueReads(set, content.Platforms, now)), ","); got != c.want {
++			t.Errorf("after a read of %s alone, due %q, want %q", c.metric, got, c.want)
++		}
++	}
++}
+diff --git a/internal/store/migrations.sum b/internal/store/migrations.sum
+index 5d40433..a411d3e 100644
+--- a/internal/store/migrations.sum
++++ b/internal/store/migrations.sum
+@@ -4,3 +4,4 @@ c459fe3206bc299b3660bb9379c311810a7144825fbf98cd7600b66ea6a2f638  migrations/202
+ 8e608419708b250e419214e33e274a0b892ee7b92a42d9b91810ac85d0e67d1a  migrations/20261202T0148-baseline-types.sql
+ 0dee8db2b9916a35356c25ca41e55643d1f9797850f8d8f97f251c6c397be19e  migrations/20261202T0153-post-links.sql
+ af402a525ef1d12ee641ca60b989cb6657180c14935fdea3fea4c8c78b65fd6c  migrations/20261202T0520-cta-delivery.sql
++d9eb0d7ae7da15ffd02f86f0c6400f54cbb4d88d85d3cc294f6ee18c83177240  migrations/20261202T0730-metric-types.sql
+diff --git a/internal/store/migrations/20261202T0730-metric-types.sql b/internal/store/migrations/20261202T0730-metric-types.sql
+new file mode 100644
+index 0000000..048c4cd
+--- /dev/null
++++ b/internal/store/migrations/20261202T0730-metric-types.sql
+@@ -0,0 +1 @@
++ALTER TABLE metrics ADD COLUMN post_types TEXT CHECK (json_valid(post_types));
+diff --git a/internal/store/posttype.go b/internal/store/posttype.go
+index faeb801..45d1f8b 100644
+--- a/internal/store/posttype.go
++++ b/internal/store/posttype.go
+@@ -25,3 +25,22 @@ func TypedListings(db *sql.DB, p content.Platform) (map[string]bool, error) {
+ 	}
+ 	return typed, rows.Err()
+ }
++
++// ListedTypes is the type the latest typed listing gave each listed key of a
++// Platform's Posts.
++func ListedTypes(db *sql.DB, p content.Platform) (map[string]content.PostType, error) {
++	rows, err := db.Query(`SELECT listed_key, post_type FROM listed_posts WHERE platform = ? AND post_type IS NOT NULL ORDER BY id`, string(p))
++	if err != nil {
++		return nil, err
++	}
++	defer func() { _ = rows.Close() }()
++	types := map[string]content.PostType{}
++	for rows.Next() {
++		var key, typ string
++		if err := rows.Scan(&key, &typ); err != nil {
++			return nil, err
++		}
++		types[key] = content.PostType(typ)
++	}
++	return types, rows.Err()
++}
+diff --git a/internal/store/schema.go b/internal/store/schema.go
+index d91a339..1c7ffc9 100644
+--- a/internal/store/schema.go
++++ b/internal/store/schema.go
+@@ -33,6 +33,7 @@ var contract = []tableDoc{
+ 		{"name", "Metric name, as used in numbers.metric and observations.metric.", plain},
+ 		{"unit", "count, seconds, hours or percent (0-100).", plain},
+ 		{"meaning", "What the platform means by it.", plain},
++		{"post_types", "The only posts.post_type values that have the metric, for example [\"live\"]; a Post of another type has it as not_on_platform. NULL when every type has it.", content.UnitJSONArray},
+ 	}},
+ 	{"platform_metrics", "Which metrics exist on which Platform. A metric missing here does not exist on that Platform (status not_on_platform), which is different from not yet read.", []columnDoc{
+ 		{"platform", "youtube, tiktok or instagram.", plain},
+diff --git a/internal/store/store.go b/internal/store/store.go
+index dcf12e7..4b4d76b 100644
+--- a/internal/store/store.go
++++ b/internal/store/store.go
+@@ -17,6 +17,7 @@ package store
+ 
+ import (
+ 	"database/sql"
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"math"
+@@ -347,7 +348,15 @@ func loadCatalog(tx *sql.Tx) error {
+ 		}
+ 	}
+ 	for _, m := range content.Metrics() {
+-		if _, err := tx.Exec(`INSERT INTO metrics (name, unit, meaning) VALUES (?, ?, ?)`, string(m.Name), m.Unit.String(), m.Meaning); err != nil {
++		var types any
++		if len(m.Types) > 0 {
++			b, err := json.Marshal(m.Types)
++			if err != nil {
++				return err
++			}
++			types = string(b)
++		}
++		if _, err := tx.Exec(`INSERT INTO metrics (name, unit, meaning, post_types) VALUES (?, ?, ?, ?)`, string(m.Name), m.Unit.String(), m.Meaning, types); err != nil {
+ 			return err
+ 		}
+ 		for _, p := range m.On {
+diff --git a/internal/youtube/addconcurrents_test.go b/internal/youtube/addconcurrents_test.go
+new file mode 100644
+index 0000000..360d7f6
+--- /dev/null
++++ b/internal/youtube/addconcurrents_test.go
+@@ -0,0 +1,38 @@
++package youtube
++
++import (
++	"encoding/json"
++	"testing"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++	"github.com/darrelldoesdevops/content-analytics/internal/raw"
++)
++
++func TestConcurrentsJoinOnlyTheirOwnVideo(t *testing.T) {
++	at := time.Date(2026, 1, 20, 9, 0, 0, 0, content.Pacific)
++	asOf := time.Date(2026, 1, 15, 0, 0, 0, 0, content.Pacific)
++	var views content.Numbers
++	views.Set("views", 700)
++	other := raw.Read{URL: WatchURL("Othr0000009"), AsOf: asOf, Kind: content.Daily, Source: content.API, Numbers: views}
++	live := history{Video: "Live0000003", PublishedAt: "2026-01-08T03:00:00Z", Report: json.RawMessage(
++		`{"columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[[0,31,57]]}`)}
++
++	reads, err := addConcurrents([]raw.Read{other}, live, at, "raw/youtube/x.json", "2026-01-17")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(reads) != 2 || reads[0].Numbers.Len() != 1 {
++		t.Fatalf("reads %+v: the concurrents went onto another video's read", reads)
++	}
++	if v, ok := reads[1].Numbers.Get("peak_concurrent_viewers"); reads[1].URL != WatchURL("Live0000003") || !ok || v != 57 {
++		t.Fatalf("live read %+v", reads[1])
++	}
++
++	if reads, err := addConcurrents(nil, live, at, "raw/youtube/x.json", "2026-01-14"); err != nil || len(reads) != 1 {
++		t.Fatalf("reads %+v (%v): the 7d day, Jan 14, has arrived", reads, err)
++	}
++	if reads, err := addConcurrents(nil, live, at, "raw/youtube/x.json", "2026-01-13"); err != nil || len(reads) != 0 {
++		t.Fatalf("reads %+v (%v): the 7d day has not arrived, so the concurrents must wait", reads, err)
++	}
++}
+diff --git a/internal/youtube/concurrents_test.go b/internal/youtube/concurrents_test.go
+new file mode 100644
+index 0000000..9e77580
+--- /dev/null
++++ b/internal/youtube/concurrents_test.go
+@@ -0,0 +1,39 @@
++package youtube
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++)
++
++func TestConcurrentsMissingStaysMissing(t *testing.T) {
++	headers := `"columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}]`
++	for _, c := range []struct {
++		name, body, want, missing string
++	}{
++		{"one minute", `{` + headers + `,"rows":[[0,31,57]]}`, "average_concurrent_viewers=31 peak_concurrent_viewers=57", ""},
++		{"the max peak and the mean of the minutes' averages, not the first minute", `{` + headers + `,"rows":[[0,1,2],[60,4,9],[120,2,5]]}`, "average_concurrent_viewers=2.33 peak_concurrent_viewers=9", ""},
++		{"no rows", `{` + headers + `,"rows":[]}`, "", "Google sent no minutes"},
++		{"no rows key", `{` + headers + `}`, "", "Google sent no minutes"},
++		{"no average column", `{"columnHeaders":[{"name":"livestreamPosition"},{"name":"peakConcurrentViewers"}],"rows":[[0,57]]}`, "peak_concurrent_viewers=57", "averageConcurrentViewers is not in the report"},
++		{"a null average in one minute", `{` + headers + `,"rows":[[0,3,5],[60,null,57]]}`, "peak_concurrent_viewers=57", "averageConcurrentViewers is not a number in every minute"},
++		{"a text peak", `{` + headers + `,"rows":[[0,31,"many"]]}`, "average_concurrent_viewers=31", "peakConcurrentViewers is not a number in every minute"},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			n, missing, err := concurrents([]byte(c.body))
++			if err != nil {
++				t.Fatal(err)
++			}
++			var got []string
++			for m, v := range n.All() {
++				got = append(got, fmt.Sprintf("%s=%v", m, v))
++			}
++			if strings.Join(got, " ") != c.want {
++				t.Fatalf("numbers %v, want %q: a missing number must have no value, never 0", got, c.want)
++			}
++			if strings.Join(missing, "; ") != c.missing {
++				t.Fatalf("missing %q, want %q", missing, c.missing)
++			}
++		})
++	}
++}
+diff --git a/internal/youtube/live_28d_test.go b/internal/youtube/live_28d_test.go
+new file mode 100644
+index 0000000..b1bc2fc
+--- /dev/null
++++ b/internal/youtube/live_28d_test.go
+@@ -0,0 +1,124 @@
++package youtube_test
++
++import (
++	"bytes"
++	"encoding/json"
++	"io"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++	"github.com/darrelldoesdevops/content-analytics/internal/runs"
++	"github.com/darrelldoesdevops/content-analytics/internal/youtube"
++)
++
++func throughFebruary(t *testing.T) string {
++	t.Helper()
++	b, err := os.ReadFile(filepath.Join(fixtures, "channel-days.json"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	var report map[string]any
++	if err := json.Unmarshal(b, &report); err != nil {
++		t.Fatal(err)
++	}
++	rows, _ := report["rows"].([]any)
++	for d := time.Date(2026, 1, 21, 0, 0, 0, 0, time.UTC); !d.After(time.Date(2026, 2, 20, 0, 0, 0, 0, time.UTC)); d = d.AddDate(0, 0, 1) {
++		rows = append(rows, []any{d.Format(time.DateOnly), 100, 150, 2, 1})
++	}
++	report["rows"] = rows
++	out, err := json.Marshal(report)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return fixturesWith(t, map[string]string{"channel-days.json": string(out)})
++}
++
++func pacific(month time.Month, day int) time.Time {
++	return time.Date(2026, month, day, 9, 0, 0, 0, content.Pacific)
++}
++
++func TestConcurrentsNeverStandInForThePoll(t *testing.T) {
++	dir := throughFebruary(t)
++	w := newWorld(t, dir)
++	for _, day := range []int{10, 15, 20} {
++		w.pass(t, pacific(time.January, day))
++	}
++	if err := os.WriteFile(filepath.Join(dir, "fake.json"), []byte(`{"fail": ["video-days-Live0000003.json"]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	if s := w.pass(t, pacific(time.February, 8)); len(s.Due) != 1 {
++		t.Fatalf("Feb 8 pass %+v: a read of concurrents alone stood in for the 28d poll", s)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "28d", "likes"); !o.is(33, "poll", "") {
++		t.Fatalf("28d likes %+v", o)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "28d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-02-05T08:00:00Z") {
++		t.Fatalf("28d peak %+v", o)
++	}
++}
++
++func TestConcurrentsAt28d(t *testing.T) {
++	w := newWorld(t, throughFebruary(t))
++	w.pass(t, pacific(time.January, 10))
++	w.pass(t, pacific(time.February, 8))
++	want := "average_concurrent_viewers 31 2026-02-05T08:00:00Z|peak_concurrent_viewers 57 2026-02-05T08:00:00Z"
++	if got := strings.Join(w.concurrentNumbers(t), "|"); got != want {
++		t.Fatalf("concurrent numbers %s, want only the 28d Check-in's: %s", got, want)
++	}
++}
++
++func TestConcurrentsWaitWhileNoDayHasArrived(t *testing.T) {
++	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": ["day"]}`}))
++	w.pass(t, firstPass)
++	if s := w.pass(t, secondPass); s.Status != runs.Read {
++		t.Fatalf("second pass %+v", s)
++	}
++	if got := w.concurrentNumbers(t); len(got) != 0 {
++		t.Fatalf("stored %v though the account report, which says which days arrived, was refused", got)
++	}
++}
++
++func TestNoMinutesAndNoHistoryKeepTheRest(t *testing.T) {
++	w := newWorld(t, fixturesWith(t, map[string]string{
++		"fake.json":             `{"fail": ["video-days-Live0000003.json"]}`,
++		"live-Live0000003.json": `{"kind":"youtubeAnalytics#resultTable","columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[]}`,
++	}))
++	w.pass(t, firstPass)
++	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads == 0 {
++		t.Fatalf("second pass %+v: an empty concurrents report must not spoil the response", s)
++	}
++	if got := w.concurrentNumbers(t); len(got) != 0 {
++		t.Fatalf("stored %v from a report with no minutes", got)
++	}
++}
++
++func TestFirstPassReadsConcurrents(t *testing.T) {
++	w := newWorld(t, fixtures)
++	w.pass(t, secondPass)
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-01-15T08:00:00Z") {
++		t.Fatalf("a Post typed live in this same pass got no concurrents: %+v", o)
++	}
++}
++
++type unauthorizedConcurrents struct{ next http.RoundTripper }
++
++func (u unauthorizedConcurrents) RoundTrip(r *http.Request) (*http.Response, error) {
++	if !strings.Contains(r.URL.RawQuery, "ConcurrentViewers") {
++		return u.next.RoundTrip(r)
++	}
++	body := `{"error":{"code":401,"message":"Request had invalid authentication credentials."}}`
++	return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewBufferString(body)), Request: r}, nil
++}
++
++func TestUnauthorizedConcurrentsSkipYouTube(t *testing.T) {
++	w := newWorld(t, fixtures)
++	w.collector.HTTP = &http.Client{Transport: unauthorizedConcurrents{http.DefaultTransport}}
++	if s := w.pass(t, secondPass); s.Status != runs.Skipped || s.Reason != youtube.LogInAgain {
++		t.Fatalf("pass %+v, want YouTube skipped with %q", s, youtube.LogInAgain)
++	}
++}
+diff --git a/internal/youtube/live_failures_test.go b/internal/youtube/live_failures_test.go
+new file mode 100644
+index 0000000..24c90a2
+--- /dev/null
++++ b/internal/youtube/live_failures_test.go
+@@ -0,0 +1,120 @@
++package youtube_test
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/runs"
++)
++
++func fixturesWith(t *testing.T, files map[string]string) string {
++	t.Helper()
++	dir := t.TempDir()
++	if err := os.CopyFS(dir, os.DirFS(fixtures)); err != nil {
++		t.Fatal(err)
++	}
++	for name, body := range files {
++		var err error
++		if body == "" {
++			err = os.Remove(filepath.Join(dir, name))
++		} else {
++			err = os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)
++		}
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	return dir
++}
++
++func (w *world) concurrentNumbers(t *testing.T) []string {
++	t.Helper()
++	rows, err := w.db.Query(`SELECT n.metric, n.value, r.as_of FROM raw_read_numbers n JOIN raw_reads r ON r.id = n.read_id WHERE n.metric LIKE '%concurrent%' ORDER BY 1, 3`)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = rows.Close() }()
++	var out []string
++	for rows.Next() {
++		var metric, value, asOf string
++		if err := rows.Scan(&metric, &value, &asOf); err != nil {
++			t.Fatal(err)
++		}
++		out = append(out, metric+" "+value+" "+asOf)
++	}
++	return out
++}
++
++func TestNullConcurrentLeavesOnlyItselfMissing(t *testing.T) {
++	w := newWorld(t, fixturesWith(t, map[string]string{"live-Live0000003.json": `{"kind":"youtubeAnalytics#resultTable","columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[[0,3,5],[60,null,57]]}`}))
++	w.pass(t, firstPass)
++	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads != 8 {
++		t.Fatalf("second pass %+v, want YouTube read with its 8 Raw reads", s)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-01-15T08:00:00Z") {
++		t.Fatalf("peak %+v", o)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "average_concurrent_viewers"); o.status != "not_yet_read" || o.value.Valid {
++		t.Fatalf("a null average must stay missing, got %+v", o)
++	}
++	if o := w.observation(t, "youtubeShrt0000004-youtube", "24h", "views"); !o.is(2000, "daily", "") {
++		t.Fatalf("another Post's views %+v", o)
++	}
++	if !strings.Contains(w.log.String(), "filters=video==Live0000003 failed, so its numbers are not read this pass: averageConcurrentViewers is not a number in every minute") {
++		t.Fatalf("log %q does not say why the average is missing", w.log.String())
++	}
++}
++
++func TestRefusedHistoryKeepsConcurrents(t *testing.T) {
++	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"fail": ["video-days-Live0000003.json"]}`}))
++	w.pass(t, firstPass)
++	w.pass(t, secondPass)
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-01-15T08:00:00Z") {
++		t.Fatalf("the refused daily history report dropped the concurrents: %+v", o)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "engaged_views"); o.status != "not_yet_read" {
++		t.Fatalf("engaged views came from a refused report: %+v", o)
++	}
++}
++
++func TestRefusedConcurrentsNameTheVideo(t *testing.T) {
++	w := newWorld(t, fixturesWith(t, map[string]string{"fake.json": `{"unsupported": ["livestreamPosition"]}`}))
++	w.pass(t, firstPass)
++	if s := w.pass(t, secondPass); s.Status != runs.Read || s.Reads != 8 {
++		t.Fatalf("second pass %+v", s)
++	}
++	const want = "the Analytics report dimensions=livestreamPosition metrics=averageConcurrentViewers,peakConcurrentViewers filters=video==Live0000003 failed"
++	if !strings.Contains(w.log.String(), want) {
++		t.Fatalf("log %q does not name the video", w.log.String())
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "views"); o.status != "read" {
++		t.Fatalf("a refused concurrents report dropped the daily views: %+v", o)
++	}
++}
++
++func TestNoConcurrentsReportStaysMissing(t *testing.T) {
++	w := newWorld(t, fixturesWith(t, map[string]string{"live-Live0000003.json": ""}))
++	w.pass(t, firstPass)
++	w.pass(t, secondPass)
++	if got := w.concurrentNumbers(t); len(got) != 0 {
++		t.Fatalf("an empty report stored %v, want no number", got)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); o.status != "not_yet_read" || o.value.Valid {
++		t.Fatalf("peak %+v", o)
++	}
++	if !strings.Contains(w.log.String(), "filters=video==Live0000003 failed, so its numbers are not read this pass: Google sent no minutes") {
++		t.Fatalf("log %q does not say why both numbers are missing", w.log.String())
++	}
++}
++
++func TestConcurrentsOnlyAtFullCheckIns(t *testing.T) {
++	w := newWorld(t, fixtures)
++	w.pass(t, firstPass)
++	w.pass(t, secondPass)
++	want := "average_concurrent_viewers 31 2026-01-15T08:00:00Z|peak_concurrent_viewers 57 2026-01-15T08:00:00Z"
++	if got := strings.Join(w.concurrentNumbers(t), "|"); got != want {
++		t.Fatalf("concurrent numbers %s, want only the 7d Check-in's: %s", got, want)
++	}
++}
+diff --git a/internal/youtube/live_poll_test.go b/internal/youtube/live_poll_test.go
+new file mode 100644
+index 0000000..52f26eb
+--- /dev/null
++++ b/internal/youtube/live_poll_test.go
+@@ -0,0 +1,62 @@
++package youtube_test
++
++import (
++	"bytes"
++	"io"
++	"net/http"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++)
++
++func TestConcurrentsDoNotStopThePoll(t *testing.T) {
++	w := newWorld(t, fixtures)
++	w.pass(t, firstPass)
++	for day := 15; day <= 17; day++ {
++		s := w.pass(t, time.Date(2026, 1, day, 9, 0, 0, 0, content.Pacific))
++		if day == 15 && len(s.Due) != 1 {
++			t.Fatalf("Jan 15 pass %+v, want Live0000003's 7d Check-in due for its poll", s)
++		}
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "likes"); !o.is(33, "poll", "") {
++		t.Fatalf("Live0000003 7d likes %+v: the concurrents read stopped the poll", o)
++	}
++	if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-01-15T08:00:00Z") {
++		t.Fatalf("Live0000003 7d peak %+v", o)
++	}
++}
++
++type brokenConcurrents struct {
++	next  http.RoundTripper
++	asked *[]string
++}
++
++func (b brokenConcurrents) RoundTrip(r *http.Request) (*http.Response, error) {
++	if !strings.Contains(r.URL.RawQuery, "ConcurrentViewers") {
++		return b.next.RoundTrip(r)
++	}
++	*b.asked = append(*b.asked, r.URL.Query().Get("startDate")+".."+r.URL.Query().Get("endDate"))
++	body := `{"kind":"youtubeAnalytics#resultTable","columnHeaders":[{"name":"livestreamPosition"},{"name":"averageConcurrentViewers"},{"name":"peakConcurrentViewers"}],"rows":[[0,3]]}`
++	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewBufferString(body)), Request: r}, nil
++}
++
++func TestBrokenConcurrentsReportKeepsTheRest(t *testing.T) {
++	w := newWorld(t, fixtures)
++	var asked []string
++	w.collector.HTTP = &http.Client{Transport: brokenConcurrents{http.DefaultTransport, &asked}}
++	w.pass(t, firstPass)
++	if s := w.pass(t, secondPass); s.Reads != 8 {
++		t.Fatalf("second pass %+v: a broken concurrents report must lose only its own numbers", s)
++	}
++	if strings.Join(asked, " ") != "2026-01-07..2026-01-14" {
++		t.Fatalf("asked for %v, want the publish day through the 7d Check-in's day", asked)
++	}
++	if !strings.Contains(w.log.String(), "filters=video==Live0000003 failed") {
++		t.Fatalf("log %q does not name the video", w.log.String())
++	}
++	if got := w.concurrentNumbers(t); len(got) != 0 {
++		t.Fatalf("a broken report stored %v", got)
++	}
++}
+diff --git a/internal/youtube/live_test.go b/internal/youtube/live_test.go
+new file mode 100644
+index 0000000..4dc08a4
+--- /dev/null
++++ b/internal/youtube/live_test.go
+@@ -0,0 +1,88 @@
++package youtube_test
++
++import (
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"slices"
++	"testing"
++)
++
++func TestLiveConcurrents(t *testing.T) {
++	w := newWorld(t, fixtures)
++	w.pass(t, firstPass)
++	w.pass(t, secondPass)
++
++	t.Run("a live Post gets its peak and average concurrent viewers with its 7d daily totals", func(t *testing.T) {
++		if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "peak_concurrent_viewers"); !o.is(57, "daily", "2026-01-15T08:00:00Z") {
++			t.Fatalf("Live0000003 7d peak %+v", o)
++		}
++		if o := w.observation(t, "youtubeLive0000003-youtube", "7d", "average_concurrent_viewers"); !o.is(31, "daily", "2026-01-15T08:00:00Z") {
++			t.Fatalf("Live0000003 7d average %+v", o)
++		}
++	})
++
++	t.Run("other Posts have them as not on platform, never 0", func(t *testing.T) {
++		for _, post := range []string{"youtubeLong0000002-youtube", "youtubeShrt0000001-youtube"} {
++			for _, m := range []string{"peak_concurrent_viewers", "average_concurrent_viewers"} {
++				if o := w.observation(t, post, "7d", m); o.status != "not_on_platform" || o.value.Valid {
++					t.Errorf("%s 7d %s %+v", post, m, o)
++				}
++			}
++		}
++		var zeros int
++		if err := w.db.QueryRow(`SELECT count(*) FROM raw_read_numbers WHERE metric LIKE '%concurrent%' AND value = 0`).Scan(&zeros); err != nil || zeros != 0 {
++			t.Fatalf("%d concurrent numbers stored as 0 (%v)", zeros, err)
++		}
++	})
++
++	t.Run("asks only for live Posts in the daily history window", func(t *testing.T) {
++		var asked []string
++		for _, rel := range archived(t, w.data, "list.json") {
++			b, err := os.ReadFile(filepath.Join(w.data, rel))
++			if err != nil {
++				t.Fatal(err)
++			}
++			var r struct {
++				Live []struct{ Video string } `json:"live"`
++			}
++			if err := json.Unmarshal(b, &r); err != nil {
++				t.Fatal(err)
++			}
++			for _, l := range r.Live {
++				asked = append(asked, l.Video)
++			}
++		}
++		if !slices.Equal(asked, []string{"Live0000003"}) {
++			t.Fatalf("asked for the concurrents of %v, want only Live0000003 on the second pass", asked)
++		}
++	})
++
++	t.Run("the metrics catalog names the type", func(t *testing.T) {
++		var types string
++		if err := w.db.QueryRow(`SELECT post_types FROM metrics WHERE name = 'peak_concurrent_viewers'`).Scan(&types); err != nil || types != `["live"]` {
++			t.Fatalf("post_types %q (%v)", types, err)
++		}
++		var none int
++		if err := w.db.QueryRow(`SELECT count(*) FROM metrics WHERE name = 'views' AND post_types IS NULL`).Scan(&none); err != nil || none != 1 {
++			t.Fatalf("views post_types is not NULL (%v)", err)
++		}
++	})
++}
++
++func archived(t *testing.T, data, name string) []string {
++	t.Helper()
++	found, err := filepath.Glob(filepath.Join(data, "raw", "youtube", "*", "*-"+name))
++	if err != nil {
++		t.Fatal(err)
++	}
++	var out []string
++	for _, f := range found {
++		rel, err := filepath.Rel(data, f)
++		if err != nil {
++			t.Fatal(err)
++		}
++		out = append(out, rel)
++	}
++	return out
++}
+diff --git a/internal/youtube/parse.go b/internal/youtube/parse.go
+index ad63f94..874cedc 100644
+--- a/internal/youtube/parse.go
++++ b/internal/youtube/parse.go
+@@ -4,7 +4,9 @@ import (
+ 	"bytes"
+ 	"encoding/json"
+ 	"fmt"
++	"maps"
+ 	"math"
++	"slices"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+@@ -20,6 +22,7 @@ type response struct {
+ 	Types    []typeReport      `json:"types,omitempty"`
+ 	Account  json.RawMessage   `json:"account,omitempty"`
+ 	History  []history         `json:"history,omitempty"`
++	Live     []history         `json:"live,omitempty"`
+ 	Polls    []json.RawMessage `json:"polls,omitempty"`
+ 	Failures []failure         `json:"failures,omitempty"`
+ }
+@@ -147,23 +150,8 @@ func Parse(b []byte, path string) (raw.Collected, error) {
+ 
+ 	types := map[string]content.PostType{}
+ 	for _, t := range r.Types {
+-		rep, err := reportIn(t.Report)
+-		if err != nil {
+-			return raw.Collected{}, err
+-		}
+-		ti, vi := rep.column("creatorContentType"), rep.column("views")
+-		if ti < 0 || vi < 0 {
+-			return raw.Collected{}, fmt.Errorf("the type report of %s lacks creatorContentType or views", t.Video)
+-		}
+-		most := -1.0
+-		for _, row := range rep.Rows {
+-			views, err := rep.number(row, vi)
+-			if err != nil {
+-				return raw.Collected{}, err
+-			}
+-			if views > most {
+-				most, types[t.Video] = views, postType(rep.text(row, ti))
+-			}
++		if types[t.Video], err = typeIn(t.Report); err != nil {
++			return raw.Collected{}, fmt.Errorf("the type report of %s: %w", t.Video, err)
+ 		}
+ 	}
+ 
+@@ -194,6 +182,11 @@ func Parse(b []byte, path string) (raw.Collected, error) {
+ 		}
+ 		c.Reads = append(c.Reads, reads...)
+ 	}
++	for _, l := range r.Live {
++		if c.Reads, err = addConcurrents(c.Reads, l, at, path, arrived); err != nil {
++			return raw.Collected{}, fmt.Errorf("the concurrent viewers of %s: %w", l.Video, err)
++		}
++	}
+ 
+ 	for _, body := range r.Polls {
+ 		reads, err := polls(body, at, path)
+@@ -223,6 +216,71 @@ var averaged = map[string]content.Metric{
+ 	"averageViewPercentage": "average_percentage_viewed",
+ }
+ 
++func typeIn(b json.RawMessage) (content.PostType, error) {
++	rep, err := reportIn(b)
++	if err != nil {
++		return "", err
++	}
++	ti, vi := rep.column("creatorContentType"), rep.column("views")
++	if ti < 0 || vi < 0 {
++		return "", fmt.Errorf("no creatorContentType or views column")
++	}
++	most, typ := -1.0, content.PostType("")
++	for _, row := range rep.Rows {
++		views, err := rep.number(row, vi)
++		if err != nil {
++			return "", err
++		}
++		if views > most {
++			most, typ = views, postType(rep.text(row, ti))
++		}
++	}
++	return typ, nil
++}
++
++var concurrentMetrics = map[string]content.Metric{
++	"peakConcurrentViewers":    "peak_concurrent_viewers",
++	"averageConcurrentViewers": "average_concurrent_viewers",
++}
++
++func concurrents(b json.RawMessage) (content.Numbers, []string, error) {
++	var n content.Numbers
++	rep, err := reportIn(b)
++	if err != nil {
++		return n, nil, err
++	}
++	if len(rep.Rows) == 0 {
++		return n, []string{"Google sent no minutes"}, nil
++	}
++	var missing []string
++	for _, name := range slices.Sorted(maps.Keys(concurrentMetrics)) {
++		col := rep.column(name)
++		if col < 0 {
++			missing = append(missing, name+" is not in the report")
++			continue
++		}
++		var sum, peak float64
++		read := true
++		for _, row := range rep.Rows {
++			v, err := rep.number(row, col)
++			if err != nil {
++				read = false
++				break
++			}
++			sum, peak = sum+v, max(peak, v)
++		}
++		switch {
++		case !read:
++			missing = append(missing, name+" is not a number in every minute")
++		case name == "peakConcurrentViewers":
++			n.Set(concurrentMetrics[name], peak)
++		default:
++			n.Set(concurrentMetrics[name], math.Round(sum/float64(len(rep.Rows))*100)/100)
++		}
++	}
++	return n, missing, nil
++}
++
+ func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, error) {
+ 	published, err := time.Parse(time.RFC3339, h.PublishedAt)
+ 	if err != nil {
+@@ -304,6 +362,37 @@ func dailyReads(h history, at time.Time, path, arrived string) ([]raw.Read, erro
+ 	return out, nil
+ }
+ 
++func addConcurrents(reads []raw.Read, l history, at time.Time, path, arrived string) ([]raw.Read, error) {
++	published, err := time.Parse(time.RFC3339, l.PublishedAt)
++	if err != nil {
++		return nil, fmt.Errorf("published_at: %w", err)
++	}
++	live, _, err := concurrents(l.Report)
++	if err != nil || live.Len() == 0 {
++		return reads, err
++	}
++	link := WatchURL(l.Video)
++	for _, c := range content.CheckIns {
++		through := throughDay(c.SpanFrom(published).Due)
++		asOf := content.EndOfDay(through)
++		if c.ViewsOnly || !inWindow(through, at) {
++			continue
++		}
++		i := slices.IndexFunc(reads, func(r raw.Read) bool { return r.URL == link && r.AsOf.Equal(asOf) })
++		if i < 0 {
++			if arrived == "" || date(through) > arrived {
++				continue
++			}
++			reads = append(reads, raw.Read{Path: path, URL: link, ReadAt: at, AsOf: asOf, Kind: content.Daily, Source: content.API})
++			i = len(reads) - 1
++		}
++		for metric, v := range live.All() {
++			reads[i].Numbers.Set(metric, v)
++		}
++	}
++	return reads, nil
++}
++
+ func lastDay(account json.RawMessage) (string, error) {
+ 	if len(account) == 0 {
+ 		return "", nil
+diff --git a/internal/youtube/youtube.go b/internal/youtube/youtube.go
+index 89fa4ef..5089a1c 100644
+--- a/internal/youtube/youtube.go
++++ b/internal/youtube/youtube.go
+@@ -9,8 +9,23 @@
+ //     developers.google.com/youtube/analytics/dimensions lists SHORTS,
+ //     VIDEO_ON_DEMAND and LIVE_STREAM, which the API returns as shorts,
+ //     videoOnDemand and liveStream, so either form is read); the account's
+-//     daily views, watch minutes and net subscribers; and the daily history of
+-//     every Post whose Check-in fell due in the last two weeks.
++//     daily views, watch minutes and net subscribers; the daily history of
++//     every Post whose Check-in fell due in the last two weeks; and, for each
++//     live Post whose 7d or 28d Check-in is among them, its peak and average
++//     concurrent viewers, from the "Concurrent viewers (for livestreams)"
++//     report (one video, metrics averageConcurrentViewers and
++//     peakConcurrentViewers), as of that Check-in's day. The report is asked
++//     by livestreamPosition, one row per minute of the stream: without that
++//     dimension Google answers HTTP 500, though the docs allow it. So the peak
++//     is the highest minute's peak, and the average is the mean of YouTube's
++//     per-minute averages, each minute weighted the same. It is not YouTube's
++//     own whole-stream average, which the API does not return. A minute that
++//     lacks a number leaves that number missing, and no minutes leave both
++//     missing; Log and the archived response say why. They join the
++//     Check-in's daily read, or, when its history report failed, wait until
++//     that day has arrived, as Analytics data comes 2 to 3 days late. Only
++//     live Posts have them (content.TypeLimited), so the pass never counts
++//     them as the Check-in's read, and the poll still runs.
+ //
+ // Each Analytics query is one documented channel report
+ // (developers.google.com/youtube/analytics/channel_reports). A report Google
+@@ -68,14 +83,15 @@ func init() { raw.RegisterParser(Source, Parse) }
+ // Collector reads one channel. The URLs default to Google's; tests and the
+ // verification build point them at a made-up server. Log gets one line per
+ // Analytics report that failed, naming its dimensions and metrics. Typed
+-// names the videos whose type is already known; nil asks for every video's.
++// gives the type of each video whose type is already known; nil asks for
++// every video's.
+ type Collector struct {
+ 	TokenURL     string
+ 	DataURL      string
+ 	AnalyticsURL string
+ 	HTTP         *http.Client
+ 	Log          io.Writer
+-	Typed        func() (map[string]bool, error)
++	Typed        func() (map[string]content.PostType, error)
+ 
+ 	root    string
+ 	access  string
+@@ -98,14 +114,14 @@ func New(root string) (*Collector, error) {
+ }
+ 
+ // TypedIn is a Typed that reads the store in dataDir.
+-func TypedIn(dataDir string) func() (map[string]bool, error) {
+-	return func() (map[string]bool, error) {
++func TypedIn(dataDir string) func() (map[string]content.PostType, error) {
++	return func() (map[string]content.PostType, error) {
+ 		db, err := store.Open(dataDir)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 		defer func() { _ = db.Close() }()
+-		return store.TypedListings(db, content.YouTube)
++		return store.ListedTypes(db, content.YouTube)
+ 	}
+ }
+ 
+@@ -155,14 +171,14 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
+ 	}
+ 
+ 	today := dayOf(now)
+-	typed := map[string]bool{}
++	typed := map[string]content.PostType{}
+ 	if c.Typed != nil {
+ 		if typed, err = c.Typed(); err != nil {
+ 			return pass.Response{}, fmt.Errorf("reading which videos have a type: %w", err)
+ 		}
+ 	}
+ 	for _, v := range videos {
+-		if typed[v.id] {
++		if typed[v.id] != "" {
+ 			continue
+ 		}
+ 		body, ok, err := c.tryReport(now, &r, url.Values{
+@@ -174,6 +190,9 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
+ 		}
+ 		if ok {
+ 			r.Types = append(r.Types, typeReport{Video: v.id, Report: body})
++			if typed[v.id], err = typeIn(body); err != nil {
++				return pass.Response{}, fmt.Errorf("the type report of %s: %w", v.id, err)
++			}
+ 		}
+ 	}
+ 
+@@ -187,7 +206,7 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
+ 	}
+ 
+ 	for _, v := range videos {
+-		last, ok := lastWanted(v.published, now)
++		last, ok := lastWanted(v.published, now, false)
+ 		if !ok {
+ 			continue
+ 		}
+@@ -203,6 +222,36 @@ func (c *Collector) List(now time.Time) (pass.Response, error) {
+ 			r.History = append(r.History, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
+ 		}
+ 	}
++
++	for _, v := range videos {
++		last, ok := lastWanted(v.published, now, true)
++		if typed[v.id] != content.Live || !ok {
++			continue
++		}
++		q := url.Values{
++			"startDate": {date(dayOf(v.published))}, "endDate": {date(last)},
++			"dimensions": {"livestreamPosition"}, "metrics": {"averageConcurrentViewers,peakConcurrentViewers"}, "filters": {"video==" + v.id},
++		}
++		name := reportName(q) + " filters=" + q.Get("filters")
++		body, err := c.report(now, q)
++		var skip *pass.SkipError
++		if errors.As(err, &skip) {
++			return pass.Response{}, err
++		}
++		if err != nil {
++			c.fail(&r, name, err.Error())
++			continue
++		}
++		_, missing, err := concurrents(body)
++		if err != nil {
++			c.fail(&r, name, err.Error())
++			continue
++		}
++		for _, reason := range missing {
++			c.fail(&r, name, reason)
++		}
++		r.Live = append(r.Live, history{Video: v.id, PublishedAt: v.published.Format(time.RFC3339), Report: body})
++	}
+ 	return encode("list.json", r)
+ }
+ 
+@@ -249,12 +298,20 @@ func (c *Collector) tryReport(now time.Time, r *response, q url.Values) (json.Ra
+ 	if err == nil || errors.As(err, &skip) {
+ 		return body, err == nil, err
+ 	}
+-	f := failure{Report: "dimensions=" + q.Get("dimensions") + " metrics=" + q.Get("metrics"), Error: err.Error()}
++	c.fail(r, reportName(q), err.Error())
++	return nil, false, nil
++}
++
++func reportName(q url.Values) string {
++	return "dimensions=" + q.Get("dimensions") + " metrics=" + q.Get("metrics")
++}
++
++func (c *Collector) fail(r *response, report, reason string) {
++	f := failure{Report: report, Error: reason}
+ 	if !slices.Contains(r.Failures, f) {
+ 		r.Failures = append(r.Failures, f)
+ 		_, _ = fmt.Fprintf(c.Log, "youtube: the Analytics report %s failed, so its numbers are not read this pass: %s\n", f.Report, f.Error)
+ 	}
+-	return nil, false, nil
+ }
+ 
+ func (c *Collector) report(now time.Time, q url.Values) (json.RawMessage, error) {
+@@ -335,9 +392,12 @@ func inWindow(through, now time.Time) bool {
+ 	return through.Before(today) && !through.Before(today.AddDate(0, 0, -historyDays))
+ }
+ 
+-func lastWanted(published, now time.Time) (time.Time, bool) {
++func lastWanted(published, now time.Time, judgedFully bool) (time.Time, bool) {
+ 	var last time.Time
+ 	for _, c := range content.CheckIns {
++		if judgedFully && c.ViewsOnly {
++			continue
++		}
+ 		if d := throughDay(c.SpanFrom(published).Due); inWindow(d, now) && d.After(last) {
+ 			last = d
+ 		}
+diff --git a/testdata/contract.golden b/testdata/contract.golden
+index 190510b..907f12b 100644
+--- a/testdata/contract.golden
++++ b/testdata/contract.golden
+@@ -11,6 +11,7 @@ metrics			One row per metric a Post can be read for.
+ metrics	name		Metric name, as used in numbers.metric and observations.metric.
+ metrics	unit		count, seconds, hours or percent (0-100).
+ metrics	meaning		What the platform means by it.
++metrics	post_types	JSON array	The only posts.post_type values that have the metric, for example ["live"]; a Post of another type has it as not_on_platform. NULL when every type has it.
+ platform_metrics			Which metrics exist on which Platform. A metric missing here does not exist on that Platform (status not_on_platform), which is different from not yet read.
+ platform_metrics	platform		youtube, tiktok or instagram.
+ platform_metrics	metric		metrics.name.
+diff --git a/testdata/pass/youtube/live-Live0000003.json b/testdata/pass/youtube/live-Live0000003.json
+new file mode 100644
+index 0000000..37274bb
+--- /dev/null
++++ b/testdata/pass/youtube/live-Live0000003.json
+@@ -0,0 +1,20 @@
++{
++  "kind": "youtubeAnalytics#resultTable",
++  "columnHeaders": [
++    {"name": "livestreamPosition", "columnType": "DIMENSION", "dataType": "INTEGER"},
++    {"name": "averageConcurrentViewers", "columnType": "METRIC", "dataType": "INTEGER"},
++    {"name": "peakConcurrentViewers", "columnType": "METRIC", "dataType": "INTEGER"}
++  ],
++  "rows": [
++    [0, 4, 6],
++    [60, 18, 25],
++    [120, 30, 39],
++    [180, 41, 52],
++    [240, 47, 57],
++    [300, 45, 54],
++    [360, 40, 48],
++    [420, 36, 44],
++    [480, 30, 37],
++    [540, 19, 26]
++  ]
++}

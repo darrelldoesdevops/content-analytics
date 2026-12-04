@@ -1,0 +1,5 @@
+Agent docs point at paths, ca commands and skills that exist
+
+
+Agent instructions can no longer point at files, commands or skills that are gone. Before #94, the agent guide named a TikTok package that never existed. It also pointed at a moved file and listed 3 of 12 commands. #94 swapped those lists for pointers, but nothing stopped the pointers themselves from going stale.
+

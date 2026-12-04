@@ -1,0 +1,20 @@
+name: jev-eval
+on:
+  pull_request:
+    paths: ["eval/jev-pr001/**", ".github/workflows/jev-eval.yml"]
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Ask PR-001 v1 and v2 of each case
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: |
+          go build -o eval/jev-pr001/jev ./tools/jev
+          python3 -I eval/jev-pr001/run.py eval/jev-pr001 "$PWD" | tee -a "$GITHUB_STEP_SUMMARY"

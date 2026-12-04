@@ -1,0 +1,7 @@
+check-on-main runs each set of check rules with its own fixtures
+
+
+`check-on-main` failed #114, but #114 is correct. Closes #129.
+
+`check-on-main` first runs `just check` with `main`'s check tools. These include `protected.py` and `protected-paths.txt`, the files that pick Darrell's labels. The fixtures that test them stayed as #114 had them. (A fixture is a small sample file that a test reads.) So `main`'s old rules ran on #114's new fixtures, and they disagreed.
+

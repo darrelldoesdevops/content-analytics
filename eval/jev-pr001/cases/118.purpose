@@ -1,0 +1,7 @@
+JEV PR-001 blocks only on 2 of 3 confident violation answers
+
+
+JEV stops failing a pull request on unsure "does one thing" answers. You see a "possible violation" note instead. Closes #115.
+
+Today the `answer` check fails when 2 of 3 answers say `violation`, at any confidence. #110 and #106 failed with confidence under 0.5. Both looked like one thing to the lead agent.
+

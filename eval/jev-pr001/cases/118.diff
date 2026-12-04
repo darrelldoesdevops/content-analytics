@@ -1,0 +1,723 @@
+diff --git a/.github/workflows/jev.yml b/.github/workflows/jev.yml
+index 2e5b9bc..4ed779f 100644
+--- a/.github/workflows/jev.yml
++++ b/.github/workflows/jev.yml
+@@ -81,7 +81,7 @@ jobs:
+       - name: Fail only when a blocking question blocks
+         run: |
+           if [ -s "$RUNNER_TEMP/jev-blocked" ]; then
+-            echo "::error::JEV blocks: $(paste -sd, "$RUNNER_TEMP/jev-blocked"). Most answers are violation; see the JEV comment. Darrell can set jev-override and re-run this check."
++            echo "::error::JEV blocks: $(paste -sd, "$RUNNER_TEMP/jev-blocked"). Most answers are violation with confidence 0.6 or more; see the JEV comment. Darrell can set jev-override and re-run this check."
+             exit 1
+           fi
+           if [ -f "$RUNNER_TEMP/jev.md" ] && grep -q "no answers this run" "$RUNNER_TEMP/jev.md"; then
+diff --git a/docs/jev/README.md b/docs/jev/README.md
+index 4fb5e14..5f2e24e 100644
+--- a/docs/jev/README.md
++++ b/docs/jev/README.md
+@@ -24,14 +24,17 @@ One request per pull request goes to `jev-latest` for the advisory questions: th
+ 
+ | Case | `answer` check |
+ |---|---|
+-| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` | Fails |
++| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` with confidence 0.6 or more. A `violation` with no confidence counts as 0.6 or more | Fails |
++| 2 or 3 answers are `violation`, but fewer than 2 of them have confidence 0.6 or more | Passes; the comment says "possible violation" with the table |
+ | 0 or 1 `violation`; `not_applicable` and `insufficient_context` never count | Passes |
+ | The pull request has the `jev-override` label (Darrell sets it, then re-runs the check) | Passes; the comment says it was overridden, to count as a possible false block |
+ | New commits arrive while `jev-override` is set | The workflow removes the label and the comment says so; it must be set again for the new code |
+ | No key, or JEV errors | Passes with a warning; the comment gives the reason |
+ | A possible secret, a broken question bank, or the tool fails to build or run | Fails |
+ 
+-Locally, without `--comment`, a block fails the command so the writing agent sees it.
++Locally, without `--comment`, a block fails the command so the writing agent sees it; a possible violation is printed and passes. The comment and the local output show each answer's confidence cut, not rounded, to 2 decimals, so 0.599 shows as 0.59, never 0.60. For a blocking question both show all 3 confidences, and say how a missing one counts.
++
++Why 0.6 (Darrell, 2026-12-03, #115): #110 and #106 each failed on `violation` answers with confidence under 0.5, and both looked like one thing to the lead agent.
+ 
+ ## How Darrell's review becomes the label
+ 
+diff --git a/docs/rules.md b/docs/rules.md
+index babd845..84b61b5 100644
+--- a/docs/rules.md
++++ b/docs/rules.md
+@@ -26,7 +26,7 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
+ | An applied migration is never edited or removed | `just check` (`go test ./...`: `TestMigrationsArePinned` in `internal/store/`, SHA-256 per file in `internal/store/migrations/`) | The migration file and its new and pinned SHA-256 |
+ | A missing `store.sqlite` beside `store.sql` is never replaced by an empty store | `ErrMissing` in `store.OpenRecord`, refused by every writer | `store.sqlite is missing but store.sql holds the record; run ca restore first` |
+ | `store.sql` never loses record rows | `ErrShrink` in `store.WriteDump`; only `ca rebuild --force` passes it | `this store has fewer record rows than store.sql: <table> has N rows, ...` |
+-| A pull request does one thing: its changes could not ship as separate pull requests (`PR-001`; no line-count limit) | `.github/workflows/jev.yml` asks JEV `PR-001` in 3 separate requests on every pull request (`tools/jev`, `docs/jev/questions.json`) | A failed `answer` run when 2 of 3 answers are `violation`; Darrell's `jev-override` label passes it until new commits arrive, which remove it. No key or a JEV error never fails it; a possible secret or a tool failure does |
++| A pull request does one thing: its changes could not ship as separate pull requests (`PR-001`; no line-count limit) | `.github/workflows/jev.yml` asks JEV `PR-001` in 3 separate requests on every pull request (`tools/jev`, `docs/jev/questions.json`) | A failed `answer` run when 2 of 3 answers are `violation` with confidence 0.6 or more; a `violation` with no confidence counts as 0.6 or more. When 2 or 3 answers are `violation` but fewer than 2 have confidence 0.6 or more, it passes and the comment says "possible violation" with the table (#115). Darrell's `jev-override` label passes it until new commits arrive, which remove it. No key or a JEV error never fails it; a possible secret or a tool failure does |
+ | `store.sqlite` stays out of the data repo | `content-analytics-data/.gitignore` | `git add` skips it |
+ | Each package imports only the internal packages its layer allows: domain, store, pass, collectors (never each other), page, `cmd/ca`, fakes, `internal/verify`, `internal/jev`, `tools/**`. Nothing imports `cmd/**`; platform fakes import nothing internal. A package's tests may also import any layer below it, the fakes, `internal/verify` and `internal/testexec` | `just check` (`go test ./...`: `TestLayers` in `internal/lint/layers_test.go` runs `go list` on the default and `-tags verify` builds against the table there, for code and test imports) | Each forbidden edge, and each package in no layer |
+ | A platform fake answers only the endpoints, parameters, metrics and fields the platform documents, each list beside the documentation page it comes from, and refuses anything else as the platform does, including a parameter given twice. Every package in the fakes layer has a `TestRefusesUndocumented` case named "an undocumented ..." that sends something undocumented and expects the refusal, and every case asserts on its own `t`. An undocumented parameter a collector still sends is an exception in `internal/fake/exceptions.go` (a protected path) with a reason, an expiry date and `approved: "Darrell YYYY-MM-DD"`, which only Darrell writes (lessons row 5: the Instagram fake answered any metric but 5, the Vercel fake ignored unknown parameters, and real runs got YouTube HTTP 400s the fakes never gave) | `just check` (`go test ./...`: `TestFakesRefuseUndocumented` in `internal/lint/refusals_test.go` runs each fakes-layer package's `TestRefusesUndocumented` with `go test -json` and reads its code; `TestUndocumentedExceptionsExpire` in `internal/fake/`); the `darrell:checks` label on `exceptions.go` | An empty fakes layer, each fake with no passing "an undocumented ..." case, each case with no assertion, each approval not in Darrell's form, and each exception past the end of its expiry day, Pacific |
+diff --git a/internal/jev/client.go b/internal/jev/client.go
+index 5d10851..d186b95 100644
+--- a/internal/jev/client.go
++++ b/internal/jev/client.go
+@@ -67,6 +67,7 @@ type Answer struct {
+ 	Choice        string          `json:"choice"`
+ 	Confidence    float64         `json:"confidence"`
+ 	Probabilities json.RawMessage `json:"probabilities"`
++	NoConfidence  bool            `json:"no_confidence,omitempty"`
+ 	Model         string          `json:"model"`
+ 	Blocking      bool            `json:"blocking,omitempty"`
+ 	Runs          []Run           `json:"runs,omitempty"`
+@@ -74,9 +75,10 @@ type Answer struct {
+ 
+ // Run is one of the separate requests that ask a blocking question.
+ type Run struct {
+-	Choice     string  `json:"choice"`
+-	Confidence float64 `json:"confidence"`
+-	Model      string  `json:"model"`
++	Choice       string  `json:"choice"`
++	Confidence   float64 `json:"confidence"`
++	NoConfidence bool    `json:"no_confidence,omitempty"`
++	Model        string  `json:"model"`
+ }
+ 
+ type Result struct {
+@@ -119,7 +121,7 @@ func (c *Client) AskAll(req *Request) (*Result, error) {
+ 				return nil, err
+ 			}
+ 			a := r.Answers[0]
+-			runs = append(runs, Run{Choice: a.Choice, Confidence: a.Confidence, Model: a.Model})
++			runs = append(runs, Run{Choice: a.Choice, Confidence: a.Confidence, NoConfidence: a.NoConfidence, Model: a.Model})
+ 		}
+ 		res.Answers = append(res.Answers, blockingAnswer(q, runs))
+ 		if res.Model == "" {
+@@ -148,7 +150,7 @@ func blockingAnswer(q Question, runs []Run) Answer {
+ 		}
+ 	}
+ 	return Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: best.Choice, Confidence: best.Confidence,
+-		Model: best.Model, Blocking: true, Runs: runs}
++		NoConfidence: best.NoConfidence, Model: best.Model, Blocking: true, Runs: runs}
+ }
+ 
+ type apiResponse struct {
+@@ -156,7 +158,7 @@ type apiResponse struct {
+ 	Answers map[string]struct {
+ 		Type          string          `json:"type"`
+ 		Choice        string          `json:"choice"`
+-		Confidence    float64         `json:"confidence"`
++		Confidence    *float64        `json:"confidence"`
+ 		Probabilities json.RawMessage `json:"probabilities"`
+ 	} `json:"answers"`
+ 	Usage struct {
+@@ -254,11 +256,18 @@ func parse(raw []byte, req *Request) (*Result, error) {
+ 	res := &Result{Model: r.Model, InputTokens: r.Usage.InputTokens}
+ 	for _, q := range req.Asked {
+ 		a, ok := r.Answers[q.ID]
+-		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) || math.IsNaN(a.Confidence) || a.Confidence < 0 || a.Confidence > 1 {
++		if !ok || a.Type != "choice" || !slices.Contains(Choices, a.Choice) {
+ 			return nil, fmt.Errorf("%w: JEV answer for %s is missing or not one of %v", ErrUnavailable, q.ID, Choices)
+ 		}
+-		res.Answers = append(res.Answers, Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
+-			Confidence: a.Confidence, Probabilities: a.Probabilities, Model: r.Model})
++		answer := Answer{ID: q.ID, Version: q.Version, Property: q.Property, Choice: a.Choice,
++			NoConfidence: a.Confidence == nil, Probabilities: a.Probabilities, Model: r.Model}
++		if a.Confidence != nil {
++			if c := *a.Confidence; math.IsNaN(c) || c < 0 || c > 1 {
++				return nil, fmt.Errorf("%w: JEV answer for %s has confidence %v, not 0 to 1", ErrUnavailable, q.ID, c)
++			}
++			answer.Confidence = *a.Confidence
++		}
++		res.Answers = append(res.Answers, answer)
+ 	}
+ 	return res, nil
+ }
+diff --git a/internal/jev/client_test.go b/internal/jev/client_test.go
+index 3b11077..975d92b 100644
+--- a/internal/jev/client_test.go
++++ b/internal/jev/client_test.go
+@@ -6,6 +6,7 @@ import (
+ 	"net/http/httptest"
+ 	"os"
+ 	"path/filepath"
++	"slices"
+ 	"strings"
+ 	"sync/atomic"
+ 	"testing"
+@@ -275,3 +276,77 @@ func TestComment(t *testing.T) {
+ 		t.Errorf("failure comment:\n%s", failed)
+ 	}
+ }
++
++func TestStoredResultKeepsTheVerdict(t *testing.T) {
++	none := jev.Run{Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"}
++	res := jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{
++		{ID: "PAGE-001", Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"},
++		{ID: "PR-001", Choice: "violation", NoConfidence: true, Model: "jev-1.14.0", Blocking: true, Runs: []jev.Run{none, none, none}}}}
++	b, err := json.Marshal(res)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var stored jev.Result
++	if err := json.Unmarshal(b, &stored); err != nil {
++		t.Fatal(err)
++	}
++	if !slices.Equal(jev.Blocked(&stored), []string{"PR-001"}) || stored.Answers[0].Shown() != "no confidence" ||
++		stored.Answers[1].Shown() != "no confidence, no confidence, no confidence" {
++		t.Errorf("stored as %s; read back blocked %v, shown %q and %q", b, jev.Blocked(&stored), stored.Answers[0].Shown(), stored.Answers[1].Shown())
++	}
++}
++
++func TestMissingConfidence(t *testing.T) {
++	for _, c := range []struct {
++		name, answer     string
++		missing, blocked bool
++		confidence       float64
++	}{
++		{"null", `{"type": "choice", "choice": "violation", "confidence": null}`, true, true, 0},
++		{"omitted", `{"type": "choice", "choice": "violation"}`, true, true, 0},
++		{"zero", `{"type": "choice", "choice": "violation", "confidence": 0}`, false, false, 0},
++		{"one", `{"type": "choice", "choice": "violation", "confidence": 1}`, false, true, 1},
++		{"0.59", `{"type": "choice", "choice": "violation", "confidence": 0.59}`, false, false, 0.59},
++	} {
++		t.Run("a confidence that is "+c.name, func(t *testing.T) {
++			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++				_, _ = w.Write([]byte(`{"model": "jev-1.14.0", "answers": {"PR-001": ` + c.answer + `}}`))
++			}))
++			t.Cleanup(srv.Close)
++			req, err := jev.Build(bank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "two-features.diff")), "glossary")
++			if err != nil || req == nil || len(req.Asked) != 1 {
++				t.Fatalf("Build: %v, %v", req, err)
++			}
++			res, err := (&jev.Client{URL: srv.URL, Key: fakeKey}).AskAll(req)
++			if err != nil {
++				t.Fatal(err)
++			}
++			a := res.Answers[0]
++			if a.NoConfidence != c.missing || a.Runs[0].NoConfidence != c.missing || a.Runs[2].NoConfidence != c.missing {
++				t.Errorf("answer %+v; want no confidence %v on the answer and each run", a, c.missing)
++			}
++			if a.Confidence != c.confidence || a.Runs[1].Confidence != c.confidence {
++				t.Errorf("answer %+v; want confidence %v", a, c.confidence)
++			}
++			if blocked := len(jev.Blocked(res)) > 0; blocked != c.blocked {
++				t.Errorf("blocked %v, want %v", blocked, c.blocked)
++			}
++		})
++	}
++
++	for _, confidence := range []string{"1.5", "-0.1"} {
++		t.Run("a confidence of "+confidence+" is refused", func(t *testing.T) {
++			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++				_, _ = w.Write([]byte(`{"model": "jev-1.14.0", "answers": {"PR-001": {"type": "choice", "choice": "violation", "confidence": ` + confidence + `}}}`))
++			}))
++			t.Cleanup(srv.Close)
++			req, err := jev.Build(bank(t), readFile(t, filepath.Join("..", "..", "testdata", "jev", "two-features.diff")), "glossary")
++			if err != nil {
++				t.Fatal(err)
++			}
++			if _, err := (&jev.Client{URL: srv.URL, Key: fakeKey}).AskAll(req); err == nil {
++				t.Errorf("accepted a confidence of %s", confidence)
++			}
++		})
++	}
++}
+diff --git a/internal/jev/jev.go b/internal/jev/jev.go
+index 963d770..e0bb285 100644
+--- a/internal/jev/jev.go
++++ b/internal/jev/jev.go
+@@ -2,7 +2,9 @@
+ // diff touches, in one request, and renders the answers as one collapsed
+ // comment. A diff over MaxDiff bytes is sent as a summary. A blocking
+ // question is asked in Runs separate requests; it blocks when most answers
+-// are violation. Every other answer is advisory.
++// are violation with confidence Confident or more, and is a possible
++// violation when most are violation but fewer are that confident. Every
++// other answer is advisory.
+ package jev
+ 
+ import (
+@@ -13,6 +15,7 @@ import (
+ 	"os"
+ 	"path"
+ 	"slices"
++	"strconv"
+ 	"strings"
+ )
+ 
+@@ -235,29 +238,103 @@ func cut(text string, limit int) string {
+ 	return b.String()
+ }
+ 
+-// Blocked lists the blocking questions most of whose answers are violation.
+-// not_applicable and insufficient_context never block.
++// Confident is the least confidence at which a violation answer counts
++// toward a block. A violation with no confidence counts too.
++const Confident = 0.6
++
++const (
++	blocks   = "blocks"
++	possible = "possible violation"
++)
++
++// Blocked lists the blocking questions most of whose answers are violation
++// with confidence Confident or more. not_applicable and insufficient_context
++// never block.
+ func Blocked(res *Result) []string {
++	return withVerdict(res, blocks)
++}
++
++// Possible lists the blocking questions most of whose answers are violation,
++// but too few of them confident to block.
++func Possible(res *Result) []string {
++	return withVerdict(res, possible)
++}
++
++func withVerdict(res *Result, want string) []string {
+ 	if res == nil {
+ 		return nil
+ 	}
+ 	var ids []string
+ 	for _, a := range res.Answers {
+-		if a.Blocking && 2*violations(a) > len(a.Runs) {
++		if verdict(a) == want {
+ 			ids = append(ids, a.ID)
+ 		}
+ 	}
+ 	return ids
+ }
+ 
+-func violations(a Answer) int {
+-	n := 0
++func verdict(a Answer) string {
++	if !a.Blocking {
++		return ""
++	}
++	violations, confident := 0, 0
+ 	for _, r := range a.Runs {
+-		if r.Choice == "violation" {
+-			n++
++		if r.Choice != "violation" {
++			continue
++		}
++		violations++
++		if r.NoConfidence || r.Confidence >= Confident {
++			confident++
++		}
++	}
++	switch {
++	case 2*confident > len(a.Runs):
++		return blocks
++	case 2*violations > len(a.Runs):
++		return possible
++	}
++	return ""
++}
++
++// Shown is the answer's confidence as the comment shows it, as Run.Shown
++// does. A blocking question shows each run's, since its verdict uses them all.
++func (a Answer) Shown() string {
++	if !a.Blocking {
++		return showConfidence(a.Confidence, a.NoConfidence)
++	}
++	runs := make([]string, len(a.Runs))
++	for i, r := range a.Runs {
++		runs[i] = r.Shown()
++	}
++	return strings.Join(runs, ", ")
++}
++
++// Shown is the run's confidence cut, not rounded, to 2 decimals, so 0.599
++// shows as 0.59 and never reads as Confident; "no confidence" when JEV sent none.
++func (r Run) Shown() string { return showConfidence(r.Confidence, r.NoConfidence) }
++
++// Unscored says how a violation with no confidence counts, or is empty when
++// every answer to a blocking question has a confidence.
++func Unscored(res *Result) string {
++	if res == nil {
++		return ""
++	}
++	for _, a := range res.Answers {
++		for _, r := range a.Runs {
++			if r.NoConfidence {
++				return fmt.Sprintf("JEV gave no confidence for some answers. A violation with no confidence counts as %g or more.", Confident)
++			}
+ 		}
+ 	}
+-	return n
++	return ""
++}
++
++func showConfidence(c float64, none bool) string {
++	if none {
++		return "no confidence"
++	}
++	whole, frac, _ := strings.Cut(strconv.FormatFloat(c, 'f', -1, 64), ".")
++	return whole + "." + (frac + "00")[:2]
+ }
+ 
+ func Comment(res *Result, failure error) string {
+@@ -282,7 +359,9 @@ func Comment(res *Result, failure error) string {
+ 	case len(blocked) > 0 && res.Overridden:
+ 		status = "overridden"
+ 	case len(blocked) > 0:
+-		status = "blocks"
++		status = blocks
++	case len(Possible(res)) > 0:
++		status = possible
+ 	}
+ 	fmt.Fprintf(&b, "<summary>JEV answers, %s (%d questions, %s)</summary>\n\n", status, len(res.Answers), res.Model)
+ 	b.WriteString("| Question | Property | Choice | Confidence | Model |\n|---|---|---|---|---|\n")
+@@ -291,17 +370,26 @@ func Comment(res *Result, failure error) string {
+ 		if a.Blocking {
+ 			runs := make([]string, len(a.Runs))
+ 			for i, r := range a.Runs {
+-				runs[i] = fmt.Sprintf("`%s` %.2f %s", r.Choice, r.Confidence, r.Model)
++				runs[i] = fmt.Sprintf("`%s` %s %s", r.Choice, r.Shown(), r.Model)
+ 			}
+ 			choice = fmt.Sprintf("blocking, %d requests: %s", len(a.Runs), strings.Join(runs, "; "))
+ 		}
+-		fmt.Fprintf(&b, "| %s v%d | %s | %s | %.2f | %s |\n", a.ID, a.Version, a.Property, choice, a.Confidence, a.Model)
++		fmt.Fprintf(&b, "| %s v%d | %s | %s | %s | %s |\n", a.ID, a.Version, a.Property, choice, a.Shown(), a.Model)
++	}
++	if note := Unscored(res); note != "" {
++		b.WriteString("\n" + note + "\n")
+ 	}
+-	for _, id := range blocked {
+-		if res.Overridden {
+-			fmt.Fprintf(&b, "\n**%s overridden** by the `jev-override` label: most answers are `violation`, but the check passes. Count it as a possible false block.\n", id)
+-		} else {
+-			fmt.Fprintf(&b, "\n**%s blocks**: most answers are `violation`, so the `jev` check fails. Darrell can set the `jev-override` label and re-run the check.\n", id)
++	for _, a := range res.Answers {
++		switch v := verdict(a); {
++		case v == possible:
++			fmt.Fprintf(&b, "\n**%s possible violation**: most answers are `violation`, but fewer than %d have confidence %g or more, so the check passes. Read the answers in the table.\n",
++				a.ID, len(a.Runs)/2+1, Confident)
++		case v == blocks && res.Overridden:
++			fmt.Fprintf(&b, "\n**%s overridden** by the `jev-override` label: most answers are `violation` with confidence %g or more, but the check passes. Count it as a possible false block.\n",
++				a.ID, Confident)
++		case v == blocks:
++			fmt.Fprintf(&b, "\n**%s blocks**: most answers are `violation` with confidence %g or more, so the `jev` check fails. Darrell can set the `jev-override` label and re-run the check.\n",
++				a.ID, Confident)
+ 		}
+ 	}
+ 	if res.Cached {
+diff --git a/internal/jev/jev_test.go b/internal/jev/jev_test.go
+index 218d908..3eb1722 100644
+--- a/internal/jev/jev_test.go
++++ b/internal/jev/jev_test.go
+@@ -224,3 +224,134 @@ func TestSummary(t *testing.T) {
+ 		t.Errorf("the comment does not say JEV judged a summary:\n%s", c)
+ 	}
+ }
++
++func TestConfidentViolations(t *testing.T) {
++	v := func(confidence float64) jev.Run {
++		return jev.Run{Choice: "violation", Confidence: confidence, Model: "jev-1.14.0"}
++	}
++	ok := func(confidence float64) jev.Run {
++		return jev.Run{Choice: "conforms", Confidence: confidence, Model: "jev-1.14.0"}
++	}
++	pr := func(runs ...jev.Run) jev.Answer {
++		return jev.Answer{ID: "PR-001", Version: 1, Property: "p", Choice: runs[0].Choice, Confidence: runs[0].Confidence,
++			Model: "jev-1.14.0", Blocking: true, Runs: runs}
++	}
++	none := jev.Run{Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"}
++	advisory := pr(v(0.9), v(0.9), v(0.9))
++	advisory.Blocking = false
++	for _, c := range []struct {
++		name   string
++		answer jev.Answer
++		status string
++	}{
++		{"3 confident violations block", pr(v(0.9), v(0.8), v(0.7)), "blocks"},
++		{"violations with no confidence count as confident", pr(none, ok(0.9), none), "blocks"},
++		{"3 violations under 0.3 are a possible violation", pr(v(0.0), v(0.1), v(0.2)), "possible violation"},
++		{"2 violations at confidence 0 are a possible violation", pr(v(0), ok(0.9), v(0)), "possible violation"},
++		{"2 violations at exactly 0.6 block", pr(v(0.6), ok(0.9), v(0.6)), "blocks"},
++		{"#110's answers are a possible violation", pr(v(0.41), ok(0.35), v(0.40)), "possible violation"},
++		{"#106's answers are a possible violation", pr(v(0.49), v(0.41), v(0.35)), "possible violation"},
++		{"1 confident violation of 3 violations is a possible violation", pr(v(0.9), v(0.59), v(0.5)), "possible violation"},
++		{"violations just under 0.6 do not block", pr(v(0.59), v(0.55), ok(0.9)), "possible violation"},
++		{"1 confident violation of 3 answers is advisory", pr(v(0.9), ok(0.9), ok(0.9)), "advisory"},
++		{"half the answers is not most", pr(v(0.9), v(0.9), ok(0.9), ok(0.9)), "advisory"},
++		{"an advisory question never blocks", advisory, "advisory"},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{c.answer}}
++			blocked, possible := jev.Blocked(res), jev.Possible(res)
++			if got := len(blocked) > 0; got != (c.status == "blocks") {
++				t.Errorf("Blocked = %v, want blocking %v", blocked, c.status == "blocks")
++			}
++			if got := len(possible) > 0; got != (c.status == "possible violation") {
++				t.Errorf("Possible = %v, want possible %v", possible, c.status == "possible violation")
++			}
++			body := jev.Comment(res, nil)
++			wants := []string{"JEV answers, " + c.status + " (", "| PR-001 v1 |"}
++			if c.status == "possible violation" {
++				wants = append(wants, "**PR-001 possible violation**: most answers are `violation`, but fewer than 2 have confidence 0.6 or more, so the check passes.")
++			}
++			for _, want := range wants {
++				if !strings.Contains(body, want) {
++					t.Errorf("comment is missing %q:\n%s", want, body)
++				}
++			}
++			if c.status != "blocks" && strings.Contains(body, "**PR-001 blocks**") {
++				t.Errorf("comment says PR-001 blocks:\n%s", body)
++			}
++		})
++	}
++}
++
++func TestShownConfidence(t *testing.T) {
++	for _, c := range []struct {
++		run  jev.Run
++		want string
++	}{
++		{jev.Run{Confidence: 0.6}, "0.60"},
++		{jev.Run{Confidence: 0.599}, "0.59"},
++		{jev.Run{Confidence: 0.5999999999999999}, "0.59"},
++		{jev.Run{Confidence: 0.41234}, "0.41"},
++		{jev.Run{Confidence: 0.05}, "0.05"},
++		{jev.Run{Confidence: 0.7}, "0.70"},
++		{jev.Run{Confidence: 1}, "1.00"},
++		{jev.Run{Confidence: 0}, "0.00"},
++		{jev.Run{NoConfidence: true}, "no confidence"},
++	} {
++		if got := c.run.Shown(); got != c.want {
++			t.Errorf("Run%+v.Shown() = %q, want %q", c.run, got, c.want)
++		}
++		a := jev.Answer{Confidence: c.run.Confidence, NoConfidence: c.run.NoConfidence}
++		if got := a.Shown(); got != c.want {
++			t.Errorf("Answer with confidence %v, none %v: Shown() = %q, want %q", a.Confidence, a.NoConfidence, got, c.want)
++		}
++	}
++
++	t.Run("the comment never shows 0.60 for an answer under 0.6", func(t *testing.T) {
++		runs := []jev.Run{{Choice: "violation", Confidence: 0.599, Model: "jev-1.14.0"}, {Choice: "violation", Confidence: 0.596, Model: "jev-1.14.0"},
++			{Choice: "conforms", Confidence: 0.9, Model: "jev-1.14.0"}}
++		res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Version: 1, Property: "p", Choice: "violation",
++			Confidence: 0.599, Model: "jev-1.14.0", Blocking: true, Runs: runs}}}
++		body := jev.Comment(res, nil)
++		if !strings.Contains(body, "`violation` 0.59 jev-1.14.0; `violation` 0.59 jev-1.14.0; `conforms` 0.90 jev-1.14.0 | 0.59, 0.59, 0.90 |") ||
++			strings.Contains(body, "0.60") || !strings.Contains(body, "**PR-001 possible violation**") {
++			t.Errorf("comment:\n%s", body)
++		}
++	})
++
++	t.Run("the comment shows a missing confidence and how it counts", func(t *testing.T) {
++		const note = "JEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more."
++		none := jev.Run{Choice: "violation", NoConfidence: true, Model: "jev-1.14.0"}
++		scored := jev.Run{Choice: "conforms", Confidence: 0.9, Model: "jev-1.14.0"}
++		res := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PR-001", Version: 1, Property: "p", Choice: "violation",
++			NoConfidence: true, Model: "jev-1.14.0", Blocking: true, Runs: []jev.Run{none, none, scored}}}}
++		body := jev.Comment(res, nil)
++		for _, want := range []string{"`violation` no confidence jev-1.14.0; `violation` no confidence jev-1.14.0; `conforms` 0.90 jev-1.14.0 | no confidence, no confidence, 0.90 |",
++			"**PR-001 blocks**", "|\n\n" + note + "\n"} {
++			if !strings.Contains(body, want) {
++				t.Errorf("comment is missing %q:\n%s", want, body)
++			}
++		}
++		if got := jev.Unscored(res); got != note {
++			t.Errorf("Unscored = %q, want %q", got, note)
++		}
++		scoredOnly := &jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{{ID: "PAGE-001", NoConfidence: true},
++			{ID: "PR-001", Blocking: true, Runs: []jev.Run{{Choice: "conforms", Confidence: 0.9}}}}}
++		if c := jev.Comment(scoredOnly, nil); strings.Contains(c, "counts as") || jev.Unscored(scoredOnly) != "" || jev.Unscored(nil) != "" {
++			t.Errorf("a note on missing confidence when every blocking answer has one:\n%s", c)
++		}
++	})
++
++	t.Run("the Confidence column shows every confidence the decision used", func(t *testing.T) {
++		runs := []jev.Run{{Choice: "violation", Confidence: 0.3, Model: "jev-1.14.0"}, {Choice: "violation", Confidence: 0.9, Model: "jev-1.14.0"},
++			{Choice: "violation", Confidence: 0.9, Model: "jev-1.14.0"}}
++		a := jev.Answer{ID: "PR-001", Version: 1, Property: "p", Choice: "violation", Confidence: 0.3, Model: "jev-1.14.0", Blocking: true, Runs: runs}
++		if got := a.Shown(); got != "0.30, 0.90, 0.90" {
++			t.Errorf("Shown() = %q, want 0.30, 0.90, 0.90", got)
++		}
++		body := jev.Comment(&jev.Result{Model: "jev-1.14.0", Answers: []jev.Answer{a}}, nil)
++		if !strings.Contains(body, "| 0.30, 0.90, 0.90 | jev-1.14.0 |") || !strings.Contains(body, "**PR-001 blocks**") {
++			t.Errorf("comment:\n%s", body)
++		}
++	})
++}
+diff --git a/tools/jev/main.go b/tools/jev/main.go
+index 435e02a..315df67 100644
+--- a/tools/jev/main.go
++++ b/tools/jev/main.go
+@@ -101,7 +101,11 @@ func jevCommand(args []string, out *printer) error {
+ 		if *f.override {
+ 			verb = "would block; overridden by jev-override"
+ 		}
+-		out.printf("%s %s: most answers are violation\n", strings.Join(blocked, ", "), verb)
++		out.printf("%s %s: most answers are violation with confidence %g or more\n", strings.Join(blocked, ", "), verb, jev.Confident)
++	}
++	if possible := jev.Possible(res); len(possible) > 0 {
++		out.printf("%s possible violation: most answers are violation, but fewer than %d have confidence %g or more\n",
++			strings.Join(possible, ", "), jev.Runs/2+1, jev.Confident)
+ 	}
+ 	if *f.override {
+ 		blocked = nil
+@@ -109,9 +113,20 @@ func jevCommand(args []string, out *printer) error {
+ 	if res != nil {
+ 		tw := tabwriter.NewWriter(out.w, 0, 4, 2, ' ', 0)
+ 		for _, a := range res.Answers {
+-			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%.2f\t%s\t%s\n", a.ID, a.Version, a.Choice, a.Confidence, a.Model, a.Property)
++			confidence := a.Shown()
++			if a.Blocking {
++				runs := make([]string, len(a.Runs))
++				for i, r := range a.Runs {
++					runs[i] = r.Choice + " " + r.Shown()
++				}
++				confidence = strings.Join(runs, ", ")
++			}
++			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%s\t%s\t%s\n", a.ID, a.Version, a.Choice, confidence, a.Model, a.Property)
+ 		}
+ 		_ = tw.Flush()
++		if note := jev.Unscored(res); note != "" {
++			out.printf("%s\n", note)
++		}
+ 	}
+ 	if *f.comment == "" {
+ 		if err == nil && len(blocked) > 0 {
+diff --git a/tools/jev/main_test.go b/tools/jev/main_test.go
+index 32addfa..e2a4307 100644
+--- a/tools/jev/main_test.go
++++ b/tools/jev/main_test.go
+@@ -348,3 +348,145 @@ func ignoringRepo(t *testing.T) string {
+ 	}
+ 	return dir
+ }
++
++func fakeConfidence(t *testing.T, runs ...jev.Run) *httptest.Server {
++	t.Helper()
++	var n atomic.Int32
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		var req struct {
++			Questions map[string]any `json:"questions"`
++		}
++		_ = json.NewDecoder(r.Body).Decode(&req)
++		answers := map[string]any{}
++		for id := range req.Questions {
++			run := jev.Run{Choice: "conforms", Confidence: 0.9}
++			if id == "PR-001" {
++				run = runs[int(n.Add(1)-1)%len(runs)]
++			}
++			answer := map[string]any{"type": "choice", "choice": run.Choice}
++			if !run.NoConfidence {
++				answer["confidence"] = run.Confidence
++			}
++			answers[id] = answer
++		}
++		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
++	}))
++	t.Cleanup(srv.Close)
++	return srv
++}
++
++func TestConfidentBlock(t *testing.T) {
++	v := func(confidence float64) jev.Run { return jev.Run{Choice: "violation", Confidence: confidence} }
++	low := []jev.Run{v(0.41), {Choice: "conforms", Confidence: 0.35}, v(0.40)}
++
++	t.Run("violations under 0.6 pass and the comment says possible violation with the table", func(t *testing.T) {
++		comment, blocked := commentFiles(t)
++		out := mustJEV(t, jevArgs(t, fakeConfidence(t, low...), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
++		body := readComment(t, comment)
++		for _, want := range []string{"JEV answers, possible violation (", "**PR-001 possible violation**",
++			"`violation` 0.41 jev-1.14.0; `conforms` 0.35 jev-1.14.0; `violation` 0.40 jev-1.14.0"} {
++			if !strings.Contains(body, want) {
++				t.Errorf("comment is missing %q:\n%s", want, body)
++			}
++		}
++		if _, err := os.Stat(blocked); !os.IsNotExist(err) {
++			t.Error("wrote a blocked file for violations under 0.6")
++		}
++		if !strings.Contains(out, "PR-001 possible violation: most answers are violation, but fewer than 2 have confidence 0.6 or more\n") {
++			t.Errorf("output does not name the possible violation:\n%s", out)
++		}
++	})
++
++	t.Run("without --comment violations under 0.6 do not fail the command", func(t *testing.T) {
++		if out, err := runJEV(t, jevArgs(t, fakeConfidence(t, low...), "two-features.diff")...); err != nil {
++			t.Errorf("err = %v, want success\n%s", err, out)
++		}
++	})
++
++	t.Run("2 violations at 0.6 or more block", func(t *testing.T) {
++		comment, blocked := commentFiles(t)
++		out := mustJEV(t, jevArgs(t, fakeConfidence(t, v(0.6), v(0.59), v(0.6)), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
++		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
++			t.Errorf("blocked file %q, %v; want PR-001", ids, err)
++		}
++		if body := readComment(t, comment); !strings.Contains(body, "**PR-001 blocks**") || strings.Contains(body+out, "possible violation") {
++			t.Errorf("want a block, not a possible violation; output:\n%s\ncomment:\n%s", out, body)
++		}
++		for _, want := range []string{"PR-001 blocks: most answers are violation with confidence 0.6 or more\n",
++			"violation 0.60, violation 0.59, violation 0.60"} {
++			if !strings.Contains(out, want) {
++				t.Errorf("output is missing %q:\n%s", want, out)
++			}
++		}
++	})
++
++	t.Run("violations with no confidence block, and the output says no confidence", func(t *testing.T) {
++		none := jev.Run{Choice: "violation", NoConfidence: true}
++		comment, blocked := commentFiles(t)
++		out := mustJEV(t, jevArgs(t, fakeConfidence(t, none, v(0.3), none), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
++		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
++			t.Errorf("blocked file %q, %v; want PR-001", ids, err)
++		}
++		if !strings.Contains(out, "violation no confidence, violation 0.30, violation no confidence") {
++			t.Errorf("output does not show each answer's confidence:\n%s", out)
++		}
++		if !strings.Contains(out, "\nJEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more.\n") {
++			t.Errorf("output does not say how a missing confidence counts:\n%s", out)
++		}
++		if body := readComment(t, comment); !strings.Contains(body, "`violation` no confidence jev-1.14.0; `violation` 0.30 jev-1.14.0") {
++			t.Errorf("comment:\n%s", body)
++		}
++	})
++}
++
++func TestAdvisoryConfidence(t *testing.T) {
++	var hits atomic.Int32
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		hits.Add(1)
++		var req struct {
++			Questions map[string]any `json:"questions"`
++		}
++		_ = json.NewDecoder(r.Body).Decode(&req)
++		answers := map[string]any{}
++		for id := range req.Questions {
++			answers[id] = map[string]any{"type": "choice", "choice": "conforms", "confidence": 0.9}
++		}
++		answers["PAGE-001"] = map[string]any{"type": "choice", "choice": "violation"}
++		answers["PAGE-002"] = map[string]any{"type": "choice", "choice": "conforms", "confidence": 0.599}
++		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
++	}))
++	t.Cleanup(srv.Close)
++	row := func(out, id string) string {
++		for line := range strings.SplitSeq(out, "\n") {
++			if strings.HasPrefix(line, id+" v1 ") {
++				return line
++			}
++		}
++		return ""
++	}
++	cache := t.TempDir()
++	for _, run := range []string{"first run", "cache hit"} {
++		t.Run(run+": an advisory answer shows no confidence, and 0.599 as 0.59", func(t *testing.T) {
++			comment, _ := commentFiles(t)
++			out := mustJEV(t, append(jevArgs(t, srv, "page-text.diff", "--bank", pageBankFile(t), "--comment", comment), "--cache", cache)...)
++			if line := row(out, "PAGE-001"); !strings.Contains(line, "  no confidence  ") {
++				t.Errorf("PAGE-001 row %q, want no confidence\n%s", line, out)
++			}
++			if line := row(out, "PAGE-002"); !strings.Contains(line, "  0.59  ") {
++				t.Errorf("PAGE-002 row %q, want 0.59\n%s", line, out)
++			}
++			body := readComment(t, comment)
++			for _, want := range []string{"| `violation` | no confidence | jev-1.14.0 |", "| `conforms` | 0.59 | jev-1.14.0 |"} {
++				if !strings.Contains(body, want) {
++					t.Errorf("comment is missing %q:\n%s", want, body)
++				}
++			}
++			if strings.Contains(out+body, "0.60") || strings.Contains(out+body, "counts as") {
++				t.Errorf("shows 0.60, or a note meant for blocking answers:\n%s\n%s", out, body)
++			}
++			if cached := strings.Contains(body, "Served from the cache."); cached != (run == "cache hit") || hits.Load() != 1 {
++				t.Errorf("cached %v after %d requests; want the second run served from the cache", cached, hits.Load())
++			}
++		})
++	}
++}

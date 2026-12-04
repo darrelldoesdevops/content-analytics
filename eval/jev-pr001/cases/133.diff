@@ -1,0 +1,205 @@
+diff --git a/.github/scripts/check_on_main.sh b/.github/scripts/check_on_main.sh
+index cde627d..2b98ba6 100755
+--- a/.github/scripts/check_on_main.sh
++++ b/.github/scripts/check_on_main.sh
+@@ -4,9 +4,10 @@
+ #        check_on_main.sh check main|pr <main> <dir>       just check in dir with main's or the pull request's check tooling
+ # just check runs first with main's check tooling, so a pull request cannot switch its own checks off.
+ # It runs again with the pull request's tooling when that differs, so a check the pull request adds still counts (#81).
++# The tooling includes the fixtures that only test it, so main's rules run on main's fixtures and the pull request's on its own (#129).
+ set -euo pipefail
+ export GIT_NO_REPLACE_OBJECTS=1
+-tooling=(justfile .golangci.yml .github internal/lint)
++tooling=(justfile .golangci.yml .github internal/lint testdata/protected testdata/prbody)
+ 
+ merge() {
+     local main head
+diff --git a/docs/rules.md b/docs/rules.md
+index babd845..92b3694 100644
+--- a/docs/rules.md
++++ b/docs/rules.md
+@@ -14,7 +14,7 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
+ | A store migration is one SQL file in `internal/store/migrations/`, named `YYYYMMDDTHHMM-what.sql` by the UTC time it was written; none gets a number or joins a shared list (the five numbered before this rule are frozen) | `just check` (`go test ./...`: `TestOneFilePerMigration` in `internal/store/`) | Each misnamed file, any entry added to the `numbered` list, or two migrations sharing a minute |
+ | Tests pass | `just check` (`go test ./...`) | The failing test |
+ | The same check runs locally and on GitHub | `.github/workflows/check.yml` runs `just check` on every pull request and push to `main` | A failed `check` run on the pull request |
+-| A pull request's `just check` passes with the newest `main` merged in, not only against the `main` it was opened on (#79 and #81 each passed alone and broke `main` together; #85) | `.github/workflows/check-on-main.yml` on every push to `main` and on `pull_request_target`, so only `main`'s workflow runs. A job with only read access merges each open pull request's head into `main` with `.github/scripts/check_on_main.sh`, runs `just check` with `main`'s `justfile`, `.golangci.yml`, `.github/` and `internal/lint/`, then again with the pull request's own when they differ. A separate job that runs no pull request code posts the status. Branch protection is unavailable on this plan, so the merge bar (#78) must list `check-on-main` green | A red `check-on-main` commit status on the pull request's head ("merge conflict with main" or "just check fails"), linking the failed run; pending while it runs |
++| A pull request's `just check` passes with the newest `main` merged in, not only against the `main` it was opened on (#79 and #81 each passed alone and broke `main` together; #85) | `.github/workflows/check-on-main.yml` on every push to `main` and on `pull_request_target`, so only `main`'s workflow runs. A job with only read access merges each open pull request's head into `main` with `.github/scripts/check_on_main.sh`, runs `just check` with `main`'s `justfile`, `.golangci.yml`, `.github/`, `internal/lint/` and the fixtures that only test them (`testdata/protected/`, `testdata/prbody/`), then again with the pull request's own when they differ (#129). A separate job that runs no pull request code posts the status. Branch protection is unavailable on this plan, so the merge bar (#78) must list `check-on-main` green. `just check` (`go test ./...`: `TestCheckOnMain` in `internal/lint/`) runs the script on made-up pull requests | A red `check-on-main` commit status on the pull request's head ("merge conflict with main" or "just check fails"), linking the failed run; pending while it runs. The test names the made-up pull request that got the wrong result |
+ | A pull request that touches what only Darrell approves is flagged for him by category, so each label says where to look: `darrell:checks` (including any `.gitattributes`), `darrell:test-assertion`, `darrell:rules`, `darrell:credentials`, `darrell:page-look`, `darrell:contract`, `darrell:jev`, and `needs-darrell` when any applies. An existing test file counts when any line is removed or changed, code is added inside an existing function, or it is deleted or renamed away; whole new functions and a pure rename don't. A test file that adds `TestMain`, `init`, a Skip or an exit in an existing test package counts too. `testdata/contract.golden` that only gains lines gets `contract-additive` instead, which #78 lets through | `.github/workflows/protected.yml` runs on `pull_request_target`, so main's copy of it and of `.github/scripts/protected.py` judge each pull request. It reads the changed files and patches only from the GitHub API, never the pull request's code, and matches them against `.github/protected-paths.txt`. `just check` runs the script on `testdata/protected/` | Nothing fails: the labels and one comment quoting each changed test line; `just check` fails when a fixture's labels differ from its `.labels` file |
+ | A pull request body follows `.github/pull_request_template.md`: `## Why`, `## What changed` and `## Verification` present, headings in the order Why, What changed, Scope, Tradeoffs, Blast Radius, Verification, a fenced block of commands and output under Verification, and at most 40 lines outside `<details>` | `.github/workflows/pr-body.yml` runs `.github/scripts/pr_body.py` on the event payload's body when a pull request is opened, edited, synchronized or reopened; `just check` runs it on `testdata/prbody/` | A failed `pr-body` run listing each missing or out-of-order heading, the missing fenced block, or the line count |
+ | Verification shows more than `just check`: its fenced blocks hold at least one line that is not a `just check` command or its output | `.github/scripts/pr_body.py` in the `pr-body` run; `just check` fails unless it rejects `testdata/prbody/fenced-just-check.json` | A failed `pr-body` run: Verification's fenced blocks show only `just check` |
+diff --git a/internal/lint/checkonmain_test.go b/internal/lint/checkonmain_test.go
+new file mode 100644
+index 0000000..769cb42
+--- /dev/null
++++ b/internal/lint/checkonmain_test.go
+@@ -0,0 +1,170 @@
++package lint
++
++import (
++	"bytes"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
++)
++
++func TestCheckOnMain(t *testing.T) {
++	root, err := filepath.Abs(filepath.Join("..", ".."))
++	if err != nil {
++		t.Fatal(err)
++	}
++	script := filepath.Join(root, ".github", "scripts", "check_on_main.sh")
++	env := isolatedGit()
++	for _, c := range []struct {
++		name   string
++		change func(t *testing.T, repo string)
++		passed int
++		fails  string
++	}{
++		{
++			name: "new rules and the fixtures that test them pass both checks, as in #114",
++			change: func(t *testing.T, repo string) {
++				appendTo(t, repo, ".github/protected-paths.txt", "\n[darrell:contract]\nadditive:internal/madeup/pins.sum\n")
++				writeIn(t, repo, "testdata/protected/made-up-pin-changed.ndjson", `{"filename": "internal/madeup/pins.sum", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"}`+"\n")
++				writeIn(t, repo, "testdata/protected/made-up-pin-changed.labels", "darrell:contract\nneeds-darrell\n")
++				replaceIn(t, repo, ".github/scripts/pr_body.py", `"Why"`, `"Reason"`)
++				replaceIn(t, repo, "testdata/prbody/follows-template.json", "## Why", "## Reason")
++				replaceIn(t, repo, "testdata/prbody/plain-language.json", "## Why", "## Reason")
++				replaceIn(t, repo, "testdata/prbody/long-sentence.json", "## Why", "## Reason")
++			},
++			passed: 2,
++		},
++		{
++			name: "a wrong fixture passes main's check and fails the pull request's own",
++			change: func(t *testing.T, repo string) {
++				writeIn(t, repo, "testdata/protected/made-up-wrong.ndjson", `{"filename": "justfile", "status": "modified"}`+"\n")
++				writeIn(t, repo, "testdata/protected/made-up-wrong.labels", "")
++			},
++			passed: 1,
++			fails:  "protected.py labels testdata/protected/made-up-wrong.ndjson",
++		},
++		{
++			name: "a pull request that switches its checks off still fails main's",
++			change: func(t *testing.T, repo string) {
++				writeIn(t, repo, "justfile", "check:\n    @echo just check passed\n")
++				writeIn(t, repo, ".env", "TOKEN=made-up\n")
++				gitIn(t, env, repo, "add", "--force", ".env")
++			},
++			fails: "Tracked files match .gitignore",
++		},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			t.Parallel()
++			repo := mainWithCheckTools(t, env, root)
++			gitIn(t, env, repo, "switch", "--quiet", "-c", "pr")
++			c.change(t, repo)
++			gitIn(t, env, repo, "add", "--all")
++			gitIn(t, env, repo, "commit", "--quiet", "-m", "the pull request")
++			gitIn(t, env, repo, "switch", "--quiet", "main")
++			writeIn(t, repo, "made-up-main-change.txt", "main moved on\n")
++			gitIn(t, env, repo, "add", "--all")
++			gitIn(t, env, repo, "commit", "--quiet", "-m", "main moves on")
++			out, err := checkOnMain(t, env, script, repo)
++			passed := strings.Count(out, "just check passed")
++			if passed != c.passed || (err == nil) != (c.fails == "") || !strings.Contains(out, c.fails) {
++				t.Fatalf("check_on_main.sh: %v after %d passing checks; want %d passing checks and failure %q\n%s", err, passed, c.passed, c.fails, out)
++			}
++		})
++	}
++}
++
++func isolatedGit() []string {
++	var env []string
++	for _, kv := range os.Environ() {
++		if k, _, _ := strings.Cut(kv, "="); k != "GIT_DIR" && k != "GIT_WORK_TREE" && k != "GIT_INDEX_FILE" {
++			env = append(env, kv)
++		}
++	}
++	return append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
++		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
++}
++
++func mainWithCheckTools(t *testing.T, env []string, root string) string {
++	t.Helper()
++	repo := t.TempDir()
++	files := gitIn(t, env, root, "ls-files", "-z", "--", "justfile", ".golangci.yml", ".github", "internal/lint", "testdata/protected", "testdata/prbody", "AGENTS.md", ".gitignore", ":!*.go")
++	for _, f := range strings.Split(strings.TrimSuffix(files, "\x00"), "\x00") {
++		data, err := os.ReadFile(filepath.Join(root, f))
++		if err != nil {
++			t.Fatal(err)
++		}
++		writeIn(t, repo, f, string(data))
++	}
++	gitIn(t, env, repo, "init", "--quiet", "-b", "main")
++	gitIn(t, env, repo, "add", "--all")
++	gitIn(t, env, repo, "commit", "--quiet", "-m", "main")
++	return repo
++}
++
++func checkOnMain(t *testing.T, env []string, script, repo string) (string, error) {
++	t.Helper()
++	base := strings.TrimSpace(gitIn(t, env, repo, "rev-parse", "main"))
++	head := strings.TrimSpace(gitIn(t, env, repo, "rev-parse", "pr"))
++	merged := filepath.Join(t.TempDir(), "merged")
++	var out bytes.Buffer
++	for _, step := range [][]string{
++		{"merge", base, head, merged},
++		{"check", "main", base, merged},
++		{"check", "pr", base, merged},
++	} {
++		cmd := testexec.Command(t, "bash", append([]string{script}, step...)...)
++		cmd.Dir, cmd.Env = repo, env
++		cmd.Stdout, cmd.Stderr = &out, &out
++		if err := cmd.Run(); err != nil {
++			return out.String(), err
++		}
++	}
++	return out.String(), nil
++}
++
++func gitIn(t *testing.T, env []string, dir string, args ...string) string {
++	t.Helper()
++	cmd := testexec.Command(t, "git", args...)
++	cmd.Dir, cmd.Env = dir, env
++	var stderr bytes.Buffer
++	cmd.Stderr = &stderr
++	out, err := cmd.Output()
++	if err != nil {
++		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, stderr.String())
++	}
++	return string(out)
++}
++
++func writeIn(t *testing.T, dir, rel, body string) {
++	t.Helper()
++	path := filepath.Join(dir, rel)
++	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func appendTo(t *testing.T, dir, rel, more string) {
++	t.Helper()
++	data, err := os.ReadFile(filepath.Join(dir, rel))
++	if err != nil {
++		t.Fatal(err)
++	}
++	writeIn(t, dir, rel, string(data)+more)
++}
++
++func replaceIn(t *testing.T, dir, rel, old, replacement string) {
++	t.Helper()
++	data, err := os.ReadFile(filepath.Join(dir, rel))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !strings.Contains(string(data), old) {
++		t.Fatalf("%s no longer holds %q; update this test's made-up pull request", rel, old)
++	}
++	writeIn(t, dir, rel, strings.ReplaceAll(string(data), old, replacement))
++}

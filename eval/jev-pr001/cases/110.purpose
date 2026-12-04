@@ -1,0 +1,5 @@
+Batch read in two steps, as JSON from ca serve
+
+
+You can now walk a Batch read in two steps from `ca serve`. The page (#49) will draw on these answers. Before this, the due list linked to Batch routes that answered 404. Part of #48; saving the Call follows in a stacked pull request.
+

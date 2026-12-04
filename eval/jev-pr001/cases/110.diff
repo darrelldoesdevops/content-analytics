@@ -1,0 +1,1072 @@
+diff --git a/.agents/skills/verify-content-analytics/features/README.md b/.agents/skills/verify-content-analytics/features/README.md
+index c73d525..1aa409c 100644
+--- a/.agents/skills/verify-content-analytics/features/README.md
++++ b/.agents/skills/verify-content-analytics/features/README.md
+@@ -37,4 +37,4 @@ Each feature file has an H1, one paragraph, then four H2s in order: `Sub-feature
+ - [Checkout visits](./checkout.md): `ca pass --checkout-fake` against a made-up Vercel: days read once, the range, out of reach, skipped keys.
+ - [Browser reads due](./due.md): `ca due --browser` lists the TikTok and Instagram numbers only a browser shows, read-only: due, not due, past limit, only the numbers still unread, JSON.
+ - [Show](./show.md): `ca show` prints Check-ins and Observations for a Batch, Piece or Post.
+-- [Serve](./serve.md): `ca serve --port 0` on loopback, then curl the home screen and walk to a Piece: pace, due list, not read, no baseline yet, late reads.
++- [Serve](./serve.md): `ca serve --port 0` on loopback, then curl the home screen and walk to a Piece: pace, due list, not read, no baseline yet, late reads; then a Batch read in two steps.
+diff --git a/.agents/skills/verify-content-analytics/features/serve.md b/.agents/skills/verify-content-analytics/features/serve.md
+index 60a9032..ece2ccd 100644
+--- a/.agents/skills/verify-content-analytics/features/serve.md
++++ b/.agents/skills/verify-content-analytics/features/serve.md
+@@ -1,11 +1,12 @@
+ # Serve
+ 
+-`ca serve` answers the decision page's home screen and Piece screen as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`), never `0`.
++`ca serve` answers the decision page's home screen, Piece screen and Batch read as JSON on `127.0.0.1` only, reading `store.sqlite` read-only (one read transaction per request, 5 s busy timeout) and never writing it. There is no HTML yet; the look is its own issue. A missing number is `null` with a `<field>_missing` reason beside it (`not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`, `too few`), never `0`.
+ 
+ ## Sub-features
+ 
+ - `serve-home` (`GET /api/home`): checkout pace (visitors since November 23 against 1,000, per day, Maria's `checkout views` Benchmark, each day), what is due now (Batch Check-ins whose last Post has passed the Check-in's age and that have no Call, and YouTube packaging reads while the Check-in's Span is open), the upcoming Batch Check-ins, the latest Batch's Posts by Check-in status, the last 10 Pieces, and each source the last pass skipped with its reason and days unread.
+ - `serve-piece` (`GET /api/pieces/{piece}`): a Posts × Check-ins grid; each number with its Baseline, `baseline_type` (`short`, `long_form` or `live`; `null` with `type unknown` for an untyped Post) and Multiple or `no baseline yet`, its read time, the age it was actually read at, and `late` once read past halfway from the Check-in's age to its limit. Beside the grid: the Piece's Batch, its Labels (or `null`, `not registered`) and its packaging numbers.
++- `serve-batch-read` (`GET /api/batches/{batch}/check-ins/{check_in}`, 7d or 28d): step 1, "which Posts worked?". Each Post's numbers lead with its Piece's Job's metrics (growth: views, follows per view; trust: saves, shares and comments per view, completion; sales: profile visits and comments per view), then every other metric with a read; each with its Multiple, `late` and the Benchmarks beside it. Also this Batch's median against the previous Batch's per Platform, Post type and metric (an unread previous median gives the Piece screen's reason), and checkout visits during the Batch's publish days (`null` with `no publish time` when no Post has one). `.../labels` is step 2, "which Labels keep working?": each Label value's Post count, how many have a Multiple, and the median Multiple per metric across all history; `too few` under 4, `no baseline yet` with no Multiple; `dimensions_skipped` for a Label with one value on every compared Piece that has one.
+ - `serve-local` listens on `127.0.0.1` only; `--port 0` picks a free port and the first line says which.
+ 
+ ## How to get to it (user POV)
+@@ -46,9 +47,28 @@ URL=$(grep -o 'http://127.0.0.1:[0-9]*' "$RUN/evidence/serve-log.txt")
+ - **Not found.** `curl -s -w '%{http_code}' "$URL/api/pieces/nope"` ends `404`.
+ - **Stop.** `kill -INT $SERVE_PID; wait $SERVE_PID; echo "exit=$?"` gives `exit=0`.
+ 
++### Batch read
++
++Seed a fresh scratch clone (`scratch-data.sh`) with a Batch registered after a checkout read:
++
++```bash
++export CA_NOW="2026-04-20 09:00"
++"$RUN/ca" import-sheet testdata/t02-sheet.csv --batch t02 --no-push --data "$DATA"
++"$RUN/ca" import-sheet testdata/t03-sheet.csv --batch t03 --no-push --data "$DATA"
++CA_NOW="2026-11-27 09:00" "$RUN/ca" pass --checkout-fake testdata/checkout/vercel --no-push --data "$DATA"
++export CA_NOW="2026-12-05 09:00"
++"$RUN/ca" import-sheet testdata/t05-sheet.csv --batch t05 --no-push --data "$DATA"
++"$RUN/ca" register testdata/t05 --no-push --data "$DATA"
++```
++
++Start `ca serve --port 0` as above (still `CA_NOW="2026-12-05 09:00"`), then `B="$URL/api/batches/t05/check-ins/7d"`:
++
++- **Step 1.** `curl -s "$B" | jq -c '.posts[] | [.post, .job, ([.numbers[].metric] | .[:2])]'` shows R1 `growth` `["views","follows_per_view"]`, R2 `trust` `["saves_per_view","shares_per_view"]`, R5 tiktok `sales` `["profile_visits_per_view","comments_per_view"]`. `.previous_batch` is `t03`; the tiktok views median (`post_type` `null`, `type unknown`) is `2750` over 6 Posts against `3825` over 2; tiktok saves has `previous_missing` `past limit`. `.checkout_visits` covers 2026-11-23 to 2026-11-25 with `visitors` `53`. R6 views is `late` `true`.
++- **Step 2.** `curl -s "$B/labels" | jq -c '[.groups[] | select(.dimension=="job" and .metric=="views")]'` gives growth 4 Posts at `1.32`, and sales and trust 1 Post each with `"median_multiple": null, "median_multiple_missing": "too few"`. Growth `saves_per_view` counts 4 Posts, `multiples` `0`, `no baseline yet`. `.dimensions_skipped` is opening `as-is` and cta_delivery `spoken`.
++
+ ## Gotchas
+ 
+ - `CA_NOW` is read once when `ca serve` starts; restart it to judge at another clock.
+ - What is due depends on the clock: the fixtures are dated January to March 2026 and the checkout fixtures November 2026, so no single clock shows everything.
+-- The routes a due read opens (`/api/batches/...`, `/api/posts/.../packaging/...`) are answered by the decision routes issue; until then they are 404.
++- The packaging route a due read opens (`/api/posts/.../packaging/...`) is #105; until then it is 404.
+ - Kill the server before Cleanup; it is the one thing a drive leaves running.
+diff --git a/CONTEXT.md b/CONTEXT.md
+index 90bffe7..8358226 100644
+--- a/CONTEXT.md
++++ b/CONTEXT.md
+@@ -16,7 +16,7 @@ Stage order lives here, not in folder names: Go package names can't start with a
+ |---|---|---|---|---|---|
+ | 1 | Collect | `ca pass`, `ca read`, `ca import-sheet`, `ca register`, `ca link` | Platform APIs, Studio exports, checkout, the content creation repo | Archive under `data/raw/<source>/<YYYY-MM-DD>/…`; rows in the record tables, including `daily_passes` and one `run_records` row per attempt | Every Raw read parses and puts together before it is inserted; a skipped source says why (for example, an expired login). |
+ | 2 | Recompute | The end of every write, and `ca recompute` | The record tables | The worked-out tables, then `data/store.sql` | A restore from `store.sql` shows the same, the contract tables match the description table, and no missing number is stored as 0. |
+-| 3 | Serve | `ca serve` | `data/store.sqlite`, read-only | JSON for the home and Piece screens on `127.0.0.1`; the page later | The verify skill drives it end to end. |
++| 3 | Serve | `ca serve` | `data/store.sqlite`, read-only | JSON for the home, Piece and Batch read screens on `127.0.0.1`; the page later | The verify skill drives it end to end. |
+ 
+ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the archived responses inside `data/` and pushes, through `internal/datarepo`: `--no-push` only commits, and a failed push keeps the commit and prints the command to push by hand.
+ 
+diff --git a/GLOSSARY.md b/GLOSSARY.md
+index 24c289d..d0c83f2 100644
+--- a/GLOSSARY.md
++++ b/GLOSSARY.md
+@@ -33,7 +33,7 @@ One **Post**'s numbers at one **Check-in**, taken from the first read after the
+ _Avoid_: Reading, measurement, data point
+ 
+ **Missing reason**:
+-Why a number is missing, shown beside it, from a fixed list: `not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown` or `never read` (a source with no read at all, in `ca pass`). Only a checkout day Vercel refused gives Vercel's own words instead. A new reason joins the list in code and here first.
++Why a number is missing, shown beside it, from a fixed list: `not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`, `too few` (a Label group of fewer than 4 Posts, which gets no median Multiple) or `never read` (a source with no read at all, in `ca pass`). Only a checkout day Vercel refused gives Vercel's own words instead. A new reason joins the list in code and here first.
+ _Avoid_: missed, as read
+ 
+ **Unit**:
+diff --git a/cmd/ca/batchread_test.go b/cmd/ca/batchread_test.go
+new file mode 100644
+index 0000000..5472849
+--- /dev/null
++++ b/cmd/ca/batchread_test.go
+@@ -0,0 +1,208 @@
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++)
++
++var dec5 = time.Date(2026, 12, 5, 9, 0, 0, 0, content.Pacific)
++
++func batchData(t *testing.T, data string) string {
++	t.Helper()
++	apr := time.Date(2026, 4, 20, 9, 0, 0, 0, content.Pacific)
++	mustCa(t, apr, "import-sheet", "../../testdata/t02-sheet.csv", "--batch", "t02", "--data", data)
++	mustCa(t, apr, "import-sheet", "../../testdata/t03-sheet.csv", "--batch", "t03", "--data", data)
++	mustCa(t, time.Date(2026, 11, 27, 9, 0, 0, 0, content.Pacific), "pass", "--checkout-fake", checkoutFake+"vercel", "--data", data)
++	mustCa(t, dec5, "import-sheet", "../../testdata/t05-sheet.csv", "--batch", "t05", "--data", data)
++	mustCa(t, dec5, "register", "../../testdata/t05", "--data", data)
++	mustCa(t, dec5, "import-sheet", "../../testdata/t08-sheet.csv", "--batch", "t08", "--data", data)
++	return data
++}
++
++func median(t *testing.T, read map[string]any, platform, postType, metric string) map[string]any {
++	t.Helper()
++	for _, m := range list(t, read, "medians") {
++		if m := m.(map[string]any); m["platform"] == platform && fmt.Sprint(m["post_type"]) == postType && m["metric"] == metric {
++			return m
++		}
++	}
++	t.Fatalf("no %s %s %s median in %v", platform, postType, metric, read["medians"])
++	return nil
++}
++
++func metrics(t *testing.T, post map[string]any) []string {
++	t.Helper()
++	var out []string
++	for _, n := range list(t, post, "numbers") {
++		out = append(out, n.(map[string]any)["metric"].(string))
++	}
++	return out
++}
++
++func TestBatchReadStepOne(t *testing.T) {
++	s := served{t, batchData(t, t.TempDir())}
++	read := s.ok(dec5, "/api/batches/t05/check-ins/7d")
++	want(t, read, "batch", "t05", "check_in", "7d", "previous_batch", "t03", "due_at", "2026-12-02T19:00:00-08:00", "next", "/api/batches/t05/check-ins/7d/labels")
++	posts := list(t, read, "posts")
++
++	t.Run("each Post's metrics lead with its Job's, then every other metric with reads", func(t *testing.T) {
++		for post, lead := range map[string]string{
++			"t05-R1-tiktok": "views follows_per_view",
++			"t05-R2-tiktok": "saves_per_view shares_per_view comments_per_view completion_percent",
++			"t05-R5-tiktok": "profile_visits_per_view comments_per_view",
++		} {
++			got := metrics(t, find(t, posts, "post", post))
++			if !strings.HasPrefix(strings.Join(got, " "), lead+" ") {
++				t.Errorf("%s leads with %v, want %s", post, got, lead)
++			}
++			for _, n := range list(t, find(t, posts, "post", post), "numbers") {
++				m := n.(map[string]any)
++				if m["value"] == nil && !strings.Contains(lead, m["metric"].(string)) {
++					t.Errorf("%s lists %s, which has no read and does not lead", post, m["metric"])
++				}
++			}
++		}
++		want(t, find(t, posts, "post", "t05-R1-tiktok"), "job", "growth", "route", "/api/pieces/t05-R1", "status", "partial")
++	})
++
++	t.Run("a Multiple carries its Benchmarks, and a late read is marked", func(t *testing.T) {
++		r1 := find(t, posts, "post", "t05-R1-tiktok")
++		fpv := numberOf(t, r1, "follows_per_view")
++		want(t, fpv, "value", 1, "multiple", 1)
++		want(t, list(t, fpv, "benchmarks")[0].(map[string]any), "name", "follows per view", "as_written", "~2%", "source", "Lana Kearney")
++		want(t, numberOf(t, find(t, posts, "post", "t05-R6-tiktok"), "views"), "value", 2500, "late", true)
++		want(t, numberOf(t, r1, "views"), "late", false)
++	})
++
++	t.Run("this Batch's median against the previous Batch's, per Platform", func(t *testing.T) {
++		want(t, median(t, read, "tiktok", "<nil>", "views"), "median", 2750, "posts", 6, "previous", 3825, "previous_posts", 2, "post_type_missing", "type unknown")
++		first := s.ok(dec5, "/api/batches/t02/check-ins/7d")
++		if first["previous_batch"] != nil || list(t, first, "medians")[0].(map[string]any)["previous_missing"] != "no baseline yet" {
++			t.Errorf("the first Batch has nothing to set its median against: %v", first["medians"])
++		}
++	})
++
++	t.Run("a previous median with no read gives the Piece screen's reason", func(t *testing.T) {
++		saves := median(t, read, "tiktok", "<nil>", "saves")
++		want(t, saves, "previous_missing", "past limit")
++		piece := numberOf(t, cell(t, s.ok(dec5, "/api/pieces/t03-Q1"), "t03-Q1-tiktok", "7d"), "saves")
++		want(t, piece, "value_missing", saves["previous_missing"])
++		if saves["previous"] != nil {
++			t.Errorf("unread previous median: %v", saves)
++		}
++	})
++
++	t.Run("a Batch with no publish time has no checkout visits, and says why", func(t *testing.T) {
++		t08 := s.ok(dec5, "/api/batches/t08/check-ins/7d")
++		if t08["checkout_visits"] != nil || t08["checkout_visits_missing"] != "no publish time" {
++			t.Errorf("t08 checkout: %v %v", t08["checkout_visits"], t08["checkout_visits_missing"])
++		}
++	})
++
++	t.Run("checkout visits during the Batch's dates", func(t *testing.T) {
++		want(t, field(t, read, "checkout_visits").(map[string]any), "from_day", "2026-11-23", "through_day", "2026-11-25", "visitors", 53, "days_missing", []any{})
++	})
++
++	t.Run("an unregistered Piece has no Job and keeps only numbers with reads", func(t *testing.T) {
++		t03 := s.ok(dec5, "/api/batches/t03/check-ins/7d")
++		want(t, field(t, t03, "checkout_visits").(map[string]any), "visitors", nil, "visitors_missing", "not yet read", "days_missing", []any{"2026-03-20", "2026-03-21", "2026-03-22"})
++		q1 := find(t, list(t, t03, "posts"), "post", "t03-Q1-tiktok")
++		want(t, q1, "job_missing", "not registered")
++		if q1["job"] != nil || metrics(t, q1)[0] != "views" {
++			t.Errorf("t03-Q1: %v", q1)
++		}
++	})
++
++	t.Run("an unknown Batch or a views-only Check-in is 404", func(t *testing.T) {
++		for _, path := range []string{"/api/batches/nope/check-ins/7d", "/api/batches/t05/check-ins/24h", "/api/batches/t05/check-ins/24h/labels"} {
++			if code, _ := s.get(dec5, path); code != http.StatusNotFound {
++				t.Errorf("%s: %d", path, code)
++			}
++		}
++	})
++}
++
++func TestBatchReadStepTwo(t *testing.T) {
++	s := served{t, batchData(t, t.TempDir())}
++	labels := s.ok(dec5, "/api/batches/t05/check-ins/7d/labels")
++	want(t, labels, "min_posts", 4)
++	groups := list(t, labels, "groups")
++	group := func(dimension, value, metric string) map[string]any {
++		t.Helper()
++		for _, g := range groups {
++			if m := g.(map[string]any); m["dimension"] == dimension && m["value"] == value && m["metric"] == metric {
++				return m
++			}
++		}
++		t.Fatalf("no %s %s group on %s in %v", dimension, value, metric, groups)
++		return nil
++	}
++
++	t.Run("a group of 4 Posts or more gives its median Multiple", func(t *testing.T) {
++		want(t, group("job", "growth", "views"), "posts", 4, "multiples", 4, "median_multiple", 1.32)
++	})
++
++	t.Run("a Post with no Multiple still counts, and its group says why it has no median", func(t *testing.T) {
++		saves := group("job", "growth", "saves_per_view")
++		want(t, saves, "posts", 4, "multiples", 0, "median_multiple_missing", "no baseline yet")
++		if saves["median_multiple"] != nil {
++			t.Errorf("a median from no Multiples: %v", saves)
++		}
++	})
++
++	t.Run("a group under 4 Posts says too few", func(t *testing.T) {
++		trust := group("job", "trust", "views")
++		want(t, trust, "posts", 1, "median_multiple_missing", "too few")
++		if trust["median_multiple"] != nil {
++			t.Errorf("too few Posts still got a median: %v", trust)
++		}
++	})
++
++	t.Run("a Label with the same value on every compared Piece that has one is skipped", func(t *testing.T) {
++		skipped := list(t, labels, "dimensions_skipped")
++		if fmt.Sprint(skipped) != "[map[dimension:opening value:as-is] map[dimension:cta_delivery value:spoken]]" {
++			t.Fatalf("skipped: %v", skipped)
++		}
++		for _, g := range groups {
++			if d := g.(map[string]any)["dimension"]; d == "opening" || d == "cta_delivery" {
++				t.Errorf("%s still groups: %v", d, g)
++			}
++		}
++	})
++}
++
++func TestBatchMedianComparesPostsOfOneType(t *testing.T) {
++	data := t.TempDir()
++	jan20 := time.Date(2026, 1, 20, 9, 0, 0, 0, content.Pacific)
++	mustCa(t, jan20, "import-sheet", "../../testdata/t07-sheet.csv", "--batch", "t07", "--data", data)
++	if out, err := caBinary(t, buildCa(t, "verify"), "2026-01-20 09:00", "pass", "--youtube", "../../testdata/pass/youtube", "--no-push", "--data", data); err != nil {
++		t.Fatalf("pass: %v\n%s", err, out)
++	}
++	read := served{t, data}.ok(jan20, "/api/batches/t07/check-ins/7d")
++	var got []string
++	for _, m := range list(t, read, "medians") {
++		if m := m.(map[string]any); m["metric"] == "views" {
++			got = append(got, fmt.Sprint(m["post_type"], " ", m["posts"]))
++		}
++	}
++	if strings.Join(got, ", ") != "short 2, long_form 1, live 1" {
++		t.Fatalf("views medians by type: %v", got)
++	}
++}
++
++func TestPreviousMedianOverZeroViews(t *testing.T) {
++	data := t.TempDir()
++	dec20 := time.Date(2026, 12, 20, 9, 0, 0, 0, content.Pacific)
++	mustCa(t, dec20, "import-sheet", "../../testdata/t09-sheet.csv", "--batch", "t09", "--data", data)
++	mustCa(t, dec20, "import-sheet", "../../testdata/t10-sheet.csv", "--batch", "t10", "--data", data)
++	s := served{t, data}
++	saves := median(t, s.ok(dec20, "/api/batches/t10/check-ins/7d"), "tiktok", "<nil>", "saves_per_view")
++	want(t, saves, "previous_missing", "views is 0")
++	piece := numberOf(t, cell(t, s.ok(dec20, "/api/pieces/t09-Z1"), "t09-Z1-tiktok", "7d"), "saves_per_view")
++	want(t, piece, "value_missing", saves["previous_missing"])
++}
+diff --git a/cmd/ca/serve.go b/cmd/ca/serve.go
+index d790e1b..d08defa 100644
+--- a/cmd/ca/serve.go
++++ b/cmd/ca/serve.go
+@@ -20,7 +20,7 @@ import (
+ func init() {
+ 	addCommand("serve", command{
+ 		synopsis: "ca serve [--port N]",
+-		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home and /api/pieces/{piece}",
++		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047), reading store.sqlite and never writing it: /api/home, /api/pieces/{piece} and the Batch read, /api/batches/{batch}/check-ins/{check_in} and .../labels",
+ 		line:     110,
+ 		noteLine: 60,
+ 		run:      serve,
+diff --git a/internal/content/baseline.go b/internal/content/baseline.go
+index d052991..8055b22 100644
+--- a/internal/content/baseline.go
++++ b/internal/content/baseline.go
+@@ -162,7 +162,7 @@ func judge(g group, e known, entries []known) Judged {
+ 	if len(others) == 0 {
+ 		return j
+ 	}
+-	b := median(others)
++	b := Median(others)
+ 	j.Baseline = &b
+ 	if b > 0 && len(others) >= MinBaselinePosts {
+ 		m := e.value / b
+@@ -171,7 +171,9 @@ func judge(g group, e known, entries []known) Judged {
+ 	return j
+ }
+ 
+-func median(vs []float64) float64 {
++// Median is the middle value of vs; with an even count, the mean of the two
++// middle values.
++func Median(vs []float64) float64 {
+ 	s := slices.Clone(vs)
+ 	slices.Sort(s)
+ 	mid := len(s) / 2
+diff --git a/internal/content/label.go b/internal/content/label.go
+index 54514b2..8a525b8 100644
+--- a/internal/content/label.go
++++ b/internal/content/label.go
+@@ -1,5 +1,7 @@
+ package content
+ 
++import "slices"
++
+ // Dimension is one of the fixed dimensions a Piece's Labels are given on. Its
+ // string is also the Label's key in pieces.json and its column in the store.
+ type Dimension string
+@@ -19,3 +21,19 @@ var Dimensions = []Dimension{Job, Topic, Format, Look, Opening, CallToAction, CT
+ // AddedLater are the Dimensions a labels.yaml registered before them may
+ // leave out; any value given on one then stops the Batch.
+ var AddedLater = []Dimension{CTADelivery}
++
++// Leading is the metrics that lead, in order, when a Post of a Piece with
++// this Job is judged at a Batch read (decision #2). A leading number the
++// store does not hold (3-second hold, For You share) is left out; checkout
++// visits during the Batch's dates are a Batch-level number.
++func Leading(job string) []Metric { return slices.Clone(leading[job]) }
++
++var leading = map[string][]Metric{
++	"growth": {"views", "follows_per_view"},
++	"trust":  {"saves_per_view", "shares_per_view", "comments_per_view", "completion_percent"},
++	"sales":  {"profile_visits_per_view", "comments_per_view"},
++}
++
++// MinLabelGroup is how many Posts a Label group needs before its median
++// Multiple is given; a smaller group is MissingTooFew.
++const MinLabelGroup = 4
+diff --git a/internal/content/vocabulary.go b/internal/content/vocabulary.go
+index 6fa0e5e..dc4cfc6 100644
+--- a/internal/content/vocabulary.go
++++ b/internal/content/vocabulary.go
+@@ -72,6 +72,7 @@ var (
+ 	MissingNotRegistered = listReason("not registered")
+ 	MissingTypeUnknown   = listReason("type unknown")
+ 	MissingNeverRead     = listReason("never read")
++	MissingTooFew        = listReason("too few")
+ )
+ 
+ func listReason(text string) MissingReason {
+diff --git a/internal/page/batch.go b/internal/page/batch.go
+new file mode 100644
+index 0000000..eab4bde
+--- /dev/null
++++ b/internal/page/batch.go
+@@ -0,0 +1,430 @@
++package page
++
++import (
++	"database/sql"
++	"encoding/json"
++	"fmt"
++	"maps"
++	"net/url"
++	"slices"
++	"strings"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++	"github.com/darrelldoesdevops/content-analytics/internal/store"
++)
++
++type batchScreen struct {
++	AsOf            *string               `json:"as_of"`
++	Batch           string                `json:"batch"`
++	CheckIn         string                `json:"check_in"`
++	DueAt           *string               `json:"due_at"`
++	PreviousBatch   *string               `json:"previous_batch"`
++	Medians         []batchMedian         `json:"medians"`
++	CheckoutVisits  *checkoutSpan         `json:"checkout_visits"`
++	CheckoutMissing content.MissingReason `json:"checkout_visits_missing,omitzero"`
++	Posts           []batchPost           `json:"posts"`
++	Next            string                `json:"next"`
++}
++
++type batchMedian struct {
++	Platform        string                `json:"platform"`
++	PostType        *string               `json:"post_type"`
++	PostTypeMissing content.MissingReason `json:"post_type_missing,omitzero"`
++	Metric          string                `json:"metric"`
++	Unit            content.Unit          `json:"unit"`
++	Median          float64               `json:"median"`
++	Posts           int                   `json:"posts"`
++	Previous        *float64              `json:"previous"`
++	PreviousMissing content.MissingReason `json:"previous_missing,omitzero"`
++	PreviousPosts   int                   `json:"previous_posts"`
++}
++
++type checkoutSpan struct {
++	FromDay            string                `json:"from_day"`
++	ThroughDay         string                `json:"through_day"`
++	Visitors           *float64              `json:"visitors"`
++	VisitorsMissing    content.MissingReason `json:"visitors_missing,omitzero"`
++	DaysMissing        []string              `json:"days_missing"`
++	IncludesOwnTraffic bool                  `json:"includes_own_traffic"`
++}
++
++type batchPost struct {
++	Post       string                `json:"post"`
++	Piece      string                `json:"piece"`
++	Platform   string                `json:"platform"`
++	Job        *string               `json:"job"`
++	JobMissing content.MissingReason `json:"job_missing,omitzero"`
++	Status     string                `json:"status"`
++	Route      string                `json:"route"`
++	Numbers    []shownNumber         `json:"numbers"`
++}
++
++type shownNumber struct {
++	number
++	Benchmarks []benchmark `json:"benchmarks,omitempty"`
++}
++
++type labelsScreen struct {
++	AsOf              *string            `json:"as_of"`
++	Batch             string             `json:"batch"`
++	CheckIn           string             `json:"check_in"`
++	MinPosts          int                `json:"min_posts"`
++	Groups            []labelGroup       `json:"groups"`
++	DimensionsSkipped []skippedDimension `json:"dimensions_skipped"`
++}
++
++type labelGroup struct {
++	Dimension             string                `json:"dimension"`
++	Value                 string                `json:"value"`
++	Metric                string                `json:"metric"`
++	Posts                 int                   `json:"posts"`
++	Multiples             int                   `json:"multiples"`
++	MedianMultiple        *float64              `json:"median_multiple"`
++	MedianMultipleMissing content.MissingReason `json:"median_multiple_missing,omitzero"`
++}
++
++type skippedDimension struct {
++	Dimension string `json:"dimension"`
++	Value     string `json:"value"`
++}
++
++func batchRoute(batch, checkIn string) string {
++	return "/api/batches/" + url.PathEscape(batch) + "/check-ins/" + checkIn
++}
++
++func readCheckIn(tx *sql.Tx, batch, checkIn string) (content.CheckIn, []store.PostRow, error) {
++	var c content.CheckIn
++	for _, x := range content.CheckIns {
++		if x.Name == checkIn && !x.ViewsOnly {
++			c = x
++		}
++	}
++	if c.Name == "" {
++		return c, nil, fmt.Errorf("no Batch read at %q; Batch reads are at 7d and 28d: %w", checkIn, errNotFound)
++	}
++	posts, err := store.Posts(tx, "")
++	if err != nil {
++		return c, nil, err
++	}
++	if !slices.ContainsFunc(posts, func(p store.PostRow) bool { return p.Batch == batch }) {
++		return c, nil, fmt.Errorf("no Batch %q: %w", batch, errNotFound)
++	}
++	return c, posts, nil
++}
++
++func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, error) {
++	c, posts, err := readCheckIn(tx, batch, checkIn)
++	if err != nil {
++		return batchScreen{}, err
++	}
++	due := lastDue(posts, batch, c)
++	out := batchScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, DueAt: when(due), Posts: []batchPost{}, Next: batchRoute(batch, c.Name) + "/labels"}
++	out.PreviousBatch = previousBatch(posts, batch)
++	if out.Medians, err = medians(tx, posts, batch, out.PreviousBatch, c, now); err != nil {
++		return out, err
++	}
++	var mine []store.PostRow
++	for _, p := range posts {
++		if p.Batch == batch {
++			mine = append(mine, p)
++		}
++	}
++	if out.CheckoutVisits, err = checkoutDuring(tx, mine); err != nil {
++		return out, err
++	}
++	if out.CheckoutVisits == nil {
++		out.CheckoutMissing = content.MissingNoPublishTime
++	}
++	for _, p := range mine {
++		bp, err := postRead(tx, p, c, now)
++		if err != nil {
++			return out, err
++		}
++		out.Posts = append(out.Posts, bp)
++	}
++	return out, nil
++}
++
++func postRead(tx *sql.Tx, p store.PostRow, c content.CheckIn, now time.Time) (batchPost, error) {
++	bp := batchPost{Post: p.ID, Piece: p.Piece, Platform: p.Platform, Route: "/api/pieces/" + url.PathEscape(p.Piece), Numbers: []shownNumber{}, JobMissing: content.MissingNotRegistered}
++	labels, err := store.Labels(tx, p.Piece)
++	if err != nil {
++		return bp, err
++	}
++	for _, l := range labels {
++		if job, ok := l.Labels[content.Job]; l.Piece == p.Piece && l.Registered && ok {
++			bp.Job, bp.JobMissing = &job, content.MissingReason{}
++		}
++	}
++	g, err := grid(tx, p, now)
++	if err != nil {
++		return bp, err
++	}
++	var lead []content.Metric
++	if bp.Job != nil {
++		lead = content.Leading(*bp.Job)
++	}
++	for _, cell := range g.CheckIns {
++		if cell.CheckIn != c.Name {
++			continue
++		}
++		bp.Status = cell.Status
++		for _, m := range lead {
++			for _, n := range cell.Numbers {
++				if n.Metric == string(m) {
++					bp.Numbers = append(bp.Numbers, shown(n))
++				}
++			}
++		}
++		for _, n := range cell.Numbers {
++			if n.Value != nil && !slices.Contains(lead, content.Metric(n.Metric)) {
++				bp.Numbers = append(bp.Numbers, shown(n))
++			}
++		}
++	}
++	return bp, nil
++}
++
++func shown(n number) shownNumber {
++	s := shownNumber{number: n}
++	for _, b := range content.Benchmarks() {
++		if string(b.Metric) == n.Metric {
++			s.Benchmarks = append(s.Benchmarks, benchmark{Name: b.Name, AppliesTo: b.AppliesTo, Low: b.Low, High: b.High, Unit: b.Unit, AsWritten: b.AsWritten, Source: b.Source})
++		}
++	}
++	return s
++}
++
++func previousBatch(posts []store.PostRow, batch string) *string {
++	first := map[string]time.Time{}
++	for _, p := range posts {
++		if p.Batch == "" || p.Origin == nil {
++			continue
++		}
++		if t, ok := first[p.Batch]; !ok || p.Origin.Before(t) {
++			first[p.Batch] = *p.Origin
++		}
++	}
++	mine, ok := first[batch]
++	if !ok {
++		return nil
++	}
++	var prev *string
++	var at time.Time
++	for b, t := range first {
++		if t.Before(mine) && (prev == nil || t.After(at)) {
++			name := b
++			prev, at = &name, t
++		}
++	}
++	return prev
++}
++
++func metricOrder() ([]string, map[string]content.Unit) {
++	var names []string
++	units := map[string]content.Unit{}
++	for _, m := range content.Metrics() {
++		names = append(names, string(m.Name))
++		units[string(m.Name)] = m.Unit
++	}
++	for _, pv := range content.PerViews() {
++		names = append(names, string(pv.Name))
++		units[string(pv.Name)] = content.UnitPercent
++	}
++	return names, units
++}
++
++var postTypes = []content.PostType{content.Short, content.LongForm, content.Live, ""}
++
++type medianKey struct {
++	batch, platform string
++	postType        content.PostType
++	metric          string
++}
++
++func medians(tx *sql.Tx, posts []store.PostRow, batch string, prev *string, c content.CheckIn, now time.Time) ([]batchMedian, error) {
++	previous := ""
++	if prev != nil {
++		previous = *prev
++	}
++	rows, err := tx.Query(`
++		SELECT pc.batch, p.platform, COALESCE(p.post_type, ''), x.metric, x.value
++		FROM multiples x JOIN posts p ON p.id = x.post_id JOIN pieces pc ON pc.id = p.piece_id
++		WHERE x.check_in = ? AND pc.batch IN (?, ?)`, c.Name, batch, previous)
++	if err != nil {
++		return nil, err
++	}
++	defer func() { _ = rows.Close() }()
++	values := map[medianKey][]float64{}
++	for rows.Next() {
++		var k medianKey
++		var v float64
++		if err := rows.Scan(&k.batch, &k.platform, &k.postType, &k.metric, &v); err != nil {
++			return nil, err
++		}
++		values[k] = append(values[k], v)
++	}
++	if err := rows.Err(); err != nil {
++		return nil, err
++	}
++	types, err := store.PostTypes(tx)
++	if err != nil {
++		return nil, err
++	}
++	names, units := metricOrder()
++	out := []batchMedian{}
++	for _, pl := range content.Platforms {
++		for _, t := range postTypes {
++			for _, m := range names {
++				these := values[medianKey{batch, string(pl), t, m}]
++				if len(these) == 0 {
++					continue
++				}
++				row := batchMedian{Platform: string(pl), Metric: m, Unit: units[m], Median: round(content.Median(these)), Posts: len(these)}
++				if t == "" {
++					row.PostTypeMissing = content.MissingTypeUnknown
++				} else {
++					row.PostType = (*string)(&t)
++				}
++				var before []float64
++				for _, bt := range postTypes {
++					if t == "" || bt == t {
++						before = append(before, values[medianKey{previous, string(pl), bt, m}]...)
++					}
++				}
++				if len(before) > 0 {
++					v := round(content.Median(before))
++					row.Previous, row.PreviousPosts = &v, len(before)
++				} else {
++					if row.PreviousMissing, err = previousMissing(tx, posts, types, previous, pl, t, m, c, now); err != nil {
++						return nil, err
++					}
++				}
++				out = append(out, row)
++			}
++		}
++	}
++	return out, nil
++}
++
++func previousMissing(tx *sql.Tx, posts []store.PostRow, types map[string]content.PostType, previous string, pl content.Platform, t content.PostType, metric string, c content.CheckIn, now time.Time) (content.MissingReason, error) {
++	why := content.MissingNoBaseline
++	for _, p := range posts {
++		if previous == "" || p.Batch != previous || p.Platform != string(pl) || (t != "" && types[p.ID] != t) {
++			continue
++		}
++		obs, err := store.Observations(tx, p.ID)
++		if err != nil {
++			return why, err
++		}
++		_, _, _, due := store.CheckInStatus(c, obs, now)
++		switch r := whyMissing(c, metric, obs, due, now); {
++		case r == content.MissingNotYetRead:
++			return r, nil
++		case why == content.MissingNoBaseline || r == content.MissingPastLimit:
++			why = r
++		}
++	}
++	return why, nil
++}
++
++func checkoutDuring(tx *sql.Tx, posts []store.PostRow) (*checkoutSpan, error) {
++	var days []string
++	for _, p := range posts {
++		if p.Origin != nil {
++			days = append(days, pacificDay(*p.Origin))
++		}
++	}
++	if len(days) == 0 {
++		return nil, nil
++	}
++	s := &checkoutSpan{FromDay: slices.Min(days), ThroughDay: slices.Max(days), IncludesOwnTraffic: true}
++	var visitors sql.NullFloat64
++	var missing string
++	err := tx.QueryRow(`
++		WITH RECURSIVE d(day) AS (SELECT ?1 UNION ALL SELECT date(day, '+1 day') FROM d WHERE day < ?2),
++		read AS (SELECT from_day, visitors FROM checkout_visits WHERE span = 'day' AND status = 'read')
++		SELECT (SELECT sum(visitors) FROM read WHERE from_day BETWEEN ?1 AND ?2),
++		       (SELECT json_group_array(day) FROM d WHERE day NOT IN (SELECT from_day FROM read))`, s.FromDay, s.ThroughDay).Scan(&visitors, &missing)
++	if err != nil {
++		return nil, err
++	}
++	s.Visitors, s.VisitorsMissing = nullable(visitors, content.MissingNotYetRead)
++	return s, json.Unmarshal([]byte(missing), &s.DaysMissing)
++}
++
++func labelRead(tx *sql.Tx, batch, checkIn string, now time.Time) (labelsScreen, error) {
++	c, _, err := readCheckIn(tx, batch, checkIn)
++	if err != nil {
++		return labelsScreen{}, err
++	}
++	out := labelsScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, MinPosts: content.MinLabelGroup, Groups: []labelGroup{}, DimensionsSkipped: []skippedDimension{}}
++	rows, err := store.LabelledNumbers(tx, c.Name)
++	if err != nil {
++		return out, err
++	}
++	pieces := map[string]map[content.Dimension]string{}
++	for _, r := range rows {
++		pieces[r.Piece] = r.Labels
++	}
++	names, _ := metricOrder()
++	for _, d := range content.Dimensions {
++		if v, same := sameEverywhere(pieces, d); same {
++			out.DimensionsSkipped = append(out.DimensionsSkipped, skippedDimension{string(d), v})
++			continue
++		}
++		posts := map[[2]string]int{}
++		multiples := map[[2]string][]float64{}
++		for _, r := range rows {
++			if v, ok := r.Labels[d]; ok {
++				k := [2]string{v, r.Metric}
++				posts[k]++
++				if r.Multiple != nil {
++					multiples[k] = append(multiples[k], *r.Multiple)
++				}
++			}
++		}
++		keys := slices.Collect(maps.Keys(posts))
++		slices.SortFunc(keys, func(a, b [2]string) int {
++			if c := strings.Compare(a[0], b[0]); c != 0 {
++				return c
++			}
++			return slices.Index(names, a[1]) - slices.Index(names, b[1])
++		})
++		for _, k := range keys {
++			g := labelGroup{Dimension: string(d), Value: k[0], Metric: k[1], Posts: posts[k], Multiples: len(multiples[k])}
++			switch {
++			case g.Posts < content.MinLabelGroup:
++				g.MedianMultipleMissing = content.MissingTooFew
++			case g.Multiples == 0:
++				g.MedianMultipleMissing = content.MissingNoBaseline
++			case g.Multiples < content.MinLabelGroup:
++				g.MedianMultipleMissing = content.MissingTooFew
++			default:
++				m := round(content.Median(multiples[k]))
++				g.MedianMultiple = &m
++			}
++			out.Groups = append(out.Groups, g)
++		}
++	}
++	return out, nil
++}
++
++func sameEverywhere(pieces map[string]map[content.Dimension]string, d content.Dimension) (string, bool) {
++	var first *string
++	for _, labels := range pieces {
++		v, ok := labels[d]
++		if !ok {
++			continue
++		}
++		if first != nil && v != *first {
++			return "", false
++		}
++		first = &v
++	}
++	if first == nil {
++		return "", false
++	}
++	return *first, true
++}
+diff --git a/internal/page/home.go b/internal/page/home.go
+index 46a61b1..da87c17 100644
+--- a/internal/page/home.go
++++ b/internal/page/home.go
+@@ -46,6 +46,7 @@ type pace struct {
+ 
+ type benchmark struct {
+ 	Name      string       `json:"name"`
++	AppliesTo string       `json:"applies_to,omitempty"`
+ 	Low       float64      `json:"low"`
+ 	High      *float64     `json:"high"`
+ 	Unit      content.Unit `json:"unit"`
+@@ -259,7 +260,7 @@ func batchReads(tx *sql.Tx, posts []store.PostRow, now time.Time, out *homeScree
+ 			if due == nil || called[[2]string{batch, c.Name}] {
+ 				continue
+ 			}
+-			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: "/api/batches/" + url.PathEscape(batch) + "/check-ins/" + c.Name, due: *due}
++			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: batchRoute(batch, c.Name), due: *due}
+ 			if now.Before(*due) {
+ 				out.Upcoming = append(out.Upcoming, r)
+ 			} else {
+diff --git a/internal/page/page.go b/internal/page/page.go
+index a73f036..63627ac 100644
+--- a/internal/page/page.go
++++ b/internal/page/page.go
+@@ -1,5 +1,7 @@
+ // Package page answers the decision page's screens as JSON, read from
+-// data/store.sqlite: GET /api/home and GET /api/pieces/{piece}. It only
++// data/store.sqlite: GET /api/home, GET /api/pieces/{piece}, and the Batch
++// read in two steps, GET /api/batches/{batch}/check-ins/{check_in} ("which
++// Posts worked?") and .../labels ("which Labels keep working?"). It only
+ // reads the store, inside one read transaction per request, so a running
+ // Daily pass is never blocked for longer than one request and a request
+ // never sees half a write. The page asks and Darrell decides: no answer holds
+@@ -9,8 +11,11 @@
+ // <field>_missing says why, one of: "not yet read", "past limit",
+ // "no baseline yet", "no publish time" (the Post's age is unknown), "views is
+ // 0" (a per-view rate with nothing to divide by), "not registered" (a Piece
+-// with no Labels) or "type unknown" (a Post whose type is unknown, so its
+-// Baseline takes every Post on the Platform). The one exception is a checkout
++// with no Labels, or no Job Label), "type unknown" (a Post whose type is
++// unknown, so its Baseline takes every Post on the Platform) or "too few" (a
++// Label group of fewer than 4 Posts, or fewer than 4 with a Multiple). A
++// Batch median compares Posts of the same type; with no earlier Posts of that
++// Platform and type to set it against, it is "no baseline yet". The one exception is a checkout
+ // day Vercel refused, whose reason is Vercel's own words. A missing number is
+ // never 0. The reasons are content.MissingReason values.
+ //
+@@ -42,6 +47,12 @@ func Handler(dataDir string, now func() time.Time) http.Handler {
+ 	mux.Handle("GET /api/pieces/{piece}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
+ 		return piece(tx, r.PathValue("piece"), now())
+ 	}))
++	mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
++		return batchRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
++	}))
++	mux.Handle("GET /api/batches/{batch}/check-ins/{check_in}/labels", screen(dataDir, func(tx *sql.Tx, r *http.Request) (any, error) {
++		return labelRead(tx, r.PathValue("batch"), r.PathValue("check_in"), now())
++	}))
+ 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+ 		reply(w, http.StatusNotFound, problem{fmt.Sprintf("no screen at %s; try /api/home", r.URL.Path)})
+ 	})
+diff --git a/internal/page/piece.go b/internal/page/piece.go
+index 06e30be..b05a912 100644
+--- a/internal/page/piece.go
++++ b/internal/page/piece.go
+@@ -159,14 +159,14 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
+ 	for _, c := range content.CheckIns {
+ 		status, read, _, due := store.CheckInStatus(c, obs, now)
+ 		cell := gridCell{CheckIn: c.Name, DueAt: when(due), Status: status, NumbersRead: read, Numbers: []number{}}
+-		missing := missingReason(c, due, now)
+ 		for _, o := range obs {
+ 			if o.CheckIn != c.Name || o.Status == string(content.NotOnPlatform) {
+ 				continue
+ 			}
+ 			n := number{Metric: o.Metric, Unit: units[o.Metric]}
+ 			if o.Status != string(content.Read) {
+-				n.ValueMissing, n.MultipleMissing = missing, missing
++				why := whyMissing(c, o.Metric, obs, due, now)
++				n.ValueMissing, n.MultipleMissing = why, why
+ 				cell.Numbers = append(cell.Numbers, n)
+ 				continue
+ 			}
+@@ -186,10 +186,7 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
+ 					n.Value = &v
+ 					judge(&n, m)
+ 				} else {
+-					why := missing
+-					if readIn(obs, c.Name, "views") && readIn(obs, c.Name, string(pv.Of)) {
+-						why = content.MissingNoViews
+-					}
++					why := whyMissing(c, string(pv.Name), obs, due, now)
+ 					n.ValueMissing, n.MultipleMissing = why, why
+ 				}
+ 				cell.Numbers = append(cell.Numbers, n)
+@@ -200,6 +197,15 @@ func grid(tx *sql.Tx, p store.PostRow, now time.Time) (postGrid, error) {
+ 	return g, nil
+ }
+ 
++func whyMissing(c content.CheckIn, metric string, obs []store.ObservationRow, due *time.Time, now time.Time) content.MissingReason {
++	for _, pv := range content.PerViews() {
++		if string(pv.Name) == metric && readIn(obs, c.Name, "views") && readIn(obs, c.Name, string(pv.Of)) {
++			return content.MissingNoViews
++		}
++	}
++	return missingReason(c, due, now)
++}
++
+ func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
+ 	for _, o := range obs {
+ 		if o.CheckIn == checkIn && o.Metric == metric && o.Status == string(content.Read) {
+diff --git a/internal/store/labels.go b/internal/store/labels.go
+index f8f0dea..314d62e 100644
+--- a/internal/store/labels.go
++++ b/internal/store/labels.go
+@@ -38,6 +38,73 @@ func loadLabels(tx *sql.Tx, labels []raw.PieceLabels, pieces map[content.PieceID
+ 	return nil
+ }
+ 
++// LabelledNumber is one known number at a Check-in of a Post whose Piece has
++// Labels, with its Multiple, nil when there is no baseline yet. A Label left
++// out is absent from Labels.
++type LabelledNumber struct {
++	Piece    string
++	Metric   string
++	Multiple *float64
++	Labels   map[content.Dimension]string
++}
++
++// LabelledNumbers is every known number at the Check-in of a Post whose Piece
++// has Labels, across all history.
++func LabelledNumbers(db Queryer, checkIn string) ([]LabelledNumber, error) {
++	rows, err := db.Query(`
++		SELECT p.piece_id, x.metric, x.multiple, `+dimensionColumns("l.")+`
++		FROM multiples x JOIN posts p ON p.id = x.post_id JOIN piece_labels l ON l.piece_id = p.piece_id
++		WHERE x.check_in = ?
++		ORDER BY p.piece_id, p.platform`, checkIn)
++	if err != nil {
++		return nil, err
++	}
++	defer func() { _ = rows.Close() }()
++	var out []LabelledNumber
++	for rows.Next() {
++		r := LabelledNumber{Labels: map[content.Dimension]string{}}
++		values := make([]sql.NullString, len(content.Dimensions))
++		var multiple sql.NullFloat64
++		dest := []any{&r.Piece, &r.Metric, &multiple}
++		for i := range values {
++			dest = append(dest, &values[i])
++		}
++		if err := rows.Scan(dest...); err != nil {
++			return nil, err
++		}
++		for i, d := range content.Dimensions {
++			if values[i].Valid {
++				r.Labels[d] = values[i].String
++			}
++		}
++		if multiple.Valid {
++			r.Multiple = &multiple.Float64
++		}
++		out = append(out, r)
++	}
++	return out, rows.Err()
++}
++
++// PostTypes is each Post's type by its id; a Post whose type is unknown is
++// left out.
++func PostTypes(db Queryer) (map[string]content.PostType, error) {
++	rows, err := db.Query(`SELECT id, post_type FROM posts WHERE post_type IS NOT NULL`)
++	if err != nil {
++		return nil, err
++	}
++	defer func() { _ = rows.Close() }()
++	out := map[string]content.PostType{}
++	for rows.Next() {
++		var id string
++		var t content.PostType
++		if err := rows.Scan(&id, &t); err != nil {
++			return nil, err
++		}
++		out[id] = t
++	}
++	return out, rows.Err()
++}
++
+ type LabelRow struct {
+ 	Piece      string
+ 	Registered bool
+diff --git a/testdata/t05-sheet.csv b/testdata/t05-sheet.csv
+new file mode 100644
+index 0000000..b61aee8
+--- /dev/null
++++ b/testdata/t05-sheet.csv
+@@ -0,0 +1,8 @@
++post,platform,planned_publish_at,actual_publish_at,url,observed_at,views,likes,comments,shares,saves,follows_attributed,profile_visits_attributed,completion_percent
++R1,tiktok,2026-11-23T17:00:00-08:00,,https://example.com/tiktok/r1,2026-11-30T18:00:00-08:00,6000,300,30,12,30,60,40,22.5
++R2,tiktok,2026-11-23T19:00:00-08:00,,https://example.com/tiktok/r2,2026-11-30T20:00:00-08:00,3000,150,60,24,90,15,20,31
++R3,tiktok,2026-11-24T17:00:00-08:00,,https://example.com/tiktok/r3,2026-12-01T18:00:00-08:00,4500,200,9,6,20,90,30,18
++R4,tiktok,2026-11-24T19:00:00-08:00,,https://example.com/tiktok/r4,2026-12-01T20:00:00-08:00,1500,60,3,3,5,30,10,15
++R5,tiktok,2026-11-25T17:00:00-08:00,,https://example.com/tiktok/r5,2026-12-02T18:00:00-08:00,2000,80,40,4,8,10,100,12
++R5,youtube,2026-11-25T17:00:00-08:00,,https://example.com/youtube/r5,2026-12-02T18:00:00-08:00,900,20,,,,,,
++R6,tiktok,2026-11-25T19:00:00-08:00,,https://example.com/tiktok/r6,2026-12-03T20:00:00-08:00,2500,90,5,5,10,25,15,20
+diff --git a/testdata/t05/pieces.json b/testdata/t05/pieces.json
+new file mode 100644
+index 0000000..c8aca97
+--- /dev/null
++++ b/testdata/t05/pieces.json
+@@ -0,0 +1,11 @@
++{
++  "batch": "t05",
++  "pieces": [
++    {"name": "R1", "job": "growth", "topic": "containers-kubernetes-linux", "format": "this-vs-that", "look": "talking-head", "opening": "as-is", "call_to_action": "curiosity", "cta_delivery": "spoken"},
++    {"name": "R2", "job": "trust", "topic": "ci-cd-and-git", "format": "this-vs-that", "look": "screen", "opening": "as-is", "call_to_action": "curiosity"},
++    {"name": "R3", "job": "growth", "topic": "containers-kubernetes-linux", "format": "what-i-got-wrong", "look": "talking-head", "opening": "as-is", "call_to_action": "none", "cta_delivery": "spoken"},
++    {"name": "R4", "job": "growth", "topic": "ci-cd-and-git", "format": "what-i-got-wrong", "look": "screen", "opening": "as-is", "call_to_action": "none"},
++    {"name": "R5", "job": "sales", "topic": "interviews", "format": "story-from-the-job", "look": "talking-head", "opening": "as-is", "call_to_action": "direct-destination"},
++    {"name": "R6", "job": "growth", "topic": "ci-cd-and-git", "format": "this-vs-that", "look": "screen", "opening": "as-is", "call_to_action": "curiosity"}
++  ]
++}
+diff --git a/testdata/t07-sheet.csv b/testdata/t07-sheet.csv
+new file mode 100644
+index 0000000..017523e
+--- /dev/null
++++ b/testdata/t07-sheet.csv
+@@ -0,0 +1,5 @@
++post,platform,planned_publish_at,actual_publish_at,url,observed_at
++Y1,youtube,2026-01-05T17:00:00-08:00,,https://www.youtube.com/watch?v=Shrt0000001,
++Y2,youtube,2026-01-06T10:00:00-08:00,,https://www.youtube.com/watch?v=Long0000002,
++Y3,youtube,2026-01-07T19:00:00-08:00,,https://www.youtube.com/watch?v=Live0000003,
++Y4,youtube,2026-01-12T09:00:00-08:00,,https://www.youtube.com/watch?v=Shrt0000004,
+diff --git a/testdata/t08-sheet.csv b/testdata/t08-sheet.csv
+new file mode 100644
+index 0000000..c366d3f
+--- /dev/null
++++ b/testdata/t08-sheet.csv
+@@ -0,0 +1,3 @@
++post,platform,planned_publish_at,actual_publish_at,url,observed_at
++N1,tiktok,,,https://example.com/tiktok/n1,
++N2,tiktok,,,https://example.com/tiktok/n2,
+diff --git a/testdata/t09-sheet.csv b/testdata/t09-sheet.csv
+new file mode 100644
+index 0000000..b525c79
+--- /dev/null
++++ b/testdata/t09-sheet.csv
+@@ -0,0 +1,3 @@
++post,platform,planned_publish_at,actual_publish_at,url,observed_at,views,saves
++Z1,tiktok,2026-12-01T17:00:00-08:00,,https://example.com/tiktok/z1,2026-12-08T18:00:00-08:00,0,0
++Z2,tiktok,2026-12-01T19:00:00-08:00,,https://example.com/tiktok/z2,2026-12-08T20:00:00-08:00,0,0
+diff --git a/testdata/t10-sheet.csv b/testdata/t10-sheet.csv
+new file mode 100644
+index 0000000..9c29bb3
+--- /dev/null
++++ b/testdata/t10-sheet.csv
+@@ -0,0 +1,3 @@
++post,platform,planned_publish_at,actual_publish_at,url,observed_at,views,saves
++W1,tiktok,2026-12-10T17:00:00-08:00,,https://example.com/tiktok/w1,2026-12-17T18:00:00-08:00,5000,30
++W2,tiktok,2026-12-10T19:00:00-08:00,,https://example.com/tiktok/w2,2026-12-17T20:00:00-08:00,3000,90

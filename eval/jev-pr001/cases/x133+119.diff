@@ -1,0 +1,773 @@
+diff --git a/.github/scripts/check_on_main.sh b/.github/scripts/check_on_main.sh
+index cde627d..2b98ba6 100755
+--- a/.github/scripts/check_on_main.sh
++++ b/.github/scripts/check_on_main.sh
+@@ -4,9 +4,10 @@
+ #        check_on_main.sh check main|pr <main> <dir>       just check in dir with main's or the pull request's check tooling
+ # just check runs first with main's check tooling, so a pull request cannot switch its own checks off.
+ # It runs again with the pull request's tooling when that differs, so a check the pull request adds still counts (#81).
++# The tooling includes the fixtures that only test it, so main's rules run on main's fixtures and the pull request's on its own (#129).
+ set -euo pipefail
+ export GIT_NO_REPLACE_OBJECTS=1
+-tooling=(justfile .golangci.yml .github internal/lint)
++tooling=(justfile .golangci.yml .github internal/lint testdata/protected testdata/prbody)
+ 
+ merge() {
+     local main head
+diff --git a/docs/rules.md b/docs/rules.md
+index babd845..92b3694 100644
+--- a/docs/rules.md
++++ b/docs/rules.md
+@@ -14,7 +14,7 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
+ | A store migration is one SQL file in `internal/store/migrations/`, named `YYYYMMDDTHHMM-what.sql` by the UTC time it was written; none gets a number or joins a shared list (the five numbered before this rule are frozen) | `just check` (`go test ./...`: `TestOneFilePerMigration` in `internal/store/`) | Each misnamed file, any entry added to the `numbered` list, or two migrations sharing a minute |
+ | Tests pass | `just check` (`go test ./...`) | The failing test |
+ | The same check runs locally and on GitHub | `.github/workflows/check.yml` runs `just check` on every pull request and push to `main` | A failed `check` run on the pull request |
+-| A pull request's `just check` passes with the newest `main` merged in, not only against the `main` it was opened on (#79 and #81 each passed alone and broke `main` together; #85) | `.github/workflows/check-on-main.yml` on every push to `main` and on `pull_request_target`, so only `main`'s workflow runs. A job with only read access merges each open pull request's head into `main` with `.github/scripts/check_on_main.sh`, runs `just check` with `main`'s `justfile`, `.golangci.yml`, `.github/` and `internal/lint/`, then again with the pull request's own when they differ. A separate job that runs no pull request code posts the status. Branch protection is unavailable on this plan, so the merge bar (#78) must list `check-on-main` green | A red `check-on-main` commit status on the pull request's head ("merge conflict with main" or "just check fails"), linking the failed run; pending while it runs |
++| A pull request's `just check` passes with the newest `main` merged in, not only against the `main` it was opened on (#79 and #81 each passed alone and broke `main` together; #85) | `.github/workflows/check-on-main.yml` on every push to `main` and on `pull_request_target`, so only `main`'s workflow runs. A job with only read access merges each open pull request's head into `main` with `.github/scripts/check_on_main.sh`, runs `just check` with `main`'s `justfile`, `.golangci.yml`, `.github/`, `internal/lint/` and the fixtures that only test them (`testdata/protected/`, `testdata/prbody/`), then again with the pull request's own when they differ (#129). A separate job that runs no pull request code posts the status. Branch protection is unavailable on this plan, so the merge bar (#78) must list `check-on-main` green. `just check` (`go test ./...`: `TestCheckOnMain` in `internal/lint/`) runs the script on made-up pull requests | A red `check-on-main` commit status on the pull request's head ("merge conflict with main" or "just check fails"), linking the failed run; pending while it runs. The test names the made-up pull request that got the wrong result |
+ | A pull request that touches what only Darrell approves is flagged for him by category, so each label says where to look: `darrell:checks` (including any `.gitattributes`), `darrell:test-assertion`, `darrell:rules`, `darrell:credentials`, `darrell:page-look`, `darrell:contract`, `darrell:jev`, and `needs-darrell` when any applies. An existing test file counts when any line is removed or changed, code is added inside an existing function, or it is deleted or renamed away; whole new functions and a pure rename don't. A test file that adds `TestMain`, `init`, a Skip or an exit in an existing test package counts too. `testdata/contract.golden` that only gains lines gets `contract-additive` instead, which #78 lets through | `.github/workflows/protected.yml` runs on `pull_request_target`, so main's copy of it and of `.github/scripts/protected.py` judge each pull request. It reads the changed files and patches only from the GitHub API, never the pull request's code, and matches them against `.github/protected-paths.txt`. `just check` runs the script on `testdata/protected/` | Nothing fails: the labels and one comment quoting each changed test line; `just check` fails when a fixture's labels differ from its `.labels` file |
+ | A pull request body follows `.github/pull_request_template.md`: `## Why`, `## What changed` and `## Verification` present, headings in the order Why, What changed, Scope, Tradeoffs, Blast Radius, Verification, a fenced block of commands and output under Verification, and at most 40 lines outside `<details>` | `.github/workflows/pr-body.yml` runs `.github/scripts/pr_body.py` on the event payload's body when a pull request is opened, edited, synchronized or reopened; `just check` runs it on `testdata/prbody/` | A failed `pr-body` run listing each missing or out-of-order heading, the missing fenced block, or the line count |
+ | Verification shows more than `just check`: its fenced blocks hold at least one line that is not a `just check` command or its output | `.github/scripts/pr_body.py` in the `pr-body` run; `just check` fails unless it rejects `testdata/prbody/fenced-just-check.json` | A failed `pr-body` run: Verification's fenced blocks show only `just check` |
+diff --git a/internal/lint/checkonmain_test.go b/internal/lint/checkonmain_test.go
+new file mode 100644
+index 0000000..769cb42
+--- /dev/null
++++ b/internal/lint/checkonmain_test.go
+@@ -0,0 +1,170 @@
++package lint
++
++import (
++	"bytes"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
++)
++
++func TestCheckOnMain(t *testing.T) {
++	root, err := filepath.Abs(filepath.Join("..", ".."))
++	if err != nil {
++		t.Fatal(err)
++	}
++	script := filepath.Join(root, ".github", "scripts", "check_on_main.sh")
++	env := isolatedGit()
++	for _, c := range []struct {
++		name   string
++		change func(t *testing.T, repo string)
++		passed int
++		fails  string
++	}{
++		{
++			name: "new rules and the fixtures that test them pass both checks, as in #114",
++			change: func(t *testing.T, repo string) {
++				appendTo(t, repo, ".github/protected-paths.txt", "\n[darrell:contract]\nadditive:internal/madeup/pins.sum\n")
++				writeIn(t, repo, "testdata/protected/made-up-pin-changed.ndjson", `{"filename": "internal/madeup/pins.sum", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"}`+"\n")
++				writeIn(t, repo, "testdata/protected/made-up-pin-changed.labels", "darrell:contract\nneeds-darrell\n")
++				replaceIn(t, repo, ".github/scripts/pr_body.py", `"Why"`, `"Reason"`)
++				replaceIn(t, repo, "testdata/prbody/follows-template.json", "## Why", "## Reason")
++				replaceIn(t, repo, "testdata/prbody/plain-language.json", "## Why", "## Reason")
++				replaceIn(t, repo, "testdata/prbody/long-sentence.json", "## Why", "## Reason")
++			},
++			passed: 2,
++		},
++		{
++			name: "a wrong fixture passes main's check and fails the pull request's own",
++			change: func(t *testing.T, repo string) {
++				writeIn(t, repo, "testdata/protected/made-up-wrong.ndjson", `{"filename": "justfile", "status": "modified"}`+"\n")
++				writeIn(t, repo, "testdata/protected/made-up-wrong.labels", "")
++			},
++			passed: 1,
++			fails:  "protected.py labels testdata/protected/made-up-wrong.ndjson",
++		},
++		{
++			name: "a pull request that switches its checks off still fails main's",
++			change: func(t *testing.T, repo string) {
++				writeIn(t, repo, "justfile", "check:\n    @echo just check passed\n")
++				writeIn(t, repo, ".env", "TOKEN=made-up\n")
++				gitIn(t, env, repo, "add", "--force", ".env")
++			},
++			fails: "Tracked files match .gitignore",
++		},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			t.Parallel()
++			repo := mainWithCheckTools(t, env, root)
++			gitIn(t, env, repo, "switch", "--quiet", "-c", "pr")
++			c.change(t, repo)
++			gitIn(t, env, repo, "add", "--all")
++			gitIn(t, env, repo, "commit", "--quiet", "-m", "the pull request")
++			gitIn(t, env, repo, "switch", "--quiet", "main")
++			writeIn(t, repo, "made-up-main-change.txt", "main moved on\n")
++			gitIn(t, env, repo, "add", "--all")
++			gitIn(t, env, repo, "commit", "--quiet", "-m", "main moves on")
++			out, err := checkOnMain(t, env, script, repo)
++			passed := strings.Count(out, "just check passed")
++			if passed != c.passed || (err == nil) != (c.fails == "") || !strings.Contains(out, c.fails) {
++				t.Fatalf("check_on_main.sh: %v after %d passing checks; want %d passing checks and failure %q\n%s", err, passed, c.passed, c.fails, out)
++			}
++		})
++	}
++}
++
++func isolatedGit() []string {
++	var env []string
++	for _, kv := range os.Environ() {
++		if k, _, _ := strings.Cut(kv, "="); k != "GIT_DIR" && k != "GIT_WORK_TREE" && k != "GIT_INDEX_FILE" {
++			env = append(env, kv)
++		}
++	}
++	return append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
++		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
++}
++
++func mainWithCheckTools(t *testing.T, env []string, root string) string {
++	t.Helper()
++	repo := t.TempDir()
++	files := gitIn(t, env, root, "ls-files", "-z", "--", "justfile", ".golangci.yml", ".github", "internal/lint", "testdata/protected", "testdata/prbody", "AGENTS.md", ".gitignore", ":!*.go")
++	for _, f := range strings.Split(strings.TrimSuffix(files, "\x00"), "\x00") {
++		data, err := os.ReadFile(filepath.Join(root, f))
++		if err != nil {
++			t.Fatal(err)
++		}
++		writeIn(t, repo, f, string(data))
++	}
++	gitIn(t, env, repo, "init", "--quiet", "-b", "main")
++	gitIn(t, env, repo, "add", "--all")
++	gitIn(t, env, repo, "commit", "--quiet", "-m", "main")
++	return repo
++}
++
++func checkOnMain(t *testing.T, env []string, script, repo string) (string, error) {
++	t.Helper()
++	base := strings.TrimSpace(gitIn(t, env, repo, "rev-parse", "main"))
++	head := strings.TrimSpace(gitIn(t, env, repo, "rev-parse", "pr"))
++	merged := filepath.Join(t.TempDir(), "merged")
++	var out bytes.Buffer
++	for _, step := range [][]string{
++		{"merge", base, head, merged},
++		{"check", "main", base, merged},
++		{"check", "pr", base, merged},
++	} {
++		cmd := testexec.Command(t, "bash", append([]string{script}, step...)...)
++		cmd.Dir, cmd.Env = repo, env
++		cmd.Stdout, cmd.Stderr = &out, &out
++		if err := cmd.Run(); err != nil {
++			return out.String(), err
++		}
++	}
++	return out.String(), nil
++}
++
++func gitIn(t *testing.T, env []string, dir string, args ...string) string {
++	t.Helper()
++	cmd := testexec.Command(t, "git", args...)
++	cmd.Dir, cmd.Env = dir, env
++	var stderr bytes.Buffer
++	cmd.Stderr = &stderr
++	out, err := cmd.Output()
++	if err != nil {
++		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, stderr.String())
++	}
++	return string(out)
++}
++
++func writeIn(t *testing.T, dir, rel, body string) {
++	t.Helper()
++	path := filepath.Join(dir, rel)
++	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func appendTo(t *testing.T, dir, rel, more string) {
++	t.Helper()
++	data, err := os.ReadFile(filepath.Join(dir, rel))
++	if err != nil {
++		t.Fatal(err)
++	}
++	writeIn(t, dir, rel, string(data)+more)
++}
++
++func replaceIn(t *testing.T, dir, rel, old, replacement string) {
++	t.Helper()
++	data, err := os.ReadFile(filepath.Join(dir, rel))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !strings.Contains(string(data), old) {
++		t.Fatalf("%s no longer holds %q; update this test's made-up pull request", rel, old)
++	}
++	writeIn(t, dir, rel, strings.ReplaceAll(string(data), old, replacement))
++}
+diff --git a/.agents/skills/verify-content-analytics/features/README.md b/.agents/skills/verify-content-analytics/features/README.md
+index c73d525..2dc1951 100644
+--- a/.agents/skills/verify-content-analytics/features/README.md
++++ b/.agents/skills/verify-content-analytics/features/README.md
+@@ -29,7 +29,7 @@ Each feature file has an H1, one paragraph, then four H2s in order: `Sub-feature
+ ## Features
+ 
+ - [Daily pass](./pass.md): `ca pass` with the fake collector: due reads only, new Posts, skipped sources, run record, commit and push, full and short passes.
+-- [YouTube collector](./youtube.md): `ca pass --youtube` against a made-up Google: uploads and their type, polls, daily totals that fill in later or stay missing, account totals, and a revoked token.
++- [YouTube collector](./youtube.md): `ca pass --youtube` against a made-up Google: uploads and their type, polls, daily totals that fill in later or stay missing, account totals, a revoked token, and `ca pass --credentials` naming the folder the credentials are read from.
+ - [Instagram collector](./instagram.md): `ca pass --instagram-fake` against a made-up Instagram API: Reels listed, due Reels read, a rejected metric retried, account totals, log in again, and no token in any Raw read.
+ - [Link a Post](./link.md): `ca link` gives a Post its link with no number, merges a Piece a pass made of it, and the pass matches a listed Post by planned time.
+ - [The store is the record](./store.md): a write, a refused UPDATE, a fix by SQL with `ca recompute`, and `ca restore` from `store.sql`.
+diff --git a/.agents/skills/verify-content-analytics/features/instagram.md b/.agents/skills/verify-content-analytics/features/instagram.md
+index 715ccc1..73aca1c 100644
+--- a/.agents/skills/verify-content-analytics/features/instagram.md
++++ b/.agents/skills/verify-content-analytics/features/instagram.md
+@@ -1,6 +1,6 @@
+ # Instagram collector
+ 
+-`ca pass` reads Instagram through the Instagram API with Unified Login (`graph.facebook.com`) once a token file sits at the repo root beside `data/` (`.ig-token.json`, ignored by git). It finds the account with `/me/assigned_instagram_accounts`, lists the account's Reels from the last 35 days, reads insights for the due ones, and reads yesterday's account totals, then re-reads the day three days back once the 48-hour lag has passed. It only reads the token file and never rewrites it. The verification build's `--instagram-fake DIR` points it at a made-up API over a fixture folder; the token file is still read from beside `$DATA`.
++`ca pass` reads Instagram through the Instagram API with Unified Login (`graph.facebook.com`) once a token file sits in the credential folder (`.ig-token.json`, ignored by git there): `--credentials DIR`, by default the repo root beside `data/`. It finds the account with `/me/assigned_instagram_accounts`, lists the account's Reels from the last 35 days, reads insights for the due ones, and reads yesterday's account totals, then re-reads the day three days back once the 48-hour lag has passed. It only reads the token file and never rewrites it. The verification build's `--instagram-fake DIR` points it at a made-up API over a fixture folder; the token file is still read from the credential folder.
+ 
+ ## Sub-features
+ 
+@@ -33,10 +33,11 @@ Preconditions:
+ - **No deprecated metric.** `grep -rhoE 'plays|impressions|video_views|clips_replays_count|ig_reels_aggregated_all_plays_count' "$DATA/raw/instagram"` prints nothing; each archived call keeps its request.
+ - **Log in again.** Run `CA_NOW="2026-01-16 09:00" "$RUN/ca" pass --instagram-fake testdata/instagram/api-expired --no-push --data "$DATA"`. Stdout has `instagram: skipped: log in to Instagram again: Instagram refused the token in .ig-token.json: GET /v27.0/me/assigned_instagram_accounts?fields=id,username: Error validating access token: Session has expired.; last read 2026-01-13, 3 day(s) unread`, and `daily_pass_sources` for `2026-01-16` is `skipped` with that reason.
+ - **No token file.** Move `$RUN/.ig-token.json` aside and run `CA_NOW="2026-01-17 09:00" "$RUN/ca" pass --instagram-fake testdata/instagram/api --no-push --data "$DATA"`: stdout has `no collectors yet` and no `instagram` line.
++- **Credential folder.** Move the token that was set aside to `$RUN/creds/.ig-token.json` (still under ignored `_work/`) and run `CA_NOW="2026-01-18 09:00" "$RUN/ca" pass --instagram-fake testdata/instagram/api --credentials "$RUN/creds" --no-push --data "$DATA"`. Stdout has `instagram: listed 2 Posts; 0 Check-ins due; 0 Raw reads; 1 archived responses`, and `ls -A "$RUN"` has no `.ig-token.json`.
+ 
+ ## Gotchas
+ 
+-- The token file is read from the folder that holds `$DATA`, so it is `$RUN/.ig-token.json`, never the repo root's. Put only made-up tokens there.
++- Without `--credentials`, the token file is read from the folder that holds `$DATA`, so it is `$RUN/.ig-token.json`, never the repo root's. Put only made-up tokens there.
+ - `ca` refuses a token file git does not ignore; outside `_work/` the skip says `not ignored by git`.
+ - The made-up API runs inside `ca` for one command and accepts only the tokens in the fixture's `tokens.json`.
+ - `--instagram-fake` exists only in the verification build.
+diff --git a/.agents/skills/verify-content-analytics/features/youtube.md b/.agents/skills/verify-content-analytics/features/youtube.md
+index d388451..1ef93e2 100644
+--- a/.agents/skills/verify-content-analytics/features/youtube.md
++++ b/.agents/skills/verify-content-analytics/features/youtube.md
+@@ -1,6 +1,6 @@
+ # YouTube collector
+ 
+-`ca pass` reads YouTube by API when a `client_secret*.json` sits beside `data/`: it refreshes the access token from `.yt-token.json`, lists the uploads with each Post's type (short, long_form or live), polls views, likes and comments for due 7d and 28d Check-ins, keeps daily history totals (24h views, and the 7d and 28d sums and averages) once every day through the Check-in's day has arrived, and reads the account's daily views, watch minutes and net subscribers. The verification build's `--youtube DIR` runs that same collector, signed in with made-up credentials in a temp folder, against a made-up Google serving `DIR` as of `CA_NOW`, with Analytics rows arriving 3 days late.
++`ca pass` reads YouTube by API when a `client_secret*.json` sits in the credential folder (`--credentials DIR`, by default the folder holding `data/`): it refreshes the access token from `.yt-token.json` there and writes the new one back there, lists the uploads with each Post's type (short, long_form or live), polls views, likes and comments for due 7d and 28d Check-ins, keeps daily history totals (24h views, and the 7d and 28d sums and averages) once every day through the Check-in's day has arrived, and reads the account's daily views, watch minutes and net subscribers. The verification build's `--youtube DIR` runs that same collector, signed in with made-up credentials in a temp folder, against a made-up Google serving `DIR` as of `CA_NOW`, with Analytics rows arriving 3 days late.
+ 
+ ## Sub-features
+ 
+@@ -9,10 +9,12 @@
+ - `youtube-daily` keeps a Check-in's daily total only once every day from the publish day through the Check-in's day has arrived; a later pass fills it in. A day has arrived once the same pass's account report has it; a video's day with no row then counts as 0 (Analytics leaves out zero-view days), and a day past the account report stays missing, never 0.
+ - `youtube-account` loads one-day `views`, `watch_minutes` and `net_follows` rows into `account_totals`.
+ - `youtube-skip` skips YouTube with `log in to YouTube again` when Google refuses the refresh token.
++- `youtube-credentials` reads `client_secret*.json` and `.yt-token.json` from the `--credentials` folder, never from beside `--data`; a `--credentials` that is not a folder stops the pass before it writes. The folder name is never a pattern (`creds[1]` is just that folder), and a folder `ca` cannot list skips YouTube with `failed: open DIR: permission denied`.
+ 
+ ## How to get to it (user POV)
+ 
+ - Darrell copies `client_secret*.json` and `.yt-token.json` from the content creation repo to this repo's root, then the LaunchAgent or a hand-run `ca pass` reads YouTube.
++- A real read-only run uses `ca pass --credentials <repo root> --no-push --data <scratch folder>`: the refreshed token goes back to the repo root, so no token lands in scratch.
+ - When the token is revoked, the pass prints `youtube: skipped: log in to YouTube again` and Darrell signs in again.
+ 
+ ## Driving it with the ca CLI
+@@ -28,11 +30,14 @@ Preconditions: Launch and Doctor from `SKILL.md` passed; `$DATA` holds only `.gi
+ - **Baselines by type.** In a fresh `$DATA`, run `CA_NOW="2026-01-10 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube-types --no-push --data "$DATA"` (five live Posts, then a Short, an untyped Post and a sixth live Post). `"$RUN/ca" show youtubeShrt0000006-youtube --data "$DATA"` has `7d  views  3000  —  short  no baseline yet` (the live Posts are not Shorts); `youtubeLive0000008-youtube` has `900  300 (5 posts)  live  3.0×`; `youtubeUnkn0000007-youtube` has `600  350 (6 posts)  type unknown  1.7×` (every earlier Post, as before types). `multiples.baseline_type` is `short`, `live` and NULL.
+ - **No token in the archive.** Run `grep -rlE 'Bearer|Authorization|made-up-(access|refresh|client-secret)' "$DATA"`. No output, exit 1.
+ - **Revoked token.** Run `CA_NOW="2026-01-21 09:00" "$RUN/ca" pass --youtube testdata/pass/youtube-revoked --no-push --data "$DATA"`. Stdout has `youtube: skipped: log in to YouTube again; last read 2026-01-20, 1 day(s) unread`, and `sqlite3 -readonly "$DATA/store.sqlite" "SELECT reason FROM run_records WHERE pass_date = '2026-01-21'"` is `log in to YouTube again`.
++- **Credential folder.** In a fresh `$DATA`, write a made-up client with no token: `mkdir "$RUN/creds" && printf '{"installed":{"client_id":"made-up","client_secret":"made-up"}}\n' >"$RUN/creds/client_secret.json"`. Run `CA_NOW="2026-01-13 18:00" "$RUN/ca" pass --credentials "$RUN/creds" --no-push --data "$DATA"`. Stdout has `youtube: skipped: log in to YouTube again: .yt-token.json is missing; copy it from the content creation repo or sign in with its scripts/yt-auth.mjs; never read`. `ls -A "$RUN"` shows no `client_secret*.json` or `.yt-token.json`. In another fresh `$DATA`, the pass without `--credentials` has no `youtube` line.
++- **No such folder.** Run `CA_NOW="2026-01-13 18:00" "$RUN/ca" pass --credentials "$RUN/missing" --no-push --data "$DATA"`. Exit 1 and stderr starts `ca: invalid value "$RUN/missing" for flag -credentials: not a folder`; `git -C "$DATA" log -1` has not moved.
+ 
+ ## Gotchas
+ 
+ - `--youtube` and `--fake` are separate sources, so one pass can run both.
+ - The made-up Google answers as of `CA_NOW`: uploads published later are left out and Analytics rows stop 3 days before it. Without `CA_NOW` nothing in the January 2026 fixtures is in the 14-day window daily totals are read in.
+ - The made-up credentials go to a new `ca-verify-youtube-*` folder under the system temp folder on each run; they are not the real files and nothing reaches Google.
+-- Never put a real `client_secret*.json` beside `$DATA`: the real collector would join the pass and call Google.
++- Never put a real `client_secret*.json` beside `$DATA` or in a `--credentials` folder: the real collector would join the pass and call Google. For the same reason the credential-folder recipe has no `.yt-token.json` with a refresh token.
++- `--youtube` signs in from its own temp folder, never from `--credentials`. When the credential folder also holds a client, the real collector joins too and the pass stops with `ca: two collectors for source "youtube"` before it reads anything. The CLI recipe proves only where the files are read; `go test ./internal/youtube -run 'TestCollector/the_refreshed_token'` proves the refresh writes back only to the folder the collector was given.
+ - The made-up Google refuses any Analytics query that is not a documented channel report, as Google does. A refused report prints `youtube: the Analytics report dimensions=… metrics=… failed, so its numbers are not read this pass: …` on stderr and leaves only its own numbers unread. A `fake.json` holding `{"unsupported": ["creatorContentType"]}` in a copy of the fixture folder forces that.
+diff --git a/cmd/ca/credentials_test.go b/cmd/ca/credentials_test.go
+new file mode 100644
+index 0000000..fe6fa8e
+--- /dev/null
++++ b/cmd/ca/credentials_test.go
+@@ -0,0 +1,199 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/content"
++)
++
++func writeCredential(t *testing.T, path, body string) {
++	t.Helper()
++	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func folderNames(t *testing.T, dir string) []string {
++	t.Helper()
++	entries, err := os.ReadDir(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var names []string
++	for _, e := range entries {
++		names = append(names, e.Name())
++	}
++	return names
++}
++
++func TestCredentialsFolder(t *testing.T) {
++	day := time.Date(2026, 1, 13, 18, 0, 0, 0, content.Pacific)
++	const madeUpClient = `{"installed":{"client_id":"x","client_secret":"y"}}`
++
++	t.Run("ca help names --credentials and what it holds", func(t *testing.T) {
++		out := mustCa(t, day, "help")
++		for _, want := range []string{"ca pass [--credentials DIR] [--no-push]", "--credentials DIR is the folder holding client_secret*.json, .yt-token.json and .ig-token.json (default: the folder holding --data)"} {
++			if !strings.Contains(out, want) {
++				t.Errorf("help lacks %q", want)
++			}
++		}
++	})
++
++	t.Run("YouTube reads its client secret and token from the --credentials folder, not beside --data", func(t *testing.T) {
++		scratch := t.TempDir()
++		data := filepath.Join(scratch, "data")
++		creds := t.TempDir()
++		writeCredential(t, filepath.Join(creds, "client_secret.json"), madeUpClient)
++		out := mustCa(t, day, "pass", "--credentials", creds, "--data", data)
++		if !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
++			t.Fatalf("a pass with a client secret in --credentials and no token there:\n%s", out)
++		}
++		writeCredential(t, filepath.Join(creds, ".yt-token.json"), `{}`)
++		out = mustCa(t, day.AddDate(0, 0, 1), "pass", "--credentials", creds, "--data", data)
++		if !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json holds no refresh token") {
++			t.Fatalf("a pass with a token holding no refresh token in --credentials:\n%s", out)
++		}
++		if got := folderNames(t, scratch); !slices.Equal(got, []string{"data"}) {
++			t.Fatalf("the folder holding --data has %q, want only data", got)
++		}
++		if got := folderNames(t, creds); !slices.Equal(got, []string{".yt-token.json", "client_secret.json"}) {
++			t.Fatalf("the --credentials folder has %q", got)
++		}
++	})
++
++	t.Run("without --credentials the credential folder is the one holding --data, however --data is written", func(t *testing.T) {
++		for _, row := range []struct{ cwd, data string }{
++			{"", "<root>/data/"},
++			{"data", "."},
++			{"data/sub", ".."},
++			{"", "<root>/data/sub/.."},
++		} {
++			t.Run("--data "+row.data, func(t *testing.T) {
++				root := t.TempDir()
++				if err := os.MkdirAll(filepath.Join(root, "data", "sub"), 0o755); err != nil {
++					t.Fatal(err)
++				}
++				writeCredential(t, filepath.Join(root, "client_secret.json"), madeUpClient)
++				t.Chdir(filepath.Join(root, row.cwd))
++				out := mustCa(t, day, "pass", "--data", strings.ReplaceAll(row.data, "<root>", root))
++				if !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
++					t.Fatalf("a pass from %s with a client secret beside the data folder:\n%s", row.cwd, out)
++				}
++			})
++		}
++	})
++
++	t.Run("a folder holding --data that does not exist yet means no YouTube", func(t *testing.T) {
++		if out := mustCa(t, day, "pass", "--data", filepath.Join(t.TempDir(), "new", "data")); strings.Contains(out, "youtube") {
++			t.Fatalf("YouTube joined a pass whose credential folder did not exist:\n%s", out)
++		}
++	})
++
++	t.Run("a --credentials that links to a folder is read through the link", func(t *testing.T) {
++		creds := t.TempDir()
++		writeCredential(t, filepath.Join(creds, "client_secret.json"), madeUpClient)
++		link := filepath.Join(t.TempDir(), "link")
++		if err := os.Symlink(creds, link); err != nil {
++			t.Fatal(err)
++		}
++		out := mustCa(t, day, "pass", "--credentials", link, "--data", filepath.Join(t.TempDir(), "data"))
++		if !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
++			t.Fatalf("a pass with --credentials a link to a folder holding a client secret:\n%s", out)
++		}
++	})
++
++	t.Run("a --credentials whose name has glob characters is read as a plain folder", func(t *testing.T) {
++		parent := t.TempDir()
++		creds := filepath.Join(parent, "creds[1]")
++		for _, dir := range []string{creds, filepath.Join(parent, "creds1")} {
++			if err := os.Mkdir(dir, 0o755); err != nil {
++				t.Fatal(err)
++			}
++		}
++		writeCredential(t, filepath.Join(parent, "creds1", "client_secret.json"), madeUpClient)
++		data := filepath.Join(t.TempDir(), "data")
++		if out := mustCa(t, day, "pass", "--credentials", creds, "--data", data); strings.Contains(out, "youtube") {
++			t.Fatalf("YouTube joined the pass from the folder next to --credentials:\n%s", out)
++		}
++		writeCredential(t, filepath.Join(creds, "client_secret.json"), madeUpClient)
++		if out := mustCa(t, day.AddDate(0, 0, 1), "pass", "--credentials", creds, "--data", data); !strings.Contains(out, "youtube: skipped: log in to YouTube again: .yt-token.json is missing") {
++			t.Fatalf("a pass with a client secret in --credentials %s:\n%s", creds, out)
++		}
++	})
++
++	t.Run("a credential folder YouTube cannot use skips YouTube and says why", func(t *testing.T) {
++		unreadable := t.TempDir()
++		writeCredential(t, filepath.Join(unreadable, "client_secret.json"), madeUpClient)
++		if err := os.Chmod(unreadable, 0o300); err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(func() { _ = os.Chmod(unreadable, 0o700) })
++		two := t.TempDir()
++		for _, name := range []string{"client_secret.json", "client_secret_2.json"} {
++			writeCredential(t, filepath.Join(two, name), madeUpClient)
++		}
++		for dir, want := range map[string]string{
++			unreadable: "youtube: skipped: failed: open " + unreadable + ": permission denied",
++			two:        "youtube: skipped: failed: 2 files match client_secret*.json in " + two + "; keep one",
++		} {
++			if out := mustCa(t, day, "pass", "--credentials", dir, "--data", filepath.Join(t.TempDir(), "data")); !strings.Contains(out, want) {
++				t.Errorf("want %q in:\n%s", want, out)
++			}
++		}
++	})
++
++	t.Run("a client secret beside --data is not read when --credentials names another folder", func(t *testing.T) {
++		root := t.TempDir()
++		writeCredential(t, filepath.Join(root, "client_secret.json"), madeUpClient)
++		out := mustCa(t, day, "pass", "--credentials", t.TempDir(), "--data", filepath.Join(root, "data"))
++		if strings.Contains(out, "youtube") {
++			t.Fatalf("YouTube joined the pass from beside --data:\n%s", out)
++		}
++	})
++
++	t.Run("Instagram reads its token from the --credentials folder, not beside --data", func(t *testing.T) {
++		data := instagramRepo(t, "made-up-ig-token-1")
++		out := mustCa(t, day, "pass", "--instagram-fake", "../../testdata/instagram/api", "--credentials", t.TempDir(), "--no-push", "--data", data)
++		if strings.Contains(out, "instagram") {
++			t.Fatalf("Instagram joined the pass from beside --data:\n%s", out)
++		}
++
++		data = instagramRepo(t, "")
++		creds := filepath.Dir(instagramRepo(t, "made-up-ig-token-1"))
++		before := folderNames(t, filepath.Dir(data))
++		out = mustCa(t, day, "pass", "--instagram-fake", "../../testdata/instagram/api", "--credentials", creds, "--no-push", "--data", data)
++		if !strings.Contains(out, "instagram: listed 2 Posts, 2 new") || strings.Contains(out, "made-up-ig-token") {
++			t.Fatalf("a pass with the token in --credentials:\n%s", out)
++		}
++		if after := folderNames(t, filepath.Dir(data)); !slices.Equal(before, after) {
++			t.Fatalf("the folder holding --data went from %q to %q", before, after)
++		}
++	})
++
++	for name, credentials := range map[string]func(t *testing.T) string{
++		"a --credentials folder that does not exist": func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") },
++		"a --credentials that is a file": func(t *testing.T) string {
++			p := filepath.Join(t.TempDir(), "file")
++			writeCredential(t, p, "")
++			return p
++		},
++	} {
++		t.Run(name+" stops the pass before it writes", func(t *testing.T) {
++			data := filepath.Join(t.TempDir(), "data")
++			dir := credentials(t)
++			out, err := ca(t, day, "pass", "--credentials", dir, "--data", data)
++			if want := fmt.Sprintf("invalid value %q for flag -credentials: not a folder", dir); err == nil || !strings.Contains(err.Error(), want) {
++				t.Fatalf("pass: %v\n%s", err, out)
++			}
++			if _, err := os.Stat(data); !os.IsNotExist(err) {
++				t.Fatalf("the pass made %s (%v)", data, err)
++			}
++		})
++	}
++}
+diff --git a/cmd/ca/instagram.go b/cmd/ca/instagram.go
+index 8893dc8..3e691a5 100644
+--- a/cmd/ca/instagram.go
++++ b/cmd/ca/instagram.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"flag"
+ 	"net/http"
++	"path/filepath"
+ 	"time"
+ 
+ 	"github.com/darrelldoesdevops/content-analytics/internal/instagram"
+@@ -18,10 +19,7 @@ var instagramAPI = func(*flag.FlagSet) func() (string, error) {
+ func instagramCollector(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+ 	api := instagramAPI(fs)
+ 	return func() ([]pass.Collector, error) {
+-		token, err := instagram.TokenPath(fs.Lookup("data").Value.String())
+-		if err != nil {
+-			return nil, err
+-		}
++		token := filepath.Join(credentialDir(fs), instagram.TokenFile)
+ 		if ok, err := instagram.HasToken(token); !ok || err != nil {
+ 			return nil, err
+ 		}
+diff --git a/cmd/ca/pass.go b/cmd/ca/pass.go
+index 8e72782..4102323 100644
+--- a/cmd/ca/pass.go
++++ b/cmd/ca/pass.go
+@@ -2,6 +2,7 @@ package main
+ 
+ import (
+ 	"database/sql"
++	"errors"
+ 	"flag"
+ 	"fmt"
+ 	"os"
+@@ -19,8 +20,8 @@ import (
+ 
+ func init() {
+ 	addCommand("pass", command{
+-		synopsis: "ca pass [--no-push]",
+-		note:     "pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow",
++		synopsis: "ca pass [--credentials DIR] [--no-push]",
++		note:     "pass: the first pass of a Pacific day is the full pass; later ones retry skipped sources and read only Check-ins newly due or closing before 9:00 tomorrow. " + credentialsUsage,
+ 		line:     10,
+ 		noteLine: 30,
+ 		run:      runPass,
+@@ -29,6 +30,7 @@ func init() {
+ 
+ func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now func() time.Time) error {
+ 	noPush := fs.Bool("no-push", false, "commit what the pass wrote in --data but do not push it")
++	fs.Var(new(folder), "credentials", credentialsUsage)
+ 	var named []func() ([]pass.Collector, error)
+ 	for _, add := range passFlags {
+ 		named = append(named, add(fs))
+@@ -47,6 +49,27 @@ func runPass(fs *flag.FlagSet, data *string, args []string, out *printer, now fu
+ 	return locked(*data, "pass", func() error { return passLocked(*data, collectors, !*noPush, out, now) })
+ }
+ 
++const credentialsUsage = "--credentials DIR is the folder holding client_secret*.json, .yt-token.json and .ig-token.json (default: the folder holding --data); a YouTube token refresh writes back there"
++
++type folder string
++
++func (f *folder) String() string { return string(*f) }
++
++func (f *folder) Set(dir string) error {
++	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
++		return errors.New("not a folder")
++	}
++	*f = folder(dir)
++	return nil
++}
++
++func credentialDir(fs *flag.FlagSet) string {
++	if dir := fs.Lookup("credentials").Value.String(); dir != "" {
++		return dir
++	}
++	return filepath.Join(fs.Lookup("data").Value.String(), "..")
++}
++
+ func passLocked(data string, collectors []pass.Collector, push bool, out *printer, now func() time.Time) error {
+ 	db, err := store.OpenRecord(data)
+ 	if err != nil {
+diff --git a/cmd/ca/youtube.go b/cmd/ca/youtube.go
+index 311c0aa..fbd6e0c 100644
+--- a/cmd/ca/youtube.go
++++ b/cmd/ca/youtube.go
+@@ -13,7 +13,7 @@ func init() { passFlags = append(passFlags, youtubeBesideData) }
+ func youtubeBesideData(fs *flag.FlagSet) func() ([]pass.Collector, error) {
+ 	return func() ([]pass.Collector, error) {
+ 		data := filepath.Clean(fs.Lookup("data").Value.String())
+-		c, err := youtube.New(filepath.Dir(data))
++		c, err := youtube.New(credentialDir(fs))
+ 		if c == nil || err != nil {
+ 			return nil, err
+ 		}
+diff --git a/docs/collectors/instagram.md b/docs/collectors/instagram.md
+index 7e7d403..4c178b2 100644
+--- a/docs/collectors/instagram.md
++++ b/docs/collectors/instagram.md
+@@ -4,9 +4,9 @@ Reads the creator account's Reels and account totals through the Instagram API w
+ 
+ | What | Detail |
+ |---|---|
+-| Needs | `.ig-token.json` at the repo root beside `data/` (ignored): `{"access_token": "...", "expires_at": "..."}`, `expires_at` only when the token expires |
++| Needs | `.ig-token.json` in the credential folder, ignored by git there: `ca pass --credentials DIR`, by default the repo root beside `data/`. It holds `{"access_token": "...", "expires_at": "..."}`, `expires_at` only when the token expires |
+ | Sign in | Generate a Business Integration System User token in the App Dashboard (Unified Login configuration set to never expire) and save it as `.ig-token.json`; `ca` only reads it, never refreshes it |
+ | Joins the pass | Only when `.ig-token.json` exists |
+ | Skipped when | Instagram refuses the token or ends the session, or `expires_at` has passed: `log in to Instagram again` |
+-| Verification build | `ca pass --instagram-fake DIR` points it at a made-up Instagram API (`internal/fake/instagramapi`), for example `testdata/instagram/api`; the token file is still read from beside the data folder |
++| Verification build | `ca pass --instagram-fake DIR` points it at a made-up Instagram API (`internal/fake/instagramapi`), for example `testdata/instagram/api`; the token file is still read from the credential folder |
+ | Verify feature | [instagram.md](../../.agents/skills/verify-content-analytics/features/instagram.md) |
+diff --git a/docs/collectors/youtube.md b/docs/collectors/youtube.md
+index d476693..207cbe3 100644
+--- a/docs/collectors/youtube.md
++++ b/docs/collectors/youtube.md
+@@ -4,9 +4,10 @@ Reads Darrell's channel by the YouTube Data and Analytics APIs: uploads and thei
+ 
+ | What | Detail |
+ |---|---|
+-| Needs | `client_secret*.json` (the OAuth client) and `.yt-token.json` beside `data/`, both ignored |
+-| Sign in | Copy both from the content creation repo, or sign in with its `scripts/yt-auth.mjs`; each pass trades the refresh token for a new access token and writes it back to `.yt-token.json` |
+-| Joins the pass | Only when a `client_secret*.json` sits beside `data/` |
+-| Skipped when | Google refuses the token, or `.yt-token.json` is missing or holds no refresh token: `log in to YouTube again` |
++| Needs | `client_secret*.json` (the OAuth client) and `.yt-token.json` in the credential folder, both ignored. `ca pass --credentials DIR` names that folder; by default it is the folder holding `data/` |
++| Sign in | Copy both from the content creation repo, or sign in with its `scripts/yt-auth.mjs`; each pass trades the refresh token for a new access token and writes it back to `.yt-token.json` in the credential folder |
++| Joins the pass | Only when a `client_secret*.json` sits in the credential folder |
++| Skipped when | Google refuses the token, or `.yt-token.json` is missing or holds no refresh token: `log in to YouTube again`. A credential folder `ca` cannot list, or one with two client files, skips it with `failed:` and the reason |
+ | Verification build | `ca pass --youtube DIR` runs it signed in with made-up credentials against a made-up Google (`internal/fakeyoutube`), for example `testdata/pass/youtube`; `testdata/pass/youtube-revoked` refuses the token |
++| Real read-only run | `ca pass --credentials <repo root> --no-push --data <scratch folder>`: the refreshed token goes back to the repo root, and no token lands in scratch |
+ | Verify feature | [youtube.md](../../.agents/skills/verify-content-analytics/features/youtube.md) |
+diff --git a/internal/instagram/instagram_test.go b/internal/instagram/instagram_test.go
+index d52c895..277a940 100644
+--- a/internal/instagram/instagram_test.go
++++ b/internal/instagram/instagram_test.go
+@@ -57,10 +57,7 @@ func newSetup(t *testing.T, fixtures, gitignore, tokenJSON string) setup {
+ 	if err := os.Mkdir(data, 0o755); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	token, err := instagram.TokenPath(data)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
++	token := filepath.Join(repo, instagram.TokenFile)
+ 	if err := os.WriteFile(token, []byte(tokenJSON), 0o600); err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/internal/instagram/token.go b/internal/instagram/token.go
+index 11c9163..54a83e7 100644
+--- a/internal/instagram/token.go
++++ b/internal/instagram/token.go
+@@ -7,7 +7,6 @@ import (
+ 	"io"
+ 	"io/fs"
+ 	"os"
+-	"path/filepath"
+ 	"strings"
+ 	"time"
+ 
+@@ -15,8 +14,9 @@ import (
+ 	"github.com/darrelldoesdevops/content-analytics/internal/secretfile"
+ )
+ 
+-// TokenFile is the ignored file at the repo root that holds the Business
+-// Integration System User access token Darrell generated in the App
++// TokenFile is the ignored file in the credential folder (ca pass
++// --credentials, by default the repo root beside data/) that holds the
++// Business Integration System User access token Darrell generated in the App
+ // Dashboard: {"access_token": "...", "expires_at": "..."}. expires_at is
+ // needed only when the configuration's token expires; a token set to never
+ // expire has none. ca only reads this file: Meta's token management API needs
+@@ -32,16 +32,6 @@ type tokenFile struct {
+ 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+ }
+ 
+-// TokenPath is where the token sits for the data folder dataDir: the repo
+-// root beside it.
+-func TokenPath(dataDir string) (string, error) {
+-	abs, err := filepath.Abs(dataDir)
+-	if err != nil {
+-		return "", err
+-	}
+-	return filepath.Join(filepath.Dir(abs), TokenFile), nil
+-}
+-
+ // HasToken reports whether the token file exists, so the pass adds the
+ // collector only once Darrell has generated a token.
+ func HasToken(path string) (bool, error) {
+diff --git a/internal/verify/verify.go b/internal/verify/verify.go
+index 1651c0c..ed62608 100644
+--- a/internal/verify/verify.go
++++ b/internal/verify/verify.go
+@@ -105,7 +105,8 @@ func YouTubeFlag(parse func(string) (time.Time, error)) func(fs *flag.FlagSet) f
+ // InstagramFlag adds --instagram-fake DIR to ca pass's flags and returns the
+ // Instagram API the collector calls once the flags are parsed: a made-up one
+ // over DIR, or graph.facebook.com when DIR is empty. The collector still
+-// needs a token file beside the data folder.
++// needs a token file in the credential folder (--credentials, by default the
++// folder holding the data folder).
+ func InstagramFlag(fs *flag.FlagSet) func() (string, error) {
+ 	dir := fs.String("instagram-fake", "", "point the Instagram collector at a made-up Instagram API over this fixture folder, for example testdata/instagram/api")
+ 	return func() (string, error) {
+diff --git a/internal/youtube/token.go b/internal/youtube/token.go
+index 99aa696..52e65e6 100644
+--- a/internal/youtube/token.go
++++ b/internal/youtube/token.go
+@@ -14,23 +14,29 @@ import (
+ 	"github.com/darrelldoesdevops/content-analytics/internal/pass"
+ )
+ 
+-// TokenFile is the OAuth token beside data/, as the content creation repo's
+-// yt-auth.mjs writes it. The refresh token in it does not expire while it is
+-// used (issue #23); each pass trades it for a new access token and writes
+-// that back here, and nowhere else.
++// TokenFile is the OAuth token in the credential folder New is given, as the
++// content creation repo's yt-auth.mjs writes it. The refresh token in it does
++// not expire while it is used (issue #23); each pass trades it for a new
++// access token and writes that back here, and nowhere else.
+ const TokenFile = ".yt-token.json"
+ 
+-// SecretPattern names the OAuth client file beside data/.
++// SecretPattern names the OAuth client file in the credential folder.
+ const SecretPattern = "client_secret*.json"
+ 
+ // LogInAgain is the reason YouTube is skipped when Google refuses the token.
+ const LogInAgain = "log in to YouTube again"
+ 
+ func secretPath(root string) (string, error) {
+-	found, err := filepath.Glob(filepath.Join(root, SecretPattern))
++	entries, err := os.ReadDir(root)
+ 	if err != nil {
+ 		return "", err
+ 	}
++	var found []string
++	for _, e := range entries {
++		if ok, _ := filepath.Match(SecretPattern, e.Name()); ok {
++			found = append(found, filepath.Join(root, e.Name()))
++		}
++	}
+ 	switch len(found) {
+ 	case 0:
+ 		return "", nil
+diff --git a/internal/youtube/youtube.go b/internal/youtube/youtube.go
+index 89fa4ef..9233982 100644
+--- a/internal/youtube/youtube.go
++++ b/internal/youtube/youtube.go
+@@ -1,6 +1,7 @@
+ // Package youtube is the Daily pass's YouTube collector. It signs in with the
+-// OAuth client and refresh token beside data/ (SecretPattern and TokenFile),
+-// refreshing the access token on every pass, and reads Darrell's own channel:
++// OAuth client and refresh token in the credential folder (SecretPattern and
++// TokenFile), refreshing the access token on every pass, and reads Darrell's
++// own channel:
+ //
+ //   - List: the uploads playlist (each public Post's link and publish time);
+ //     the type (Short, long-form or live, from creatorContentType) of every
+@@ -37,7 +38,6 @@ import (
+ 	"net/http"
+ 	"net/url"
+ 	"os"
+-	"path/filepath"
+ 	"slices"
+ 	"strings"
+ 	"time"
+@@ -82,12 +82,14 @@ type Collector struct {
+ 	expires time.Time
+ }
+ 
+-// New is the collector for the OAuth files in root, the folder holding data/,
+-// or nil when root has no client_secret*.json: YouTube is not set up there.
++// New is the collector for the OAuth files in root, the credential folder (ca
++// pass --credentials, by default the folder holding data/), or nil when root
++// does not exist or has no client_secret*.json: YouTube is not set up there.
++// root is a plain folder name, never a pattern. A root New cannot list still
++// gets a collector, so the pass skips YouTube and says why.
+ func New(root string) (*Collector, error) {
+-	found, err := filepath.Glob(filepath.Join(root, SecretPattern))
+-	if err != nil || len(found) == 0 {
+-		return nil, err
++	if secret, err := secretPath(root); secret == "" && err == nil || errors.Is(err, os.ErrNotExist) {
++		return nil, nil
+ 	}
+ 	return &Collector{
+ 		TokenURL: TokenEndpoint, DataURL: DataAPI, AnalyticsURL: AnalyticsAPI,

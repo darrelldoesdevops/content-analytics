@@ -1,0 +1,474 @@
+diff --git a/CONTEXT.md b/CONTEXT.md
+index 90bffe7..d1e9327 100644
+--- a/CONTEXT.md
++++ b/CONTEXT.md
+@@ -32,7 +32,7 @@ A Call is a row in `calls`. After each write, `ca` commits `store.sql` and the a
+ |---|---|
+ | Catch up | Take the lock (every command that writes takes it), record and commit any archived response an earlier run left uncommitted (one that does not parse, or that the store will not take, is moved to `data/_damaged/`, reported and never committed; every write is atomic, so a crash leaves only dot-named temp files, which are deleted), dump and commit the store, and push if `data/` is ahead of its remote. |
+ | Full or short? | No `daily_passes` row for today (Pacific day): a full pass. Otherwise a short pass: retry only sources skipped or failed earlier today, and read only due Check-ins that became due since the full pass or whose limit passes before 9:00 tomorrow. It prints only what it did; `run_records` keeps every attempt (time, source, outcome, reason). A short pass with nothing to do writes and commits nothing. |
+-| List | Each collector (`pass.Collector` in `internal/pass`) lists its Posts. A known link (sheet, `ca read --url`, `ca link`, a Batch's `pieces.json`) is that Post, on the same Platform only. Any other is the only Post of its own Piece outside any Batch until a `post_links` row links it; loading never matches by time. Each pass links such a Post to the one unlinked Piece on its Platform planned within 15 minutes of its publish time by writing a `planned_time` row (archived under `raw/link/`), so a later sheet cannot undo it; with none or several, a `note:` line says why. `ca link <piece> <platform> <url>` always writes a `by_hand` row, no number; it refuses a link of another Platform, takes over a `planned_time` match, and moves the typed reads of the Post it takes the link from by replacing rows. |
++| List | Each collector (`pass.Collector` in `internal/pass`) lists its Posts. A known link (sheet, `ca read --url`, `ca link`, a Batch's `pieces.json`) is that Post, on the same Platform only. Any other is the only Post of its own Piece outside any Batch until a `post_links` row links it; loading never matches by time. Each pass links such a Post to the one unlinked Piece on its Platform planned within 15 minutes of its publish time by writing a `planned_time` row (archived under `data/raw/link/`), so a later sheet cannot undo it; with none or several, a `note:` line says why. `ca link <piece> <platform> <url>` always writes a `by_hand` row, no number; it refuses a link of another Platform, takes over a `planned_time` match, and moves the typed reads of the Post it takes the link from by replacing rows. |
+ | Read | Only due Check-ins: past the Check-in's age, inside its limit, the Post has a link, and no collector read serves it while a number it judges is still unread (a views-only `ca read` does not stop the collector). 24h views come from Platform history. |
+ | Skip | A collector returning `pass.Skip(reason)` (or failing) is recorded as skipped with its reason and last read day; the others still run. |
+ | Record | Each response is archived, then inserted and recomputed in one transaction; a response the store will not take is moved to `data/_damaged/` and the source is recorded as failed. Then the pass's attempts go into `run_records`, `store.sql` is written, and both are committed and pushed in `data/`. |
+diff --git a/docs/rules.md b/docs/rules.md
+index 45413e0..a441f23 100644
+--- a/docs/rules.md
++++ b/docs/rules.md
+@@ -6,6 +6,7 @@ Each rule pairs with what fails when it is broken. `/correct` adds a row when Da
+ |---|---|---|
+ | No tracked file matches `.gitignore`: credentials (`.env`, `client_secret*.json`, `.yt-token*.json`), the Chrome profile (`.chrome-profile/`), or `data/` | `just check` (`git ls-files --cached --ignored`) | The tracked paths and `git rm --cached` |
+ | `AGENTS.md` stays routing only, at most 60 lines | `just check` | The line count |
++| Agent docs point at what exists (`AGENTS.md` listed 3 of 12 commands, a `tiktok` package and a moved file until #94). In `AGENTS.md`, `CONTEXT.md` and `docs/agents/*.md`, every code span with a `/`, every name in a `Path` column and every relative link is a tracked file or folder, or a glob matching one (`<x>` and `{a,b}` and `...` are patterns; `#anchor` and `:line` are dropped). Skipped: commands with spaces, URLs, paths outside the repo, `data/` (made by `just setup`, `madeBySetup`), and the git refs and repo name in `notRepoPaths`. In any tracked `.md`, a code span `ca <word>` names a command registered with `addCommand` in `cmd/ca`, or `help`. In `docs/agents/factory.md`, every `/name`, every name in a `Run by` column or a table under a heading about skills, and every name beside the word "skill" has `.agents/skills/<name>/SKILL.md` or is a Claude Code built-in in `builtinCommands`. Fenced blocks and HTML comments are skipped | `just check` (`go test ./...`: `TestDocsPointAtWhatExists` in `internal/lint/docrefs_test.go`) | Each file:line, the span or link, and the registered commands or the fix |
+ | Go files are gofmt-formatted | `just check` (`gofmt -l`) | The unformatted files |
+ | Go code passes `go vet` | `just check` | vet's findings |
+ | Go code passes golangci-lint's standard linters | `just check` (`golangci-lint run`) | The linter's findings |
+diff --git a/internal/lint/docrefs_test.go b/internal/lint/docrefs_test.go
+new file mode 100644
+index 0000000..4c05cda
+--- /dev/null
++++ b/internal/lint/docrefs_test.go
+@@ -0,0 +1,443 @@
++package lint
++
++import (
++	"fmt"
++	"go/ast"
++	"go/constant"
++	"go/token"
++	"maps"
++	"os"
++	"path"
++	"path/filepath"
++	"regexp"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
++)
++
++var (
++	madeBySetup     = []string{"data"}
++	notRepoPaths    = []string{"origin/main", "research/<name>", "darrelldoesdevops/content-analytics"}
++	builtinCommands = []string{"code-review", "loop", "schedule", "steward"}
++)
++
++var (
++	caCommandRE  = regexp.MustCompile(`^ca ([a-z][a-z0-9-]*)(\s|$)`)
++	slashNameRE  = regexp.MustCompile(`^/([a-z0-9][a-z0-9-]*)`)
++	kebabRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
++	placeholder  = regexp.MustCompile(`<[^>]*>|…`)
++	lineSuffixRE = regexp.MustCompile(`:\d+(-\d+)?$`)
++	linkRE       = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)>?(\s+"[^"]*")?\s*\)`)
++	separatorRE  = regexp.MustCompile(`^\|[\s:|-]+$`)
++)
++
++func TestDocsPointAtWhatExists(t *testing.T) {
++	root := filepath.Join("..", "..")
++	out, err := testexec.Command(t, "git", "-C", root, "ls-files", "-z").Output()
++	if err != nil {
++		t.Fatal(err)
++	}
++	tracked := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
++	docs := map[string]string{}
++	for _, f := range tracked {
++		if strings.HasSuffix(f, ".md") {
++			b, err := os.ReadFile(filepath.Join(root, f))
++			if err != nil {
++				t.Fatal(err)
++			}
++			docs[f] = string(b)
++		}
++	}
++	if docs["AGENTS.md"] == "" || docs["docs/agents/factory.md"] == "" {
++		t.Fatalf("git ls-files found %d files without AGENTS.md or docs/agents/factory.md; the test is not reaching the repo", len(tracked))
++	}
++	for _, p := range docProblems(docs, tracked, registeredCommands(t)) {
++		t.Error(p)
++	}
++}
++
++func registeredCommands(t *testing.T) []string {
++	t.Helper()
++	var names []string
++	for _, f := range moduleFiles(t).files {
++		if f.pkg != "cmd/ca" || strings.HasSuffix(f.rel, "_test.go") {
++			continue
++		}
++		ast.Inspect(f.file, func(n ast.Node) bool {
++			switch n := n.(type) {
++			case *ast.CallExpr:
++				if isObject(callee(f.info, n.Fun), "cmd/ca", "addCommand") && len(n.Args) > 0 {
++					if v := f.info.Types[n.Args[0]].Value; v != nil && v.Kind() == constant.String {
++						names = append(names, constant.StringVal(v))
++					} else {
++						t.Errorf("%s: addCommand's name is not a constant string, so this test cannot read it", f.fset.Position(n.Pos()))
++					}
++				}
++			case *ast.BinaryExpr:
++				for _, side := range []ast.Expr{n.X, n.Y} {
++					if v := f.info.Types[side].Value; n.Op == token.EQL && v != nil && v.Kind() == constant.String && constant.StringVal(v) == "help" {
++						names = append(names, "help")
++					}
++				}
++			}
++			return true
++		})
++	}
++	if len(names) < 5 {
++		t.Fatalf("found only %d ca commands %v; the test is not reading addCommand in cmd/ca", len(names), names)
++	}
++	slices.Sort(names)
++	return slices.Compact(names)
++}
++
++func checksPaths(rel string) bool {
++	agentDoc, _ := path.Match("docs/agents/*.md", rel)
++	return rel == "AGENTS.md" || rel == "CONTEXT.md" || agentDoc
++}
++
++func docProblems(docs map[string]string, tracked, commands []string) []string {
++	var problems []string
++	for _, rel := range slices.Sorted(maps.Keys(docs)) {
++		spans, links := scanMarkdown(docs[rel])
++		for _, s := range spans {
++			at := fmt.Sprintf("%s:%d: `%s`", rel, s.line, s.text)
++			if m := caCommandRE.FindStringSubmatch(s.text); m != nil && !slices.Contains(commands, m[1]) {
++				problems = append(problems, fmt.Sprintf("%s: ca has no command %q; the commands registered with addCommand in cmd/ca are %s. Name one of them, or `ca help`", at, m[1], strings.Join(commands, ", ")))
++			}
++			if checksPaths(rel) {
++				if p, ok := spanPath(s); ok && !tracksAll(tracked, p) {
++					problems = append(problems, fmt.Sprintf("%s names a path git does not track. Point it at a tracked file or folder, or drop it. A folder `just setup` makes goes in madeBySetup, a git ref or repo name in notRepoPaths (internal/lint/docrefs_test.go)", at))
++				}
++			}
++			if rel == "docs/agents/factory.md" {
++				if name, ok := skillName(s); ok && !slices.Contains(tracked, ".agents/skills/"+name+"/SKILL.md") && !slices.Contains(builtinCommands, name) {
++					problems = append(problems, fmt.Sprintf("%s names the skill %q, but .agents/skills/%s/SKILL.md is not tracked. Use a skill from .agents/skills/ or add it; a Claude Code built-in command goes in builtinCommands (internal/lint/docrefs_test.go)", at, name, name))
++				}
++			}
++		}
++		if !checksPaths(rel) {
++			continue
++		}
++		for _, l := range links {
++			target, _, _ := strings.Cut(l.target, "#")
++			if target == "" || strings.Contains(target, ":") {
++				continue
++			}
++			p := path.Join(path.Dir(rel), target)
++			if p == ".." || strings.HasPrefix(p, "../") || madeBySetupPath(p) {
++				continue
++			}
++			if !tracksAll(tracked, p) {
++				problems = append(problems, fmt.Sprintf("%s:%d: the link to %s points at %s, which git does not track. Fix the link or drop it", rel, l.line, l.target, p))
++			}
++		}
++	}
++	return problems
++}
++
++func madeBySetupPath(p string) bool {
++	first, _, _ := strings.Cut(p, "/")
++	return slices.Contains(madeBySetup, first)
++}
++
++func spanPath(s mdSpan) (string, bool) {
++	text := s.text
++	switch {
++	case text == "" || strings.ContainsAny(text, " \t") || strings.Contains(text, "://"),
++		strings.HasPrefix(text, "/") || strings.HasPrefix(text, "~") || strings.HasPrefix(text, "$") || strings.HasPrefix(text, "../"),
++		slices.Contains(notRepoPaths, text),
++		!strings.Contains(text, "/") && s.column != "Path":
++		return "", false
++	}
++	text, _, _ = strings.Cut(text, "#")
++	text = lineSuffixRE.ReplaceAllString(text, "")
++	text = strings.ReplaceAll(placeholder.ReplaceAllString(text, "*"), "...", "**")
++	text = strings.TrimSuffix(text, "/")
++	if text == "" || madeBySetupPath(text) {
++		return "", false
++	}
++	return text, true
++}
++
++func tracksAll(tracked []string, p string) bool {
++	for _, alt := range expandBraces(p) {
++		if !tracks(tracked, alt) {
++			return false
++		}
++	}
++	return true
++}
++
++func expandBraces(p string) []string {
++	open := strings.Index(p, "{")
++	end := strings.Index(p[open+1:], "}")
++	if open < 0 || end < 0 {
++		return []string{p}
++	}
++	end += open + 1
++	var out []string
++	for _, alt := range strings.Split(p[open+1:end], ",") {
++		out = append(out, expandBraces(p[:open]+alt+p[end+1:])...)
++	}
++	return out
++}
++
++func tracks(tracked []string, p string) bool {
++	var re strings.Builder
++	re.WriteString("^")
++	for i := 0; i < len(p); i++ {
++		switch {
++		case strings.HasPrefix(p[i:], "**/"):
++			re.WriteString("(.*/)?")
++			i += 2
++		case strings.HasPrefix(p[i:], "**"):
++			re.WriteString(".*")
++			i++
++		case p[i] == '*':
++			re.WriteString("[^/]*")
++		case p[i] == '?':
++			re.WriteString("[^/]")
++		default:
++			re.WriteString(regexp.QuoteMeta(p[i : i+1]))
++		}
++	}
++	re.WriteString("(/.*)?$")
++	match := regexp.MustCompile(re.String())
++	return slices.ContainsFunc(tracked, match.MatchString)
++}
++
++func skillName(s mdSpan) (string, bool) {
++	if m := slashNameRE.FindStringSubmatch(s.text); m != nil {
++		return m[1], true
++	}
++	named := strings.HasPrefix(s.after, " skill") || strings.HasSuffix(s.before, "skill ") ||
++		strings.HasPrefix(s.column, "Run by") || s.table && strings.Contains(strings.ToLower(s.heading), "skill")
++	return s.text, named && kebabRE.MatchString(s.text)
++}
++
++type mdSpan struct {
++	line                int
++	text, before, after string
++	heading, column     string
++	table               bool
++}
++
++type mdLink struct {
++	line   int
++	target string
++}
++
++func scanMarkdown(md string) ([]mdSpan, []mdLink) {
++	var spans []mdSpan
++	var links []mdLink
++	var fence, heading string
++	var columns []string
++	inComment := false
++	for i, line := range strings.Split(md, "\n") {
++		line, inComment = dropComments(line, inComment)
++		s := strings.TrimLeft(line, " \t")
++		if fence != "" {
++			if strings.HasPrefix(s, fence) && strings.TrimSpace(strings.TrimLeft(s, fence[:1])) == "" {
++				fence = ""
++			}
++			continue
++		}
++		if f := strings.TrimSpace(s); strings.HasPrefix(f, "```") || strings.HasPrefix(f, "~~~") {
++			run := f[:len(f)-len(strings.TrimLeft(f, f[:1]))]
++			if run[0] == '~' || !strings.Contains(f[len(run):], "`") {
++				fence = run
++				continue
++			}
++		}
++		if strings.HasPrefix(s, "#") {
++			heading = s
++		}
++		table, header := strings.HasPrefix(s, "|"), false
++		switch {
++		case !table:
++			columns = nil
++		case separatorRE.MatchString(strings.TrimSpace(s)):
++			continue
++		case columns == nil:
++			for _, c := range strings.Split(strings.Trim(strings.TrimSpace(s), "|"), "|") {
++				columns = append(columns, strings.TrimSpace(c))
++			}
++			header = true
++		}
++		plain := []byte(s)
++		for j := 0; j < len(s); {
++			if s[j] != '`' {
++				j++
++				continue
++			}
++			n := len(s[j:]) - len(strings.TrimLeft(s[j:], "`"))
++			end := closingRun(s, j+n, n)
++			if end < 0 {
++				j += n
++				continue
++			}
++			text := s[j+n : end]
++			if len(text) >= 2 && text[0] == ' ' && text[len(text)-1] == ' ' && strings.TrimSpace(text) != "" {
++				text = text[1 : len(text)-1]
++			}
++			column := ""
++			if idx := strings.Count(s[:j], "|") - 1; table && !header && idx >= 0 && idx < len(columns) {
++				column = columns[idx]
++			}
++			spans = append(spans, mdSpan{line: i + 1, text: text, before: s[:j], after: s[end+n:], heading: heading, column: column, table: table})
++			for k := j; k < end+n; k++ {
++				plain[k] = ' '
++			}
++			j = end + n
++		}
++		for _, m := range linkRE.FindAllStringSubmatch(string(plain), -1) {
++			links = append(links, mdLink{i + 1, m[1]})
++		}
++	}
++	return spans, links
++}
++
++func dropComments(line string, inComment bool) (string, bool) {
++	var out strings.Builder
++	for {
++		if inComment {
++			end := strings.Index(line, "-->")
++			if end < 0 {
++				return out.String(), true
++			}
++			line, inComment = line[end+3:], false
++			continue
++		}
++		start := strings.Index(line, "<!--")
++		if start < 0 {
++			out.WriteString(line)
++			return out.String(), false
++		}
++		out.WriteString(line[:start])
++		line, inComment = line[start+4:], true
++	}
++}
++
++func closingRun(s string, from, n int) int {
++	for k := from; k < len(s); {
++		if s[k] != '`' {
++			k++
++			continue
++		}
++		m := len(s[k:]) - len(strings.TrimLeft(s[k:], "`"))
++		if m == n {
++			return k
++		}
++		k += m
++	}
++	return -1
++}
++
++func TestDocProblems(t *testing.T) {
++	tracked := []string{
++		"AGENTS.md", "CONTEXT.md", "GLOSSARY.md", "justfile",
++		"docs/agents/factory.md", "docs/agents/issue-tracker.md", "docs/rules.md",
++		"docs/_archive/decisions-so-far.md", "internal/pass/pass.go", "internal/youtube/youtube.go", "internal/instagram/instagram.go",
++		"testdata/pass/fake/a.json", ".agents/skills/interrogate/SKILL.md", ".agents/skills/tdd/SKILL.md",
++		".agents/skills/read-browser-numbers/SKILL.md", ".agents/skills/blast-radius/SKILL.md",
++	}
++	commands := []string{"help", "pass", "read"}
++	for _, c := range []struct {
++		name, rel, md string
++		want          []string
++	}{
++		{
++			name: "AGENTS.md before #94 still pointed at the archived seed decisions",
++			rel:  "AGENTS.md",
++			md:   "| Path | What |\n|---|---|\n| `docs/decisions-so-far.md` | Seed decisions carried over from the content creation repo |\n",
++			want: []string{"AGENTS.md:3: `docs/decisions-so-far.md` names a path git does not track"},
++		},
++		{
++			name: "a tiktok package that does not exist",
++			rel:  "AGENTS.md",
++			md:   "| Path | What |\n|---|---|\n| `internal/tiktok/` | One package per source |\n",
++			want: []string{"AGENTS.md:3: `internal/tiktok/` names a path git does not track"},
++		},
++		{
++			name: "a typo in a folder git does not track",
++			rel:  "AGENTS.md",
++			md:   "| Path | What |\n|---|---|\n| `testdat/` | Made-up data |\n\nRead `testdat/pass/fake`.\n",
++			want: []string{"AGENTS.md:3: `testdat/`", "AGENTS.md:5: `testdat/pass/fake`"},
++		},
++		{
++			name: "a ca command nobody registered",
++			rel:  "GLOSSARY.md",
++			md:   "Run `ca bogus --data DIR` first.\n",
++			want: []string{"GLOSSARY.md:1: `ca bogus --data DIR`: ca has no command \"bogus\"; the commands registered with addCommand in cmd/ca are help, pass, read"},
++		},
++		{
++			name: "a renamed root file in a Path column",
++			rel:  "AGENTS.md",
++			md:   "| Path | What |\n|---|---|\n| `GLOSARY.md` | Words |\n| `justfile` | Checks |\n\nThe `GLOSARY.md` outside the table is a word.\n",
++			want: []string{"AGENTS.md:3: `GLOSARY.md` names a path git does not track"},
++		},
++		{
++			name: "globs, braces and package patterns that match nothing",
++			rel:  "docs/agents/issue-tracker.md",
++			md:   "See `docs/agents/*.md`, `docs/nothing/*.md`, `internal/{youtube,tiktok}/` and `tools/...`.\n",
++			want: []string{
++				"docs/agents/issue-tracker.md:1: `docs/nothing/*.md`",
++				"docs/agents/issue-tracker.md:1: `internal/{youtube,tiktok}/`",
++				"docs/agents/issue-tracker.md:1: `tools/...`",
++			},
++		},
++		{
++			name: "a link to a file that moved",
++			rel:  "docs/agents/factory.md",
++			md:   "Rules: [rules](../rules.md), [map](issue-tracker.md#wayfinding), [seed](../decisions-so-far.md), [code](`../x.md`).\n",
++			want: []string{"docs/agents/factory.md:1: the link to ../decisions-so-far.md points at docs/decisions-so-far.md"},
++		},
++		{
++			name: "skills that do not exist",
++			rel:  "docs/agents/factory.md",
++			md: "## Who can run a skill\n\n| Agent | User |\n|---|---|\n| `tdd` | `nosuch` |\n\n## Stages\n\n" +
++				"| # | Run by | Writes |\n|---|---|---|\n| 1 | Darrell types `/interrogate <PR>`, then `/gone` | `ready-for-agent` |\n| 2 | `read-browser-numbrs`; see notes | `answer` |\n\n" +
++				"Run the `missing` skill, or the skill `blast-radus`. Add `/blast-radus` the same way.\n",
++			want: []string{
++				"docs/agents/factory.md:5: `nosuch` names the skill \"nosuch\"",
++				"docs/agents/factory.md:11: `/gone` names the skill \"gone\"",
++				"docs/agents/factory.md:12: `read-browser-numbrs` names the skill \"read-browser-numbrs\"",
++				"docs/agents/factory.md:14: `missing` names the skill \"missing\"",
++				"docs/agents/factory.md:14: `blast-radus` names the skill \"blast-radus\"",
++				"docs/agents/factory.md:14: `/blast-radus` names the skill \"blast-radus\"",
++			},
++		},
++		{
++			name: "what is not a path, a command or a skill",
++			rel:  "docs/agents/factory.md",
++			md: "Not a path: `origin/main`, `research/<name>`, `darrelldoesdevops/content-analytics`, `data/raw/<source>/…`, `data/`, `~/Library/Logs/x.log`, `../other/x.md`, `https://github.com/o/r/internal/tiktok`.\n" +
++				"Commands with arguments: `ca pass --fake DIR`, `ca help`, `launchd/install.sh remove`.\n" +
++				"Escaped: `` `ca <word>` ``. Words: `ca`, `ready-for-agent`, `SKILL.md`, the skill's `SKILL.md`.\n" +
++				"Built in: `/loop`, `/schedule`, `/steward`, `/code-review`, and `read-browser-numbers` skill.\n" +
++				"Real paths: `internal/pass`, `internal/pass/`, `internal/...`, `docs/agents/*.md`, `internal/{youtube,instagram}/`, `docs/rules.md#what-only-darrell-approves`, `internal/pass/pass.go:12`, `internal/pass/pass.go:3-9`, `.agents/skills/tdd/SKILL.md`, `docs/_archive/<name>.md`.\n" +
++				"Links: [x](https://example.com/a), [y](#stages), [z](../../data/store.sql), [w](mailto:a@b.c).\n" +
++				"<!-- `ca bogus` and `internal/tiktok/` in a comment -->\n<!--\n`/gone`\n-->\n" +
++				"```\n$ ca bogus\n`internal/tiktok/` and `ca bogus` in example output\n```\n" +
++				"~~~md\n`/gone`\n~~~\n",
++		},
++		{
++			name: "paths are checked only in the agent docs",
++			rel:  "docs/collectors/youtube.md",
++			md:   "Reads `internal/tiktok/` and [x](nowhere.md).\n",
++		},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			got := docProblems(map[string]string{c.rel: c.md}, tracked, commands)
++			if len(got) != len(c.want) {
++				t.Fatalf("got %d problems, want %d:\n%s", len(got), len(c.want), strings.Join(got, "\n"))
++			}
++			for i, w := range c.want {
++				if !strings.HasPrefix(got[i], w) {
++					t.Errorf("problem %d:\n got %s\nwant %s…", i, got[i], w)
++				}
++			}
++		})
++	}
++}

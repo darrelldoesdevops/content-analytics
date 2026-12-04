@@ -1,0 +1,7 @@
+The Daily pass reads a live Post's peak and average concurrent viewers
+
+
+Darrell now sees how many people watched each live stream at once, at its peak and on average. Other Posts show these numbers as not on the platform, never as 0.
+
+Part of #42. That issue asks for three separate Google reports, so it is split into three pull requests, one per report.
+
