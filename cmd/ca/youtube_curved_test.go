@@ -41,7 +41,7 @@ func TestYouTubeCollectorKnowsWhatItHas(t *testing.T) {
 		at := time.Date(2026, 1, 20, 9, 0, 0, 0, content.Pacific)
 		server := fakeyoutube.Start(youtubeDir, func() time.Time { return at })
 		t.Cleanup(server.Close)
-		c.TokenURL, c.DataURL, c.AnalyticsURL, c.Log = server.TokenURL(), server.DataURL(), server.AnalyticsURL(), io.Discard
+		c.TokenURL, c.DataURL, c.AnalyticsURL, c.ReportingURL, c.Log = server.TokenURL(), server.DataURL(), server.AnalyticsURL(), server.ReportingURL(), io.Discard
 		db, err := store.OpenRecord(data)
 		if err != nil {
 			t.Fatal(err)
