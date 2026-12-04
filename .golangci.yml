@@ -25,13 +25,13 @@ linters:
       forbid:
         - pattern: ^exec\.(Command|CommandContext|LookPath|Cmd)$
           pkg: ^os/exec$
-          msg: real external commands run only in internal/datarepo, internal/secretfile, internal/checkout/session.go, which reads Vercel through the CLI's own login (#66), and tools/mutate/main.go, which runs git and go test (#117); tests run them through internal/testexec
+          msg: real external commands run only in internal/datarepo, internal/secretfile, internal/checkout/session.go, which reads Vercel through the CLI's own login (#66), and exec.CommandContext in tools/mutate/main.go, which runs git and go test (#117); tests run them through internal/testexec
         - pattern: ^os\.StartProcess$
           pkg: ^os$
-          msg: real external commands run only in internal/datarepo, internal/secretfile, internal/checkout/session.go (#66) and tools/mutate/main.go (#117); tests run them through internal/testexec
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
         - pattern: ^syscall\.(Exec|ForkExec|StartProcess)$
           pkg: ^syscall$
-          msg: real external commands run only in internal/datarepo, internal/secretfile, internal/checkout/session.go (#66) and tools/mutate/main.go (#117); tests run them through internal/testexec
+          msg: real external commands run only in internal/datarepo, internal/secretfile and internal/checkout/session.go (#66); tests run them through internal/testexec
         - pattern: ^(content\.CheckIn|.*)\.Hours$
           pkg: ^github\.com/darrelldoesdevops/content-analytics/internal/content$
           msg: a Check-in's age and limit in hours are only for the store's check_ins table; use CheckIn.SpanFrom or SpanDue, then Span.Counts or Span.At (#86)
@@ -60,7 +60,11 @@ linters:
         - all
   exclusions:
     rules:
-      - path: ^(internal/(datarepo/datarepo|secretfile/secretfile|testexec/testexec|checkout/session)|tools/mutate/main)\.go$
+      - path: ^internal/(datarepo/datarepo|secretfile/secretfile|testexec/testexec|checkout/session)\.go$
+        linters:
+          - forbidigo
+      - path: ^tools/mutate/main\.go$
+        text: 'use of `exec\.CommandContext` forbidden'
         linters:
           - forbidigo
       - path: ^internal/(content/|store/store\.go$)
