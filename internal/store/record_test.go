@@ -239,6 +239,7 @@ func TestRecordGuards(t *testing.T) {
 			`INSERT INTO post_links (post_id, piece_id, platform, url, source, entered_at, raw_path, recorded_at) VALUES ('t01-A1-instagram', 't01-A1', 'instagram', 'https://example.com/instagram/a1', 'by_hand', '2026-01-08T00:00:00Z', 'sql', '2026-01-08T00:00:00Z')`,
 			`INSERT INTO youtube_reach_reports (report_id, job_id, start_time, end_time, create_time, read_at, raw_path, recorded_at) VALUES ('r1', 'j1', '2026-01-05T08:00:00Z', '2026-01-06T08:00:00Z', '2026-01-06T20:00:00Z', '2026-01-07T00:00:00Z', 'sql', '2026-01-07T00:00:00Z')`,
 			`INSERT INTO youtube_reach_rows (report_id, day, video_id, traffic_source_type, traffic_source_detail, operating_system, device_type, impressions, ctr) VALUES ('r1', '2026-01-05', 'v1', '3', '', '21', '2', 100, 0.05)`,
+			`INSERT INTO retention_reads (link, check_in, elapsed_ratio, audience_watch_ratio, as_of, read_at, raw_path, recorded_at) VALUES ('https://example.com/youtube/k', '7d', 0.5, 0.7, '2026-01-08T08:00:00Z', '2026-01-11T17:00:00Z', 'sql', '2026-01-11T17:00:00Z')`,
 		} {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatalf("%s: %v", stmt, err)

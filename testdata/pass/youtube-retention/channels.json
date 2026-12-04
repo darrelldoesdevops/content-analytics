@@ -1,0 +1,15 @@
+{
+  "kind": "youtube#channelListResponse",
+  "etag": "madeUpEtagChannels",
+  "pageInfo": {"totalResults": 1, "resultsPerPage": 5},
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "etag": "madeUpEtagChannel1",
+      "id": "UCmadeUpChannel00000001",
+      "contentDetails": {
+        "relatedPlaylists": {"likes": "", "uploads": "UUmadeUpChannel00000001"}
+      }
+    }
+  ]
+}

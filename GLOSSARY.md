@@ -37,7 +37,7 @@ Why a number is missing, shown beside it, from a fixed list: `not yet read`, `pa
 _Avoid_: missed, as read
 
 **Unit**:
-What a number or time is measured in, from a fixed list: `count`, `seconds`, `hours`, `days`, `percent` (0-100), `times`, `views per day`, `UTC, RFC 3339`, `UTC, RFC 3339 with fractions`, `YYYY-MM-DD, Pacific`, `JSON array` or `JSON array of YYYY-MM-DD`. A contract column may instead point to another column's unit: `metrics.unit`, `metrics.unit, or percent for a per-view rate`, `same as value` or `unit`. A new unit joins the list in code and here first.
+What a number or time is measured in, from a fixed list: `count`, `seconds`, `hours`, `days`, `percent` (0-100), `proportion` (as Google gives it: 1 is the whole, so 0.4 is 40%), `times`, `views per day`, `UTC, RFC 3339`, `UTC, RFC 3339 with fractions`, `YYYY-MM-DD, Pacific`, `JSON array` or `JSON array of YYYY-MM-DD`. A contract column may instead point to another column's unit: `metrics.unit`, `metrics.unit, or percent for a per-view rate`, `same as value` or `unit`. A new unit joins the list in code and here first.
 _Avoid_: as read, free text
 
 **Raw read**:

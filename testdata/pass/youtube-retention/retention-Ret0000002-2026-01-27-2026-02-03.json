@@ -1,0 +1,5 @@
+{
+  "kind": "youtubeAnalytics#resultTable",
+  "columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}, {"name": "relativeRetentionPerformance"}],
+  "rows": [[0.5, 0.8, 0.6], [0.6, null, 0.58], [1.0, 0.4, 0.5]]
+}
