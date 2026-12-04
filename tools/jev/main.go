@@ -130,6 +130,9 @@ func jevCommand(args []string, out *printer) error {
 		}
 		return err
 	}
+	if res == nil && req != nil {
+		res = &jev.Result{NoPurpose: req.NoPurpose}
+	}
 	body := jev.Comment(res, err)
 	if *f.overrideRemoved {
 		body += "\nNew commits arrived, so the `jev-override` label was removed. Set it again to override this code.\n"

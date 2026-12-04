@@ -5,6 +5,9 @@ import sys
 
 HEADINGS = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
 REQUIRED = ["Why", "What changed", "Verification"]
+WORD = re.compile(r"<[^>]*>|&(?:[A-Za-z]+|#\d+);|([^\W_]+)")
+WHY_WORDS = 3
+HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S[^\n]*$", re.S | re.M)
 MAX_LINES = 40
 PROSE = ["Why", "What changed"]
 MAX_WORDS = 25
@@ -35,7 +38,7 @@ def sentences(lines):
 
 
 def problems(body):
-    body = re.sub(r"<!--.*?-->", "", body.replace("\r\n", "\n"), flags=re.S).rstrip()
+    body = HIDDEN.sub("", body.replace("\r\n", "\n")).rstrip()
     found, sections, current, evidence, prose = [], {}, None, [], {}
     out, visible, fence, depth = [], 0, "", 0
     for text in body.split("\n") if body else []:
@@ -71,6 +74,10 @@ def problems(body):
         if current == "Verification" and in_fence and fence:
             evidence.append(text.strip())
     out += [f"missing ## {h}" for h in REQUIRED if h not in found]
+    why_words = sum(m[1] is not None for line in prose.get("Why", []) for m in WORD.finditer(line))
+    if "Why" in found and why_words < WHY_WORDS:
+        out.append(f"## Why needs at least {WHY_WORDS} words that state the purpose; JEV PR-001 reads it. "
+                   "The template's hint, hidden text and placeholders such as TBD or N/A do not count")
     for prev, cur in zip(found, found[1:]):
         if HEADINGS.index(cur) < HEADINGS.index(prev):
             out.append(f"## {cur} comes after ## {prev}; the order is {', '.join(HEADINGS)}")

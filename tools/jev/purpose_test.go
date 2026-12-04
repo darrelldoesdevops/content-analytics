@@ -92,6 +92,15 @@ func TestStatedPurpose(t *testing.T) {
 		}
 	})
 
+	t.Run("when JEV fails, the comment still says PR-001 was not asked", func(t *testing.T) {
+		srv, _ := fakeJEV(t, http.StatusBadRequest)
+		comment, _ := commentFiles(t)
+		mustJEV(t, jevArgs(t, srv, "page-text.diff", "--comment", comment, "--body", "")...)
+		if body := readComment(t, comment); !strings.Contains(body, "no answers this run") || !strings.Contains(body, "**PR-001 not asked**") {
+			t.Errorf("comment:\n%s", body)
+		}
+	})
+
 	t.Run("a missing body file fails", func(t *testing.T) {
 		f := purposeFake(t)
 		comment, _ := commentFiles(t)

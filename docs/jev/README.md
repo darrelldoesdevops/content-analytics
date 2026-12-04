@@ -47,16 +47,16 @@ A question earns a blocking role only by the bar in [Which questions JEV answers
 
 ## Stated purpose
 
-`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without the template's hints. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited.
+`PR-001` asks whether every change serves the pull request's stated purpose: its title, then its `## Why` section without what GitHub hides: comments, an unclosed comment and `[//]: # (...)` lines. JEV gets it as `state.purpose`, beside the diff, cut at 4,000 bytes. The `jev` workflow also runs when the title or body is edited. An edit can cancel the run for new commits before that run removes `jev-override`. So an edit run keeps the label only when it was set after the head commit first reached GitHub (its earliest workflow run); otherwise it removes it, as new commits do (`.github/scripts/jev_override.sh`).
 
 | Body | `PR-001` |
 |---|---|
 | `## Why` holds text | Asked 3 times, as under Blocking |
-| No `## Why`, or only the hint | Not asked; the comment says so, and it does not block |
+| No `## Why`, or only the hint | Not asked; the comment says so, and it does not block. The `pr-body` check fails such a body, since `## Why` needs at least 3 words, so it cannot merge |
 
 ## Bench
 
-`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed; a `jev-bench/prN` tag keeps each pinned pull request head reachable after a rebase. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times, writes a table to the run summary, and fails on any wrong answer.
+`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed; a `jev-bench/prN` tag keeps each pinned pull request head reachable after a rebase. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times and writes a table to the run summary with every wrong answer listed. A case passes with 2 of 3 right answers, as the real check counts; the job fails when any case does not, or gets fewer than 3 answers.
 
 | Where | Command |
 |---|---|

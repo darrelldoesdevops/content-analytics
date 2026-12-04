@@ -32,6 +32,12 @@ check:
         exit 1
     fi
     python3 .github/scripts/pr_body.py testdata/prbody/follows-template.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/just-check-passed.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/fenced-just-check.json >/dev/null && python3 .github/scripts/pr_body.py testdata/prbody/plain-language.json >/dev/null && ! python3 .github/scripts/pr_body.py testdata/prbody/long-sentence.json >/dev/null || { echo "pr_body.py must pass testdata/prbody/follows-template.json and plain-language.json, and fail just-check-passed.json, fenced-just-check.json and long-sentence.json" >&2; exit 1; }
+    for f in why-hint-only why-placeholder why-unclosed-comment; do
+        if out=$(python3 .github/scripts/pr_body.py "testdata/prbody/$f.json") || [[ "$out" != *"## Why needs at least"* ]]; then
+            echo "pr_body.py must fail testdata/prbody/$f.json because ## Why holds no real text; it printed: $out" >&2
+            exit 1
+        fi
+    done
     for want in testdata/protected/*.labels; do
         if ! got=$(python3 .github/scripts/protected.py "${want%.labels}.ndjson" .github/protected-paths.txt) || [ "$got" != "$(cat "$want")" ]; then
             echo "protected.py labels ${want%.labels}.ndjson [${got//$'\n'/ }]; $want expects [$(tr '\n' ' ' < "$want")]" >&2

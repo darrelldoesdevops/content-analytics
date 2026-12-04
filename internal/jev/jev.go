@@ -277,7 +277,11 @@ func Comment(res *Result, failure error) string {
 		if errors.Is(failure, ErrUnavailable) {
 			effect = "A missing key or a JEV error never fails the check."
 		}
-		b.WriteString(reason + "\n\n" + effect + "\n</details>\n")
+		b.WriteString(reason + "\n\n" + effect + "\n")
+		if res != nil {
+			b.WriteString(notAsked(res.NoPurpose))
+		}
+		b.WriteString("</details>\n")
 		return b.String()
 	}
 	blocked := Blocked(res)

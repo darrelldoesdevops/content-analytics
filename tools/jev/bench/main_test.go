@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -20,18 +21,24 @@ func TestMain(m *testing.M) { testexec.Main(m) }
 type fakeJEV struct {
 	srv  *httptest.Server
 	hits atomic.Int32
+	mu   sync.Mutex
+	seen map[string]int
 }
 
 func newFake(t *testing.T) *fakeJEV {
 	t.Helper()
-	f := &fakeJEV{}
+	f := &fakeJEV{seen: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := f.hits.Add(1)
+		f.hits.Add(1)
 		var req struct {
 			State     map[string]string `json:"state"`
 			Questions map[string]any    `json:"questions"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.mu.Lock()
+		f.seen[req.State["purpose"]]++
+		n := f.seen[req.State["purpose"]]
+		f.mu.Unlock()
 		if len(req.Questions) != 1 || req.Questions["PR-001"] == nil {
 			t.Errorf("asked %v, want PR-001 alone", req.Questions)
 		}
@@ -40,6 +47,8 @@ func newFake(t *testing.T) *fakeJEV {
 		case strings.Contains(req.State["purpose"], "two things"):
 			choice = "violation"
 		case strings.Contains(req.State["purpose"], "flaky") && n%3 == 0:
+			choice = "violation"
+		case strings.Contains(req.State["purpose"], "shaky") && n%3 != 1:
 			choice = "violation"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": map[string]any{
@@ -106,9 +115,9 @@ func TestBench(t *testing.T) {
 			t.Errorf("%d requests, want 3 per case", f.hits.Load())
 		}
 		for _, want := range []string{
-			"| one | conforms | `conforms` 0.90 | `conforms` 0.90 | `conforms` 0.90 | 3 of 3 |",
-			"| glued | violation | `violation` 0.90 | `violation` 0.90 | `violation` 0.90 | 3 of 3 |",
-			"6 of 6 answers right",
+			"| one | conforms | `conforms` 0.90 | `conforms` 0.90 | `conforms` 0.90 | 3 of 3 | yes |",
+			"| glued | violation | `violation` 0.90 | `violation` 0.90 | `violation` 0.90 | 3 of 3 | yes |",
+			"6 of 6 answers right; 2 of 2 cases pass",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output is missing %q:\n%s", want, out)
@@ -119,15 +128,66 @@ func TestBench(t *testing.T) {
 		}
 	})
 
-	t.Run("one wrong answer fails and is marked", func(t *testing.T) {
+	t.Run("one wrong answer of 3 passes the case, as the real check does, and is still reported", func(t *testing.T) {
 		f := newFake(t)
 		args := setup(t, Case{Name: "flaky", Expect: "conforms", Title: "Flaky", Body: "## Why\nflaky.\n"})
 		out, err := bench(t, f, args...)
-		if err == nil || !strings.Contains(err.Error(), "1 of 3 answers wrong") {
-			t.Errorf("err = %v, want 1 of 3 answers wrong\n%s", err, out)
+		if err != nil {
+			t.Errorf("err = %v, want a pass with 2 of 3 right\n%s", err, out)
 		}
-		if !strings.Contains(out, "**`violation` 0.90**") || !strings.Contains(out, "| 2 of 3 |") {
-			t.Errorf("the wrong answer is not marked:\n%s", out)
+		for _, want := range []string{"**`violation` 0.90**", "| 2 of 3 | yes |", "- flaky, answer 3: `violation` 0.90, want conforms", "2 of 3 answers right; 1 of 1 cases pass"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output is missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("two wrong answers of 3 fail the case", func(t *testing.T) {
+		f := newFake(t)
+		args := setup(t,
+			Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"},
+			Case{Name: "shaky", Expect: "conforms", Title: "Shaky", Body: "## Why\nshaky.\n"})
+		out, err := bench(t, f, args...)
+		if err == nil || !strings.Contains(err.Error(), "1 of 2 cases fail: shaky") {
+			t.Errorf("err = %v, want shaky to fail\n%s", err, out)
+		}
+		if !strings.Contains(out, "| 1 of 3 | no |") || !strings.Contains(out, "- shaky, answer 2: `violation` 0.90, want conforms") {
+			t.Errorf("output:\n%s", out)
+		}
+	})
+
+	t.Run("fewer than 3 answers fail the case", func(t *testing.T) {
+		f := newFake(t)
+		args := setup(t, Case{Name: "one", Expect: "conforms", Title: "One", Body: "## Why\nOne thing.\n"})
+		bank := filepath.Join(t.TempDir(), "questions.json")
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "jev", "questions.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bank, bytes.Replace(b, []byte(`"blocking": true`), []byte(`"blocking": false`), 1), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := bench(t, f, append(args, "--bank", bank)...)
+		if err == nil || !strings.Contains(err.Error(), "one: 0 answers, want 3") {
+			t.Errorf("err = %v, want 0 answers refused\n%s", err, out)
+		}
+		if !strings.Contains(out, "0 of 3 answers right; 0 of 1 cases pass") {
+			t.Errorf("output:\n%s", out)
+		}
+	})
+
+	t.Run("only PR-001 is asked, even of a diff other questions apply to", func(t *testing.T) {
+		f := newFake(t)
+		args := setup(t, Case{Name: "page", Expect: "conforms", Title: "Page", Body: "## Why\nA page change.\n"})
+		page, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "jev", "page-text.diff"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(args[3], "page.diff"), page, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := bench(t, f, args...); err != nil || f.hits.Load() != 3 {
+			t.Errorf("err = %v after %d requests, want PR-001 alone 3 times\n%s", err, f.hits.Load(), out)
 		}
 	})
 
@@ -148,7 +208,7 @@ func TestBench(t *testing.T) {
 		if err := run(append(args, "--api", srv.URL), &out); err == nil || !strings.Contains(err.Error(), "one: ") {
 			t.Errorf("err = %v, want the case's JEV error", err)
 		}
-		if !strings.Contains(out.String(), "| one | conforms | error | | | 0 of 3 |") || !strings.Contains(out.String(), "0 of 3 answers right") {
+		if !strings.Contains(out.String(), "| one | conforms | error | | | 0 of 3 | no |") || !strings.Contains(out.String(), "0 of 3 answers right; 0 of 1 cases pass") {
 			t.Errorf("the error row does not count as wrong:\n%s", out.String())
 		}
 	})

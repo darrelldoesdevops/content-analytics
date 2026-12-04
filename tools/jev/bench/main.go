@@ -148,7 +148,11 @@ func run(args []string, w io.Writer) error {
 			defer func() { <-sem }()
 			res, err := client.AskAll(reqs[i])
 			if err == nil {
-				outcomes[i].runs = res.Answers[0].Runs
+				for _, a := range res.Answers {
+					if a.ID == question {
+						outcomes[i].runs = a.Runs
+					}
+				}
 			}
 			outcomes[i].err = err
 		})
@@ -158,37 +162,54 @@ func run(args []string, w io.Writer) error {
 }
 
 func report(w io.Writer, cases []Case, outcomes []outcome) error {
-	var b strings.Builder
-	b.WriteString("| Case | Expect | Answer 1 | Answer 2 | Answer 3 | Right |\n|---|---|---|---|---|---|\n")
+	var b, wrongs strings.Builder
+	b.WriteString("| Case | Expect | Answer 1 | Answer 2 | Answer 3 | Right | Passes |\n|---|---|---|---|---|---|---|\n")
 	var errs []error
+	var failed []string
 	right, total := 0, 0
 	for i, c := range cases {
 		o := outcomes[i]
+		total += jev.Runs
 		if o.err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, o.err))
-			fmt.Fprintf(&b, "| %s | %s | error | | | 0 of %d |\n", c.Name, c.Expect, jev.Runs)
-			total += jev.Runs
+			failed = append(failed, c.Name)
+			fmt.Fprintf(&b, "| %s | %s | error | | | 0 of %d | no |\n", c.Name, c.Expect, jev.Runs)
 			continue
 		}
-		cells := make([]string, len(o.runs))
+		cells := make([]string, jev.Runs)
 		ok := 0
 		for j, r := range o.runs {
-			cells[j] = fmt.Sprintf("`%s` %.2f", r.Choice, r.Confidence)
+			cell := fmt.Sprintf("`%s` %.2f", r.Choice, r.Confidence)
 			if r.Choice == c.Expect {
 				ok++
 			} else {
-				cells[j] = "**" + cells[j] + "**"
+				fmt.Fprintf(&wrongs, "- %s, answer %d: %s, want %s\n", c.Name, j+1, cell, c.Expect)
+				cell = "**" + cell + "**"
+			}
+			if j < len(cells) {
+				cells[j] = cell
 			}
 		}
-		right, total = right+ok, total+len(o.runs)
-		fmt.Fprintf(&b, "| %s | %s | %s | %d of %d |\n", c.Name, c.Expect, strings.Join(cells, " | "), ok, len(o.runs))
+		right += ok
+		passes := "yes"
+		if len(o.runs) != jev.Runs {
+			errs = append(errs, fmt.Errorf("%s: %d answers, want %d", c.Name, len(o.runs), jev.Runs))
+		}
+		if len(o.runs) != jev.Runs || 2*ok <= jev.Runs {
+			passes = "no"
+			failed = append(failed, c.Name)
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | %d of %d | %s |\n", c.Name, c.Expect, strings.Join(cells, " | "), ok, jev.Runs, passes)
 	}
-	fmt.Fprintf(&b, "\n%d of %d answers right\n", right, total)
+	if wrongs.Len() > 0 {
+		b.WriteString("\nWrong answers:\n" + wrongs.String())
+	}
+	fmt.Fprintf(&b, "\n%d of %d answers right; %d of %d cases pass\n", right, total, len(cases)-len(failed), len(cases))
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return err
 	}
-	if wrong := total - right; wrong > 0 {
-		errs = append(errs, fmt.Errorf("%d of %d answers wrong", wrong, total))
+	if len(failed) > 0 {
+		errs = append(errs, fmt.Errorf("%d of %d cases fail: %s", len(failed), len(cases), strings.Join(failed, ", ")))
 	}
 	return errors.Join(errs...)
 }

@@ -10,13 +10,16 @@ import (
 // MaxPurpose is the most bytes of stated purpose sent; a longer one is cut.
 const MaxPurpose = 4_000
 
-var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+const cutNote = "\n... [purpose cut]"
+
+var hidden = regexp.MustCompile(`(?s)<!--.*?(?:-->|\z)|(?m)^ {0,3}\[[^\]\n]+\]:[ \t]*\S[^\n]*$`)
 
 // Purpose is a pull request's stated purpose: its title, then its "## Why"
-// section with the template's hints dropped. It is empty when the body has no
-// Why section with text.
+// section without what GitHub hides: comments, an unclosed comment to the
+// end, and link reference definitions such as [//]: # (note). It is empty
+// when the body has no Why section with text.
 func Purpose(title, body string) string {
-	body = htmlComment.ReplaceAllString(strings.ReplaceAll(body, "\r\n", "\n"), "")
+	body = hidden.ReplaceAllString(strings.ReplaceAll(body, "\r\n", "\n"), "")
 	var why []string
 	in, fence := false, ""
 	for line := range strings.SplitSeq(body, "\n") {
@@ -45,7 +48,10 @@ func Purpose(title, body string) string {
 	if title = strings.TrimSpace(title); title != "" {
 		text = title + "\n\n" + text
 	}
-	return cut(text, MaxPurpose)
+	if len(text) > MaxPurpose {
+		text = strings.ToValidUTF8(text[:MaxPurpose-len(cutNote)], "") + cutNote
+	}
+	return text
 }
 
 // SetPurpose sends the stated purpose as state.purpose. With none, each
