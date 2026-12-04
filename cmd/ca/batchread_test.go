@@ -87,11 +87,11 @@ func TestBatchReadStepOne(t *testing.T) {
 		}
 	})
 
-	t.Run("a previous median with no read gives the Piece screen's reason", func(t *testing.T) {
+	t.Run("a previous median with no read counts the Piece screen's reason per Post", func(t *testing.T) {
 		saves := median(t, read, "tiktok", "<nil>", "saves")
-		want(t, saves, "previous_missing", "past limit")
+		want(t, saves, "previous_missing", "past limit (3)")
 		piece := numberOf(t, cell(t, s.ok(dec5, "/api/pieces/t03-Q1"), "t03-Q1-tiktok", "7d"), "saves")
-		want(t, piece, "value_missing", saves["previous_missing"])
+		want(t, piece, "value_missing", "past limit")
 		if saves["previous"] != nil {
 			t.Errorf("unread previous median: %v", saves)
 		}
@@ -202,7 +202,7 @@ func TestPreviousMedianOverZeroViews(t *testing.T) {
 	mustCa(t, dec20, "import-sheet", "../../testdata/t10-sheet.csv", "--batch", "t10", "--data", data)
 	s := served{t, data}
 	saves := median(t, s.ok(dec20, "/api/batches/t10/check-ins/7d"), "tiktok", "<nil>", "saves_per_view")
-	want(t, saves, "previous_missing", "views is 0")
+	want(t, saves, "previous_missing", "views is 0 (2)")
 	piece := numberOf(t, cell(t, s.ok(dec20, "/api/pieces/t09-Z1"), "t09-Z1-tiktok", "7d"), "saves_per_view")
-	want(t, piece, "value_missing", saves["previous_missing"])
+	want(t, piece, "value_missing", "views is 0")
 }

@@ -109,7 +109,7 @@ func TestBatchMedianOnYouTube(t *testing.T) {
 		tb := s.ok(jan20, batchRoute("tb"))
 		want(t, tb, "previous_batch", "ta")
 		want(t, median(t, tb, "youtube", "short", "views"), "median", 3420, "posts", 1, "previous", 2850, "previous_posts", 1)
-		want(t, median(t, tb, "youtube", "short", "comments"), "previous", nil, "previous_missing", "past limit")
+		want(t, median(t, tb, "youtube", "short", "comments"), "previous", nil, "previous_missing", "past limit (1)")
 		live := median(t, tb, "youtube", "live", "views")
 		want(t, live, "previous", nil, "previous_missing", "no baseline yet", "previous_posts", 0)
 
@@ -139,28 +139,56 @@ func TestBatchMedianOnYouTube(t *testing.T) {
 
 func TestPreviousMissingWhenReasonsDiffer(t *testing.T) {
 	current := "C1,tiktok,2026-11-10T17:00:00-08:00,,https://example.com/tiktok/c1,2026-11-17T18:00:00-08:00,1000,10"
-
-	t.Run("one previous Post not yet read makes the median not yet read", func(t *testing.T) {
+	previousMissing := func(t *testing.T, rows ...string) func(metric string) string {
+		t.Helper()
 		data := t.TempDir()
-		importRows(t, dec5, data, "tq", sheetHeader+",views",
-			"Q1,tiktok,2026-12-01T17:00:00-08:00,,https://example.com/tiktok/q1,,",
-			"Q2,tiktok,2026-11-01T17:00:00-08:00,,https://example.com/tiktok/q2,,")
+		importRows(t, dec5, data, "tq", sheetHeader+",views,saves", rows...)
 		importRows(t, dec5, data, "tc", sheetHeader+",views,saves", current)
-		tc := served{t, data}.ok(dec5, batchRoute("tc"))
-		want(t, tc, "previous_batch", "tq")
+		s := served{t, data}
+		return func(metric string) string {
+			t.Helper()
+			read := s.ok(dec5, batchRoute("tc"))
+			want(t, read, "previous_batch", "tq")
+			m := median(t, read, "tiktok", "<nil>", metric)
+			want(t, m, "previous", nil, "previous_posts", 0)
+			return fmt.Sprint(m["previous_missing"])
+		}
+	}
+	unread := func(post, at string) string {
+		return post + ",tiktok," + at + ",,https://example.com/tiktok/" + strings.ToLower(post) + ",,,"
+	}
+
+	t.Run("each reason with its Post count, most first", func(t *testing.T) {
+		got := previousMissing(t,
+			unread("Q1", "2026-12-01T17:00:00-08:00"),
+			unread("Q2", "2026-11-01T17:00:00-08:00"),
+			unread("Q3", "2026-11-02T17:00:00-08:00"))
 		for _, m := range []string{"views", "saves", "saves_per_view"} {
-			want(t, median(t, tc, "tiktok", "<nil>", m), "previous", nil, "previous_missing", "not yet read")
+			if g := got(m); g != "past limit (2), not yet read (1)" {
+				t.Errorf("%s previous_missing = %q, want %q", m, g, "past limit (2), not yet read (1)")
+			}
 		}
 	})
 
-	t.Run("past limit outranks views is 0", func(t *testing.T) {
-		data := t.TempDir()
-		importRows(t, dec5, data, "tr", sheetHeader+",views,saves",
+	t.Run("a tie in count goes by the fixed reason order, every time", func(t *testing.T) {
+		got := previousMissing(t,
+			unread("Q1", "2026-11-01T17:00:00-08:00"),
+			unread("Q2", "2026-12-01T17:00:00-08:00"))
+		for range 20 {
+			if g := got("views"); g != "not yet read (1), past limit (1)" {
+				t.Fatalf("previous_missing = %q, want %q", g, "not yet read (1), past limit (1)")
+			}
+		}
+	})
+
+	t.Run("views is 0 is counted beside past limit", func(t *testing.T) {
+		got := previousMissing(t,
 			"Q1,tiktok,2026-11-02T17:00:00-08:00,,https://example.com/tiktok/r1,2026-11-09T18:00:00-08:00,0,0",
-			"Q2,tiktok,2026-11-01T17:00:00-08:00,,https://example.com/tiktok/r2,,,")
-		importRows(t, dec5, data, "tc", sheetHeader+",views,saves", current)
-		tc := served{t, data}.ok(dec5, batchRoute("tc"))
-		want(t, median(t, tc, "tiktok", "<nil>", "saves_per_view"), "previous", nil, "previous_missing", "past limit")
+			unread("Q2", "2026-11-01T17:00:00-08:00"),
+			unread("Q3", "2026-11-03T17:00:00-08:00"))
+		if g := got("saves_per_view"); g != "past limit (2), views is 0 (1)" {
+			t.Errorf("saves_per_view previous_missing = %q, want %q", g, "past limit (2), views is 0 (1)")
+		}
 	})
 }
 

@@ -35,8 +35,29 @@ type batchMedian struct {
 	Median          float64               `json:"median"`
 	Posts           int                   `json:"posts"`
 	Previous        *float64              `json:"previous"`
-	PreviousMissing content.MissingReason `json:"previous_missing,omitzero"`
+	PreviousMissing reasonCounts          `json:"previous_missing,omitzero"`
 	PreviousPosts   int                   `json:"previous_posts"`
+}
+
+type reasonCount struct {
+	reason content.MissingReason
+	posts  int
+}
+
+type reasonCounts []reasonCount
+
+func (r reasonCounts) IsZero() bool { return len(r) == 0 }
+
+func (r reasonCounts) MarshalText() ([]byte, error) {
+	var parts []string
+	for _, c := range r {
+		if c.posts == 0 {
+			parts = append(parts, c.reason.String())
+		} else {
+			parts = append(parts, fmt.Sprintf("%s (%d)", c.reason, c.posts))
+		}
+	}
+	return []byte(strings.Join(parts, ", ")), nil
 }
 
 type checkoutSpan struct {
@@ -307,25 +328,34 @@ func medians(tx *sql.Tx, posts []store.PostRow, batch string, prev *string, c co
 	return out, nil
 }
 
-func previousMissing(tx *sql.Tx, posts []store.PostRow, types map[string]content.PostType, previous string, pl content.Platform, t content.PostType, metric string, c content.CheckIn, now time.Time) (content.MissingReason, error) {
-	why := content.MissingNoBaseline
+func previousMissing(tx *sql.Tx, posts []store.PostRow, types map[string]content.PostType, previous string, pl content.Platform, t content.PostType, metric string, c content.CheckIn, now time.Time) (reasonCounts, error) {
+	counts := map[content.MissingReason]int{}
 	for _, p := range posts {
 		if previous == "" || p.Batch != previous || p.Platform != string(pl) || (t != "" && types[p.ID] != t) {
 			continue
 		}
 		obs, err := store.Observations(tx, p.ID)
 		if err != nil {
-			return why, err
+			return nil, err
 		}
 		_, _, _, due := store.CheckInStatus(c, obs, now)
-		switch r := whyMissing(c, metric, obs, due, now); {
-		case r == content.MissingNotYetRead:
-			return r, nil
-		case why == content.MissingNoBaseline || r == content.MissingPastLimit:
-			why = r
-		}
+		counts[whyMissing(c, metric, obs, due, now)]++
 	}
-	return why, nil
+	if len(counts) == 0 {
+		return reasonCounts{{reason: content.MissingNoBaseline}}, nil
+	}
+	var out reasonCounts
+	for r, n := range counts {
+		out = append(out, reasonCount{r, n})
+	}
+	order := content.MissingReasons()
+	slices.SortFunc(out, func(a, b reasonCount) int {
+		if a.posts != b.posts {
+			return b.posts - a.posts
+		}
+		return slices.Index(order, a.reason) - slices.Index(order, b.reason)
+	})
+	return out, nil
 }
 
 func checkoutDuring(tx *sql.Tx, posts []store.PostRow) (*checkoutSpan, error) {

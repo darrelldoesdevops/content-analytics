@@ -15,7 +15,10 @@
 // unknown, so its Baseline takes every Post on the Platform) or "too few" (a
 // Label group of fewer than 4 Posts, or fewer than 4 with a Multiple). A
 // Batch median compares Posts of the same type; with no earlier Posts of that
-// Platform and type to set it against, it is "no baseline yet". The one exception is a checkout
+// Platform and type to set it against, it is "no baseline yet". When the
+// earlier Posts are missing the number, previous_missing lists each reason
+// with its Post count, most first, ties in the fixed reason order, as in
+// "past limit (3), views is 0 (1)". The one exception is a checkout
 // day Vercel refused, whose reason is Vercel's own words, on home and in a
 // Batch read's checkout visits. A missing number is never 0. The reasons are content.MissingReason values.
 //
