@@ -79,7 +79,7 @@ jobs:
       - name: Fail only when a blocking question blocks
         run: |
           if [ -s "$RUNNER_TEMP/jev-blocked" ]; then
-            echo "::error::JEV blocks: $(paste -sd, "$RUNNER_TEMP/jev-blocked"). Most answers are violation; see the JEV comment. Darrell can set jev-override and re-run this check."
+            echo "::error::JEV blocks: $(paste -sd, "$RUNNER_TEMP/jev-blocked"). Most answers are violation with confidence 0.6 or more; see the JEV comment. Darrell can set jev-override and re-run this check."
             exit 1
           fi
           if [ -f "$RUNNER_TEMP/jev.md" ] && grep -q "no answers this run" "$RUNNER_TEMP/jev.md"; then

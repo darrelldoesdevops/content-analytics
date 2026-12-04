@@ -104,7 +104,11 @@ func jevCommand(args []string, out *printer) error {
 		if *f.override {
 			verb = "would block; overridden by jev-override"
 		}
-		out.printf("%s %s: most answers are violation\n", strings.Join(blocked, ", "), verb)
+		out.printf("%s %s: most answers are violation with confidence %g or more\n", strings.Join(blocked, ", "), verb, jev.Confident)
+	}
+	if possible := jev.Possible(res); len(possible) > 0 {
+		out.printf("%s possible violation: most answers are violation, but fewer than %d have confidence %g or more\n",
+			strings.Join(possible, ", "), jev.Runs/2+1, jev.Confident)
 	}
 	if *f.override {
 		blocked = nil
@@ -112,9 +116,20 @@ func jevCommand(args []string, out *printer) error {
 	if res != nil {
 		tw := tabwriter.NewWriter(out.w, 0, 4, 2, ' ', 0)
 		for _, a := range res.Answers {
-			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%.2f\t%s\t%s\n", a.ID, a.Version, a.Choice, a.Confidence, a.Model, a.Property)
+			confidence := a.Shown()
+			if a.Blocking {
+				runs := make([]string, len(a.Runs))
+				for i, r := range a.Runs {
+					runs[i] = r.Choice + " " + r.Shown()
+				}
+				confidence = strings.Join(runs, ", ")
+			}
+			_, _ = fmt.Fprintf(tw, "%s v%d\t%s\t%s\t%s\t%s\n", a.ID, a.Version, a.Choice, confidence, a.Model, a.Property)
 		}
 		_ = tw.Flush()
+		if note := jev.Unscored(res); note != "" {
+			out.printf("%s\n", note)
+		}
 	}
 	if *f.comment == "" {
 		if err == nil && len(blocked) > 0 {

@@ -25,14 +25,17 @@ One request per pull request goes to `jev-latest` for the advisory questions: th
 
 | Case | `answer` check |
 |---|---|
-| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` | Fails |
+| A blocking question is asked in 3 separate requests; 2 or 3 answers are `violation` with confidence 0.6 or more. A `violation` with no confidence counts as 0.6 or more | Fails |
+| 2 or 3 answers are `violation`, but fewer than 2 of them have confidence 0.6 or more | Passes; the comment says "possible violation" with the table |
 | 0 or 1 `violation`; `not_applicable` and `insufficient_context` never count | Passes |
 | The pull request has the `jev-override` label (Darrell sets it, then re-runs the check) | Passes; the comment says it was overridden, to count as a possible false block |
 | New commits arrive, or the pull request is reopened, while `jev-override` is set | The next run removes the label and the comment says so; it must be set again |
 | No key, or JEV errors | Passes with a warning; the comment gives the reason |
 | A possible secret, a broken question bank, or the tool fails to build or run | Fails |
 
-Locally, without `--comment`, a block fails the command so the writing agent sees it.
+Locally, without `--comment`, a block fails the command so the writing agent sees it; a possible violation is printed and passes. The comment and the local output show each answer's confidence cut, not rounded, to 2 decimals, so 0.599 shows as 0.59, never 0.60. For a blocking question both show all 3 confidences, and say how a missing one counts.
+
+Why 0.6 (Darrell, 2026-12-03, #115): #110 and #106 each failed on `violation` answers with confidence under 0.5, and both looked like one thing to the lead agent. `PR-001` v2 (#136) reads the stated purpose and gives both `conforms`. In its bench, one unrelated line got `violation` near 0.5, so on a real pull request that is a possible violation, not a block.
 
 ## How Darrell's review becomes the label
 
@@ -56,7 +59,7 @@ A question earns a blocking role only by the bar in [Which questions JEV answers
 
 ## Bench
 
-`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed; a `jev-bench/prN` tag keeps each pinned pull request head reachable after a rebase. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times and writes a table to the run summary with every wrong answer listed. A case passes with 2 of 3 right answers, as the real check counts; the job fails when any case does not, or gets fewer than 3 answers.
+`tools/jev/bench/cases.json` holds pull requests with the answer `PR-001` must give: real ones that conform, glued pairs and real ones with one small unrelated hunk that violate. Each diff is pinned to commit SHAs, so no diff is committed; a `jev-bench/prN` tag keeps each pinned pull request head reachable after a rebase. The `jev-bench` workflow runs when `docs/jev/`, `internal/jev/` or `tools/jev/` change. It asks `PR-001` about each case 3 times and writes a table to the run summary with every wrong answer listed. A case passes with 2 of 3 right answers at any confidence; the job fails when any case does not, or gets fewer than 3 answers. The real check also needs confidence 0.6 or more to block, so a `violation` case that passes here near 0.5 confidence is only a possible violation on a real pull request. The table shows each confidence, so that case is visible.
 
 | Where | Command |
 |---|---|

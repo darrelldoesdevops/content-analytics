@@ -349,3 +349,145 @@ func ignoringRepo(t *testing.T) string {
 	}
 	return dir
 }
+
+func fakeConfidence(t *testing.T, runs ...jev.Run) *httptest.Server {
+	t.Helper()
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		answers := map[string]any{}
+		for id := range req.Questions {
+			run := jev.Run{Choice: "conforms", Confidence: 0.9}
+			if id == "PR-001" {
+				run = runs[int(n.Add(1)-1)%len(runs)]
+			}
+			answer := map[string]any{"type": "choice", "choice": run.Choice}
+			if !run.NoConfidence {
+				answer["confidence"] = run.Confidence
+			}
+			answers[id] = answer
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestConfidentBlock(t *testing.T) {
+	v := func(confidence float64) jev.Run { return jev.Run{Choice: "violation", Confidence: confidence} }
+	low := []jev.Run{v(0.41), {Choice: "conforms", Confidence: 0.35}, v(0.40)}
+
+	t.Run("violations under 0.6 pass and the comment says possible violation with the table", func(t *testing.T) {
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, low...), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		body := readComment(t, comment)
+		for _, want := range []string{"JEV answers, possible violation (", "**PR-001 possible violation**",
+			"`violation` 0.41 jev-1.14.0; `conforms` 0.35 jev-1.14.0; `violation` 0.40 jev-1.14.0"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("comment is missing %q:\n%s", want, body)
+			}
+		}
+		if _, err := os.Stat(blocked); !os.IsNotExist(err) {
+			t.Error("wrote a blocked file for violations under 0.6")
+		}
+		if !strings.Contains(out, "PR-001 possible violation: most answers are violation, but fewer than 2 have confidence 0.6 or more\n") {
+			t.Errorf("output does not name the possible violation:\n%s", out)
+		}
+	})
+
+	t.Run("without --comment violations under 0.6 do not fail the command", func(t *testing.T) {
+		if out, err := runJEV(t, jevArgs(t, fakeConfidence(t, low...), "two-features.diff")...); err != nil {
+			t.Errorf("err = %v, want success\n%s", err, out)
+		}
+	})
+
+	t.Run("2 violations at 0.6 or more block", func(t *testing.T) {
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, v(0.6), v(0.59), v(0.6)), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
+			t.Errorf("blocked file %q, %v; want PR-001", ids, err)
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "**PR-001 blocks**") || strings.Contains(body+out, "possible violation") {
+			t.Errorf("want a block, not a possible violation; output:\n%s\ncomment:\n%s", out, body)
+		}
+		for _, want := range []string{"PR-001 blocks: most answers are violation with confidence 0.6 or more\n",
+			"violation 0.60, violation 0.59, violation 0.60"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output is missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("violations with no confidence block, and the output says no confidence", func(t *testing.T) {
+		none := jev.Run{Choice: "violation", NoConfidence: true}
+		comment, blocked := commentFiles(t)
+		out := mustJEV(t, jevArgs(t, fakeConfidence(t, none, v(0.3), none), "two-features.diff", "--comment", comment, "--blocked", blocked)...)
+		if ids, err := os.ReadFile(blocked); string(ids) != "PR-001\n" {
+			t.Errorf("blocked file %q, %v; want PR-001", ids, err)
+		}
+		if !strings.Contains(out, "violation no confidence, violation 0.30, violation no confidence") {
+			t.Errorf("output does not show each answer's confidence:\n%s", out)
+		}
+		if !strings.Contains(out, "\nJEV gave no confidence for some answers. A violation with no confidence counts as 0.6 or more.\n") {
+			t.Errorf("output does not say how a missing confidence counts:\n%s", out)
+		}
+		if body := readComment(t, comment); !strings.Contains(body, "`violation` no confidence jev-1.14.0; `violation` 0.30 jev-1.14.0") {
+			t.Errorf("comment:\n%s", body)
+		}
+	})
+}
+
+func TestAdvisoryConfidence(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		var req struct {
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		answers := map[string]any{}
+		for id := range req.Questions {
+			answers[id] = map[string]any{"type": "choice", "choice": "conforms", "confidence": 0.9}
+		}
+		answers["PAGE-001"] = map[string]any{"type": "choice", "choice": "violation"}
+		answers["PAGE-002"] = map[string]any{"type": "choice", "choice": "conforms", "confidence": 0.599}
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.14.0", "answers": answers})
+	}))
+	t.Cleanup(srv.Close)
+	row := func(out, id string) string {
+		for line := range strings.SplitSeq(out, "\n") {
+			if strings.HasPrefix(line, id+" v1 ") {
+				return line
+			}
+		}
+		return ""
+	}
+	cache := t.TempDir()
+	for _, run := range []string{"first run", "cache hit"} {
+		t.Run(run+": an advisory answer shows no confidence, and 0.599 as 0.59", func(t *testing.T) {
+			comment, _ := commentFiles(t)
+			out := mustJEV(t, append(jevArgs(t, srv, "page-text.diff", "--bank", pageBankFile(t), "--comment", comment), "--cache", cache)...)
+			if line := row(out, "PAGE-001"); !strings.Contains(line, "  no confidence  ") {
+				t.Errorf("PAGE-001 row %q, want no confidence\n%s", line, out)
+			}
+			if line := row(out, "PAGE-002"); !strings.Contains(line, "  0.59  ") {
+				t.Errorf("PAGE-002 row %q, want 0.59\n%s", line, out)
+			}
+			body := readComment(t, comment)
+			for _, want := range []string{"| `violation` | no confidence | jev-1.14.0 |", "| `conforms` | 0.59 | jev-1.14.0 |"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("comment is missing %q:\n%s", want, body)
+				}
+			}
+			if strings.Contains(out+body, "0.60") || strings.Contains(out+body, "counts as") {
+				t.Errorf("shows 0.60, or a note meant for blocking answers:\n%s\n%s", out, body)
+			}
+			if cached := strings.Contains(body, "Served from the cache."); cached != (run == "cache hit") || hits.Load() != 1 {
+				t.Errorf("cached %v after %d requests; want the second run served from the cache", cached, hits.Load())
+			}
+		})
+	}
+}
