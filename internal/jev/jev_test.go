@@ -327,7 +327,7 @@ func TestShownConfidence(t *testing.T) {
 			NoConfidence: true, Model: "jev-1.14.0", Blocking: true, Runs: []jev.Run{none, none, scored}}}}
 		body := jev.Comment(res, nil)
 		for _, want := range []string{"`violation` no confidence jev-1.14.0; `violation` no confidence jev-1.14.0; `conforms` 0.90 jev-1.14.0 | no confidence, no confidence, 0.90 |",
-			"**PR-001 blocks**", "\n" + note + "\n"} {
+			"**PR-001 blocks**", "|\n\n" + note + "\n"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("comment is missing %q:\n%s", want, body)
 			}
