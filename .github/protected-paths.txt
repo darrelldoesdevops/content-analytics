@@ -26,6 +26,7 @@ internal/lint/**
 internal/testexec/**
 internal/fake/exceptions.go
 tools/mutate/**
+tools/rmtemp/**
 excuses:**/*.go
 testdata/protected/**
 **/.gitattributes

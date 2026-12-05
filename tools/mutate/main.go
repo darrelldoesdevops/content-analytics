@@ -3,7 +3,9 @@
 // including through binaries the tests build. A mutant that those tests still
 // pass survived: mutate names its file, line and change, and exits 1. A line
 // may excuse a harmless change with //nomutant:<change> <reason> at its end.
-// SIGINT or SIGTERM stops every test run and deletes the temp folder.
+// Every build goes to a Go cache inside mutate's temp folder, so the shared
+// cache does not grow. The temp folder is deleted at the end of every run;
+// SIGINT or SIGTERM first stops every test run.
 package main
 
 import (
@@ -63,7 +65,7 @@ func run(ctx context.Context, args []string, w io.Writer) (err error) {
 		return errors.New(usage)
 	}
 	start := time.Now()
-	base, err := output(ctx, "git", "merge-base", o.base, "HEAD")
+	base, err := output(ctx, nil, "git", "merge-base", o.base, "HEAD")
 	if err != nil {
 		return fmt.Errorf("no merge base with %s; in CI, check out with fetch-depth: 0: %w", o.base, err)
 	}
@@ -72,7 +74,13 @@ func run(ctx context.Context, args []string, w io.Writer) (err error) {
 	if err != nil || len(lines) == 0 {
 		return printf(w, err, "mutate: no mutants in %s\n", since)
 	}
-	pkgs, err := loadPackages(ctx, o.tags)
+	tmp, err := os.MkdirTemp("", "mutate-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, removeAll(tmp)) }()
+	cache := filepath.Join(tmp, "gocache")
+	pkgs, err := loadPackages(ctx, o.tags, cache)
 	if err != nil {
 		return err
 	}
@@ -81,18 +89,13 @@ func run(ctx context.Context, args []string, w io.Writer) (err error) {
 	if err != nil || len(all) == 0 {
 		return printf(w, err, "mutate: no mutants in %s; %d excused\n", since, excused)
 	}
-	tmp, err := os.MkdirTemp("", "mutate-")
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, removeAll(tmp)) }()
-	suites, err := baseline(ctx, all, pkgs, o.workers, tmp)
+	suites, err := baseline(ctx, all, pkgs, o.workers, cache, tmp)
 	if err != nil {
 		return err
 	}
 	results := make([]result, len(all))
 	each(ctx, len(all), o.workers, func(i int) {
-		results[i] = test(ctx, all[i], suites, filepath.Join(tmp, strconv.Itoa(i)), pkgs.root)
+		results[i] = test(ctx, all[i], suites, cache, filepath.Join(tmp, strconv.Itoa(i)), pkgs.root)
 	})
 	if ctx.Err() != nil {
 		return errStopped
@@ -179,9 +182,10 @@ func collect(lines map[string]map[int]bool, pkgs *packages, tags string) (all []
 	return all, excused, skipped, nil
 }
 
-func output(ctx context.Context, name string, args ...string) (string, error) {
+func output(ctx context.Context, env []string, name string, args ...string) (string, error) {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = env
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -193,7 +197,7 @@ func output(ctx context.Context, name string, args ...string) (string, error) {
 var hunk = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 
 func changedLines(ctx context.Context, base string) (map[string]map[int]bool, error) {
-	diff, err := output(ctx, "git", "-c", "core.quotePath=false", "diff", "--merge-base", base, "-U0", "--inter-hunk-context=0",
+	diff, err := output(ctx, nil, "git", "-c", "core.quotePath=false", "diff", "--merge-base", base, "-U0", "--inter-hunk-context=0",
 		"--no-color", "--no-ext-diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=AMR", "--", "*.go")
 	if err != nil {
 		return nil, err
@@ -225,7 +229,7 @@ func changedLines(ctx context.Context, base string) (map[string]map[int]bool, er
 			}
 		}
 	}
-	untracked, err := output(ctx, "git", "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
+	untracked, err := output(ctx, nil, "git", "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +288,7 @@ type packages struct {
 	root   string
 }
 
-func loadPackages(ctx context.Context, tags string) (*packages, error) {
+func loadPackages(ctx context.Context, tags, cache string) (*packages, error) {
 	root, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -296,7 +300,7 @@ func loadPackages(ctx context.Context, tags string) (*packages, error) {
 	}
 	for _, flags := range builds {
 		args := append(append([]string{"list", "-e", "-json=ImportPath,Dir,Name,GoFiles,TestGoFiles,XTestGoFiles,Imports,TestImports,XTestImports"}, flags...), "./...")
-		out, err := output(ctx, "go", args...)
+		out, err := output(ctx, append(os.Environ(), "GOCACHE="+cache), "go", args...)
 		if err != nil {
 			return nil, err
 		}
@@ -407,14 +411,14 @@ func removeAll(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-func goEnv(tmp string, flags ...string) []string {
+func goEnv(cache, tmp string, flags ...string) []string {
 	kept := slices.DeleteFunc(strings.Fields(os.Getenv("GOFLAGS")), func(f string) bool {
 		return strings.HasPrefix(f, "-overlay=") || strings.HasPrefix(f, "-cover")
 	})
-	return append(os.Environ(), "GOFLAGS="+strings.Join(append(append(kept, "-modcacherw"), flags...), " "), "TMPDIR="+tmp, "GOTMPDIR="+tmp)
+	return append(os.Environ(), "GOFLAGS="+strings.Join(append(append(kept, "-modcacherw"), flags...), " "), "GOCACHE="+cache, "TMPDIR="+tmp, "GOTMPDIR="+tmp)
 }
 
-func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, tmp string) ([]*suite, error) {
+func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, cache, tmp string) ([]*suite, error) {
 	targets := map[string]bool{}
 	for _, m := range all {
 		targets[m.pkg] = true
@@ -424,7 +428,7 @@ func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, tm
 	suites := make([]*suite, len(paths))
 	errs := make([]error, len(paths))
 	each(ctx, len(paths), workers, func(i int) {
-		suites[i], errs[i] = cover(ctx, paths[i], coverpkg, filepath.Join(tmp, "cover-"+strconv.Itoa(i)))
+		suites[i], errs[i] = cover(ctx, paths[i], coverpkg, cache, filepath.Join(tmp, "cover-"+strconv.Itoa(i)))
 	})
 	if ctx.Err() != nil {
 		return nil, errStopped
@@ -436,12 +440,12 @@ func baseline(ctx context.Context, all []mutant, pkgs *packages, workers int, tm
 	return suites, nil
 }
 
-func cover(ctx context.Context, path, coverpkg, dir string) (*suite, error) {
+func cover(ctx context.Context, path, coverpkg, cache, dir string) (*suite, error) {
 	profile := filepath.Join(dir, "profile")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	env := goEnv(dir, "-cover", coverpkg)
+	env := goEnv(cache, dir, "-cover", coverpkg)
 	start := time.Now()
 	v, why, err := goTest(ctx, env, 10*time.Minute, coverpkg, "-coverprofile="+profile, path)
 	if err != nil {
@@ -472,7 +476,7 @@ type result struct {
 	err     error
 }
 
-func test(ctx context.Context, m mutant, suites []*suite, dir, root string) result {
+func test(ctx context.Context, m mutant, suites []*suite, cache, dir, root string) result {
 	var runs []*suite
 	for _, s := range suites {
 		if s.runs(m) {
@@ -498,7 +502,7 @@ func test(ctx context.Context, m mutant, suites []*suite, dir, root string) resu
 	if err != nil {
 		return result{err: err}
 	}
-	env := goEnv(dir, "-overlay="+overlay)
+	env := goEnv(cache, dir, "-overlay="+overlay)
 	var ran []string
 	for _, s := range runs {
 		v, why, err := testWithin(ctx, env, s.path, 3*s.took+30*time.Second)

@@ -195,10 +195,25 @@ func branch(t *testing.T) string {
 
 func mutate(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
+	tmp, cache := t.TempDir(), t.TempDir()
 	cmd := testexec.Command(t, testexec.Build(t, "mutate", "."), append([]string{"-base", "main", "-workers", "4"}, args...)...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "GOCACHE="+cache)
 	out, err := cmd.CombinedOutput()
+	isEmpty(t, tmp, "TMPDIR")
+	isEmpty(t, cache, "the shared GOCACHE")
 	return string(out), err
+}
+
+func isEmpty(t *testing.T, dir, what string) {
+	t.Helper()
+	left, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range left {
+		t.Errorf("mutate left %s in %s", e.Name(), what)
+	}
 }
 
 func TestSurvivingMutantFailsAndIsNamed(t *testing.T) {
@@ -293,11 +308,11 @@ func stopWhileATestRuns(t *testing.T, test string) {
 	dir := branch(t)
 	write(t, dir, "retention.go", checked)
 	write(t, dir, "retention_test.go", test)
-	tmp := t.TempDir()
+	tmp, cache := t.TempDir(), t.TempDir()
 	started := filepath.Join(t.TempDir(), "started")
 	cmd := testexec.Command(t, testexec.Build(t, "mutate", "."), "-base", "main", "-workers", "4")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "MUTATE_STARTED="+started)
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "GOCACHE="+cache, "MUTATE_STARTED="+started)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -339,13 +354,8 @@ func stopWhileATestRuns(t *testing.T, test string) {
 			break
 		}
 	}
-	left, err := os.ReadDir(tmp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range left {
-		t.Errorf("mutate left %s in TMPDIR after SIGTERM", e.Name())
-	}
+	isEmpty(t, tmp, "TMPDIR after SIGTERM")
+	isEmpty(t, cache, "the shared GOCACHE after SIGTERM")
 }
 
 func TestFailingTestsBeforeMutationFail(t *testing.T) {
@@ -558,9 +568,9 @@ func TestReportNamesEachMutantAndCountsEveryVerdict(t *testing.T) {
 
 func TestGoEnvDropsTheOuterOverlayAndCoverFlags(t *testing.T) {
 	t.Setenv("GOFLAGS", "-overlay=outer.json -race -coverpkg=a -cover -covermode=set")
-	env := goEnv("/tmp/m", "-overlay=inner.json")
-	want := []string{"GOFLAGS=-race -modcacherw -overlay=inner.json", "TMPDIR=/tmp/m", "GOTMPDIR=/tmp/m"}
-	if got := env[len(env)-3:]; !slices.Equal(got, want) {
+	env := goEnv("/tmp/m/gocache", "/tmp/m/1", "-overlay=inner.json")
+	want := []string{"GOFLAGS=-race -modcacherw -overlay=inner.json", "GOCACHE=/tmp/m/gocache", "TMPDIR=/tmp/m/1", "GOTMPDIR=/tmp/m/1"}
+	if got := env[len(env)-4:]; !slices.Equal(got, want) {
 		t.Errorf("goEnv ends with %q; want %q", got, want)
 	}
 }
@@ -607,7 +617,7 @@ func TestSlow(t *testing.T) {
 		{"slow only the first time", "", survived, ""},
 		{"slow every time", "1", hung, "the tests of . ran past 1s, then past 3s"},
 	} {
-		env := append(goEnv(t.TempDir()), "MUTATE_RAN="+filepath.Join(t.TempDir(), "ran"), "MUTATE_ALWAYS_SLOW="+c.always)
+		env := append(goEnv(os.Getenv("GOCACHE"), t.TempDir()), "MUTATE_RAN="+filepath.Join(t.TempDir(), "ran"), "MUTATE_ALWAYS_SLOW="+c.always)
 		v, why, err := testWithin(context.Background(), env, ".", time.Second)
 		if v != c.want || why != c.why || err != nil {
 			t.Errorf("%s: verdict %d, %q, %v; want %d, %q", c.name, v, why, err, c.want, c.why)
