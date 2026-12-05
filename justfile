@@ -20,9 +20,10 @@ setup:
 check:
     #!/usr/bin/env bash
     set -euo pipefail
-    outer_tmp=${TMPDIR:-/tmp}
-    check_tmp=$(mktemp -d "${outer_tmp%/}/just-check.XXXXXX")
-    trap 'TMPDIR=$outer_tmp go run ./tools/rmtemp "$check_tmp"' EXIT
+    outer_tmp=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+    check_tmp=$(mktemp -d "$outer_tmp/just-check.XXXXXX")
+    touch "$check_tmp/.made-by-just-check"
+    trap 'trap "" INT TERM; TMPDIR=$outer_tmp go run ./tools/rmtemp "$check_tmp"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     export TMPDIR=$check_tmp
