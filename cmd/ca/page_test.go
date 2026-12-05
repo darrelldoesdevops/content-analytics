@@ -56,7 +56,7 @@ func TestPageHome(t *testing.T) {
 		t.Errorf("Content-Security-Policy %q", csp)
 	}
 	body := shows(t, data, dec5, "/",
-		`<div><span>Status</span>5 due</div>`,
+		`<div><span>Status</span>3 due</div>`,
 		`<div><span>Next</span>Dec 23 · t05 28d</div>`,
 		`<a class="ev now" href="/">`,
 		`<a class="ev " href="/batches/t05/check-ins/7d">`,
@@ -67,8 +67,8 @@ func TestPageHome(t *testing.T) {
 		`of 1,000 visitors since 2026-11-23`,
 		`<a href="/pieces/t05-R6" data-drawer>R6</a>`,
 	)
-	if strings.Count(body, `class="ev `) != 1+5*2+1 {
-		t.Errorf("rail: want Home, 5 due reads in two steps each and 1 upcoming:\n%s", body)
+	if strings.Count(body, `class="ev `) != 1+3*2+1+2 {
+		t.Errorf("rail: want Home, 3 due reads in two steps each, 1 upcoming and 2 past limit:\n%s", body)
 	}
 }
 

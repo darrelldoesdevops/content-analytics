@@ -32,12 +32,12 @@ func homePage(_ *sql.Tx, _ *http.Request, _ time.Time, f frame) (any, error) {
 	v.Status = []fact{{"Status", status}}
 	if len(h.Upcoming) > 0 {
 		u := h.Upcoming[0]
-		v.Status = append(v.Status, fact{"Next", fmtDay(u.DueAt) + " · " + u.Batch + " " + u.CheckIn})
+		v.Status = append(v.Status, fact{"Next", fmtDay(h.AsOf, u.DueAt) + " · " + u.Batch + " " + u.CheckIn})
 	}
 	if b := h.LatestBatch; b != nil {
 		v.Status = append(v.Status, fact{"Latest Batch", fmt.Sprintf("%s · %d Pieces · %d Posts", b.Batch, b.Pieces, b.Posts)})
 	}
-	v.Status = append(v.Status, fact{"As of", fmtDay(h.AsOf)})
+	v.Status = append(v.Status, fact{"As of", fmtDay(h.AsOf, h.AsOf)})
 	return v, nil
 }
 
@@ -87,6 +87,7 @@ type postsView struct {
 	Medians    []batchMedian
 	Benchmarks []benchmark
 	Labels     string
+	PastLimit  bool
 }
 
 func readStatus(f *frame, batch, checkIn string, due *string, posts []string, now time.Time) {
@@ -108,9 +109,11 @@ func readStatus(f *frame, batch, checkIn string, due *string, posts []string, no
 		status = "due"
 		if t, _ := time.Parse(time.RFC3339, *due); now.Before(t) {
 			status = "upcoming"
+		} else if pastLimit(posts) {
+			status = content.MissingPastLimit.String()
 		}
 	}
-	f.Status = []fact{{"Batch", batch}, {"Check-in", checkIn}, {"Posts read", postsRead}, {"Opened", fmtDay(due)}, {"Status", status}}
+	f.Status = []fact{{"Batch", batch}, {"Check-in", checkIn}, {"Posts read", postsRead}, {"Opened", fmtDay(when(&now), due)}, {"Status", status}}
 }
 
 func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error) {
@@ -135,6 +138,7 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 		}
 	}
 	readStatus(&v.frame, read.Batch, read.CheckIn, read.DueAt, statuses, now)
+	v.PastLimit = pastLimit(statuses)
 	if len(both.step2.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}
@@ -251,6 +255,7 @@ type labelsView struct {
 
 type callForm struct {
 	Due         bool
+	PastLimit   bool
 	Seen        bool
 	Step1       string
 	Route       string
@@ -280,6 +285,7 @@ func labelsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error
 		}
 	}
 	readStatus(&v.frame, read.Batch, read.CheckIn, step1.DueAt, statuses, now)
+	v.Call.PastLimit = pastLimit(statuses)
 	if len(read.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}

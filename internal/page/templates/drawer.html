@@ -8,7 +8,7 @@
 <p class="note">{{if .Job}}Job {{.Job}} leads.{{end}} Each Multiple is against that Platform's Baseline: the median of its last 30 Posts at the same Check-in, this Batch left out.</p>
 <div class="scroll"><table class="grid">
 <tr><th></th>{{range .Piece.CheckIns}}<th>{{.}}</th>{{end}}</tr>
-{{range .Rows}}<tr><th class="post">{{platform .Post.Platform}}<div class="faint">{{day .Post.PublishAt}}</div>{{with .Post.URL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">open</a>{{end}}</th>
+{{range .Rows}}<tr><th class="post">{{platform .Post.Platform}}<div class="faint">{{day $.AsOf .Post.PublishAt}}</div>{{with .Post.URL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">open</a>{{end}}</th>
 {{range .Cells}}<td><div class="faint">{{.Status}}</div>{{range .Numbers}}<div class="mrow{{if index $.Lead .Metric}} lead{{end}}"><span>{{metric .Metric}} <span class="faint">{{value .Value .Unit}}</span></span>{{template "multiple" .}}</div>{{end}}</td>{{end}}
 </tr>{{end}}
 </table></div>

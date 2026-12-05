@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"html/template"
 	"math"
+	"math/big"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,13 +45,23 @@ func init() {
 }
 
 func pages(mux *http.ServeMux, dataDir string, now func() time.Time) {
-	mux.Handle("GET /assets/", http.FileServerFS(files))
+	mux.HandleFunc("GET /assets/{name}", asset)
 	mux.Handle("GET /{$}", view(dataDir, now, "home", "layout", homePage))
 	mux.Handle("GET /batches/{batch}/check-ins/{check_in}", view(dataDir, now, "posts", "layout", postsPage))
 	mux.Handle("GET /batches/{batch}/check-ins/{check_in}/labels", view(dataDir, now, "labels", "layout", labelsPage))
 	mux.Handle("GET /pieces/{piece}", view(dataDir, now, "piece", "layout", piecePage))
 	mux.Handle("GET /pieces/{piece}/drawer", view(dataDir, now, "piece", "drawer", piecePage))
 	mux.Handle("GET /posts/{post}/packaging/{check_in}", view(dataDir, now, "packaging", "layout", packagingPage))
+}
+
+func asset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	b, err := files.ReadFile("assets/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 }
 
 type builder func(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
@@ -166,12 +178,17 @@ func framed(h homeScreen, path string) frame {
 		}
 	}
 	f.Rail = steps
-	for _, u := range h.Upcoming {
-		s := stop{When: u.DueAt, Label: u.Batch + " · " + u.CheckIn, Href: pageRoute(u.Route), State: "upcoming"}
-		if s.Href == path || s.Href+"/labels" == path {
-			s.State = "upcoming now"
+	for _, later := range []struct {
+		reads []dueRead
+		state string
+	}{{h.Upcoming, "upcoming"}, {h.PastLimit, "past"}} {
+		for _, u := range later.reads {
+			s := stop{When: u.DueAt, Label: u.Batch + " · " + u.CheckIn, Href: pageRoute(u.Route), State: later.state}
+			if s.Href == path || s.Href+"/labels" == path {
+				s.State += " now"
+			}
+			f.Rail = append(f.Rail, s)
 		}
-		f.Rail = append(f.Rail, s)
 	}
 	if at >= 0 {
 		f.Nav = &nav{Pos: at + 1, Of: len(steps)}
@@ -188,10 +205,10 @@ func framed(h homeScreen, path string) frame {
 func oneDecimal(v any) string {
 	switch f := v.(type) {
 	case float64:
-		return fmt.Sprintf("%.1f", f)
+		return fixed(f, 1, 1)
 	case *float64:
 		if f != nil {
-			return fmt.Sprintf("%.1f", *f)
+			return fixed(*f, 1, 1)
 		}
 	}
 	return ""
@@ -211,14 +228,22 @@ func fmtMultiple(x *float64) string {
 	case x == nil:
 		return ""
 	case *x >= 10:
-		return fmt.Sprintf("%.0f×", *x)
+		return fixed(*x, 1, 0) + "×"
 	case *x > 0 && *x < 0.01:
 		return "<0.01×"
 	case *x < 0.1:
-		return fmt.Sprintf("%.2f×", *x)
+		return fixed(*x, 1, 2) + "×"
 	default:
-		return fmt.Sprintf("%.1f×", *x)
+		return fixed(*x, 1, 1) + "×"
 	}
+}
+
+func fixed(v float64, times int64, places int) string {
+	r, ok := new(big.Rat).SetString(strconv.FormatFloat(v, 'f', -1, 64))
+	if !ok {
+		return strconv.FormatFloat(v, 'f', places, 64)
+	}
+	return r.Mul(r, big.NewRat(times, 1)).FloatString(places)
 }
 
 func tone(x *float64) string {
@@ -251,17 +276,17 @@ func fmtValue(x any, u content.Unit) string {
 	}
 	switch u {
 	case content.UnitPercent:
-		return trimZero(fmt.Sprintf("%.2f", v)) + "%"
+		return trimZero(fixed(v, 1, 2)) + "%"
 	case content.UnitProportion:
-		return trimZero(fmt.Sprintf("%.1f", v*100)) + "%"
+		return trimZero(fixed(v, 100, 1)) + "%"
 	case content.UnitSeconds:
-		return fmt.Sprintf("%.0fs", v)
+		return fixed(v, 1, 0) + "s"
 	case content.UnitCount:
 		if v == math.Trunc(v) {
 			return thousands(int64(v))
 		}
 	}
-	return trimZero(fmt.Sprintf("%.2f", v))
+	return trimZero(fixed(v, 1, 2))
 }
 
 func trimZero(s string) string {
@@ -296,7 +321,7 @@ func platformName(p string) string {
 	return p
 }
 
-func fmtDay(s *string) string {
+func fmtDay(asOf, s *string) string {
 	if s == nil {
 		return "—"
 	}
@@ -304,5 +329,11 @@ func fmtDay(s *string) string {
 	if err != nil {
 		return *s
 	}
-	return t.In(content.Pacific).Format("Jan 2")
+	t = t.In(content.Pacific)
+	if asOf != nil {
+		if now, _ := time.Parse(time.RFC3339, *asOf); now.In(content.Pacific).Year() == t.Year() {
+			return t.Format("Jan 2")
+		}
+	}
+	return t.Format("Jan 2, 2006")
 }

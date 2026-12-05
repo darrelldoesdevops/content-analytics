@@ -169,14 +169,13 @@ func TestServeHome(t *testing.T) {
 		}
 		wantDue := []string{
 			"batch t01 7d /api/batches/t01/check-ins/7d",
-			"batch t01 28d /api/batches/t01/check-ins/28d",
 			"batch t02 7d /api/batches/t02/check-ins/7d",
 			"packaging t03-Q1-youtube 7d /api/posts/t03-Q1-youtube/packaging/7d",
 		}
 		if strings.Join(got, "\n") != strings.Join(wantDue, "\n") {
 			t.Fatalf("due now:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(wantDue, "\n"))
 		}
-		want(t, due[2].(map[string]any), "due_at", "2026-03-19T18:00:00-07:00")
+		want(t, due[1].(map[string]any), "due_at", "2026-03-19T18:00:00-07:00")
 		upcoming := list(t, home, "upcoming")
 		var next []string
 		for _, u := range upcoming {
