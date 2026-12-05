@@ -483,7 +483,11 @@ func TestHomeSaysWhenAPostsReadsCannotBeOpened(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO pieces (id, batch, name) VALUES ('t09-A1', 't09', 'A1')`,
 		`INSERT INTO posts (id, piece_id, platform, published_at, age_from) VALUES ('t09-A1-tiktok', 't09-A1', 'tiktok', '2026-11-01T17:00:00Z', 'published')`,
-		`ALTER TABLE observations RENAME TO observations_gone`,
+		`INSERT OR IGNORE INTO check_ins (name, age_hours, limit_hours, metrics) VALUES ('7d', 168, 216, 'all')`,
+		`INSERT OR IGNORE INTO metrics (name, unit, meaning) VALUES ('views', 'count', 'made-up')`,
+		`INSERT INTO observations (post_id, check_in, metric, due_at, status) VALUES ('t09-A1-tiktok', '7d', 'views', 'not a time', 'not_yet_read')`,
+		`INSERT INTO pieces (id, batch, name) VALUES ('t10-B1', 't10', 'B1')`,
+		`INSERT INTO posts (id, piece_id, platform, published_at, age_from) VALUES ('t10-B1-tiktok', 't10-B1', 'tiktok', '2026-12-01T17:00:00Z', 'published')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -493,7 +497,7 @@ func TestHomeSaysWhenAPostsReadsCannotBeOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, body := serveOne(t, dir, homePage)
-	if code != http.StatusInternalServerError || !strings.Contains(body, "no such table: observations") {
-		t.Errorf("%d, want 500 naming the missing table:\n%s", code, body)
+	if code != http.StatusInternalServerError || !strings.Contains(body, `parsing time &#34;not a time&#34;`) {
+		t.Errorf("%d, want 500 naming the time it could not read:\n%s", code, body)
 	}
 }
