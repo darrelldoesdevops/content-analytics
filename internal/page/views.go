@@ -20,11 +20,8 @@ type homeView struct {
 	Start string
 }
 
-func homePage(tx *sql.Tx, _ *http.Request, now time.Time, f frame) (any, error) {
-	h, err := home(tx, now)
-	if err != nil {
-		return nil, err
-	}
+func homePage(_ *sql.Tx, _ *http.Request, _ time.Time, f frame) (any, error) {
+	h := f.home
 	v := homeView{frame: f, Home: h}
 	v.Title = "Home"
 	status := "nothing due"
@@ -109,7 +106,7 @@ func readStatus(f *frame, batch, checkIn string, due *string, posts []string, no
 	status := content.MissingNoPublishTime.String()
 	if due != nil {
 		status = "due"
-		if t, err := time.Parse(time.RFC3339, *due); err == nil && now.Before(t) {
+		if t, _ := time.Parse(time.RFC3339, *due); now.Before(t) {
 			status = "upcoming"
 		}
 	}
@@ -117,14 +114,14 @@ func readStatus(f *frame, batch, checkIn string, due *string, posts []string, no
 }
 
 func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error) {
-	shown, err := readShown(tx, r.PathValue("batch"), r.PathValue("check_in"), now)
+	both, err := readShown(tx, r.PathValue("batch"), r.PathValue("check_in"), now)
 	if err != nil {
 		return nil, err
 	}
-	read := shown.step1
+	read := both.step1
 	v := postsView{frame: f, Read: read}
 	v.Labels = pageRoute(read.Next) + "?" + url.Values{"step1": {read.NumbersDigest}}.Encode()
-	if v.Nav != nil && v.Nav.Next == pageRoute(read.Next) {
+	if v.Nav != nil {
 		v.Nav.Next = v.Labels
 	}
 	v.Title = read.Batch + " · " + read.CheckIn + " · which Posts worked?"
@@ -138,11 +135,7 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 		}
 	}
 	readStatus(&v.frame, read.Batch, read.CheckIn, read.DueAt, statuses, now)
-	calls, err := batchCalls(tx, &read.Batch)
-	if err != nil {
-		return nil, err
-	}
-	if slices.ContainsFunc(calls, func(c callLine) bool { return c.CheckIn == read.CheckIn }) {
+	if len(both.step2.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}
 	v.Metric = pick(r, metrics)
@@ -154,10 +147,8 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 			row.Cells = append(row.Cells, numberIn(p, m))
 		}
 		v.Evidence = append(v.Evidence, row)
-		if n := numberIn(p, v.Metric); n != nil && v.Benchmarks == nil {
-			v.Benchmarks = n.Benchmarks
-		}
 	}
+	v.Benchmarks = shown(number{Metric: v.Metric}).Benchmarks
 	for _, m := range read.Medians {
 		if m.Metric == v.Metric {
 			v.Medians = append(v.Medians, m)
@@ -385,7 +376,7 @@ func packagingPage(tx *sql.Tx, r *http.Request, _ time.Time, f frame) (any, erro
 	v := packagingView{frame: f, Post: r.PathValue("post"), CheckIn: r.PathValue("check_in")}
 	err := tx.QueryRow(`SELECT piece_id FROM posts WHERE id = ?`, v.Post).Scan(&v.Piece)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("no Post %q: %w", v.Post, errNotFound)
+		err = fmt.Errorf("no Post %q: %w", v.Post, errNotFound)
 	}
 	if err != nil {
 		return nil, err

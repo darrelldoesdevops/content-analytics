@@ -108,6 +108,7 @@ type problemView struct {
 }
 
 type frame struct {
+	home   homeScreen
 	Title  string
 	AsOf   *string
 	Rail   []stop
@@ -147,7 +148,7 @@ func questions(h homeScreen) []stop {
 }
 
 func framed(h homeScreen, path string) frame {
-	f := frame{AsOf: h.AsOf}
+	f := frame{home: h, AsOf: h.AsOf}
 	steps := questions(h)
 	at := -1
 	for i, s := range steps {
@@ -221,18 +222,18 @@ func fmtMultiple(x *float64) string {
 }
 
 func tone(x *float64) string {
-	if x == nil {
+	switch {
+	case x == nil:
 		return "x-none"
-	}
-	t := math.Max(-1, math.Min(1, math.Log2(math.Max(*x, 1.0/64))/2))
-	if math.Abs(t) < 0.08 {
+	case *x > 0.895 && *x < 1.117:
 		return "x-0"
 	}
+	t := math.Max(-1, math.Min(1, math.Log2(*x)/2))
 	level := int(math.Ceil(math.Abs(t) * 4))
-	if t > 0 {
-		return fmt.Sprintf("x-b%d", level)
+	if math.Signbit(t) {
+		return fmt.Sprintf("x-y%d", level)
 	}
-	return fmt.Sprintf("x-y%d", level)
+	return fmt.Sprintf("x-b%d", level)
 }
 
 func fmtValue(x any, u content.Unit) string {
