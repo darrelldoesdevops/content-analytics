@@ -480,11 +480,12 @@ func TestHomeSaysWhenAPostsReadsCannotBeOpened(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.Recompute(db); err != nil {
+		t.Fatal(err)
+	}
 	for _, q := range []string{
 		`INSERT INTO pieces (id, batch, name) VALUES ('t09-A1', 't09', 'A1')`,
 		`INSERT INTO posts (id, piece_id, platform, published_at, age_from) VALUES ('t09-A1-tiktok', 't09-A1', 'tiktok', '2026-11-01T17:00:00Z', 'published')`,
-		`INSERT OR IGNORE INTO check_ins (name, age_hours, limit_hours, metrics) VALUES ('7d', 168, 216, 'all')`,
-		`INSERT OR IGNORE INTO metrics (name, unit, meaning) VALUES ('views', 'count', 'made-up')`,
 		`INSERT INTO observations (post_id, check_in, metric, due_at, status) VALUES ('t09-A1-tiktok', '7d', 'views', 'not a time', 'not_yet_read')`,
 		`INSERT INTO pieces (id, batch, name) VALUES ('t10-B1', 't10', 'B1')`,
 		`INSERT INTO posts (id, piece_id, platform, published_at, age_from) VALUES ('t10-B1-tiktok', 't10-B1', 'tiktok', '2026-12-01T17:00:00Z', 'published')`,
