@@ -38,18 +38,22 @@ type Read struct {
 
 // Set is the record put together. Strays are the listed Posts that matched
 // no known link on their Platform, each the only Post of its own Piece;
-// Links are every Link given, in record order.
+// Links are every Link given, in record order; TakenOver maps each history
+// Batch's Post another Post took over to that Post; Moves are the pairs
+// {from, to} of Posts reads moved between, by a Link or a takeover.
 type Set struct {
-	Posts  []content.Post
-	Reads  []Read
-	Labels []PieceLabels
-	Totals []AccountTotal
-	Visits []Visits
-	Reach  []Reach
-	Runs   []runs.Record
-	Strays []Stray
-	Links  []Link
-	Curves []RetentionPoint
+	Posts     []content.Post
+	Reads     []Read
+	Labels    []PieceLabels
+	Totals    []AccountTotal
+	Visits    []Visits
+	Reach     []Reach
+	Runs      []runs.Record
+	Strays    []Stray
+	Links     []Link
+	Curves    []RetentionPoint
+	TakenOver map[content.PostID]content.PostID
+	Moves     map[[2]content.PostID]bool
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -224,8 +228,9 @@ func Assemble(p Parts) (Set, error) {
 		set.Labels = append(set.Labels, p.Registrations[i]...)
 	}
 	sortPieces(set.Labels)
+	var crossed []crossing
 	var err error
-	if set.Reads, err = dropReplaced(set.Reads, Moves(p.Listed, p.Links)); err != nil {
+	if set.Reads, crossed, err = splitReplaced(set.Reads); err != nil {
 		return Set{}, err
 	}
 	posts, links := piecePosts(p.Registrations)
@@ -233,6 +238,14 @@ func Assemble(p Parts) (Set, error) {
 	byHand, entered := linkedPosts(posts, p.Links)
 	set.Posts = mergePosts(append(posts, byHand...), set.Reads, append(links, entered...)...)
 	settleLinks(set.Posts, p.Links)
+	set.Posts, set.TakenOver = takeOver(set.Posts, set.Reads, historyBatches(p.Sheets, p.Registrations))
+	set.Moves = Moves(p.Listed, p.Links)
+	for from, to := range set.TakenOver {
+		set.Moves[[2]content.PostID{from, to}] = true
+	}
+	if err := checkCrossed(crossed, set.Moves); err != nil {
+		return Set{}, err
+	}
 	set.Links = p.Links
 	posts, linked, strays, err := attach(set.Posts, collected)
 	if err != nil {
@@ -287,22 +300,45 @@ func list(dataDir string) ([]rawFile, error) {
 	return files, err
 }
 
+type crossing struct {
+	path, replaces string
+	from, to       content.PostID
+}
+
 func dropReplaced(reads []Read, moved map[[2]content.PostID]bool) ([]Read, error) {
+	kept, crossed, err := splitReplaced(reads)
+	if err == nil {
+		err = checkCrossed(crossed, moved)
+	}
+	return kept, err
+}
+
+func checkCrossed(crossed []crossing, moved map[[2]content.PostID]bool) error {
+	for _, c := range crossed {
+		if !moved[[2]content.PostID{c.from, c.to}] {
+			return fmt.Errorf("%s replaces %s, a read of another Post that no link moved here", c.path, c.replaces)
+		}
+	}
+	return nil
+}
+
+func splitReplaced(reads []Read) ([]Read, []crossing, error) {
 	byPath := map[string]Read{}
 	for _, r := range reads {
 		byPath[r.Path] = r
 	}
 	replaced := map[string]bool{}
+	var crossed []crossing
 	for _, r := range reads {
 		if r.Replaces == "" {
 			continue
 		}
 		old, ok := byPath[r.Replaces]
 		if !ok {
-			return nil, fmt.Errorf("%s replaces %s, which is not a Raw read", r.Path, r.Replaces)
+			return nil, nil, fmt.Errorf("%s replaces %s, which is not a Raw read", r.Path, r.Replaces)
 		}
-		if old.Post != r.Post && !moved[[2]content.PostID{old.Post, r.Post}] {
-			return nil, fmt.Errorf("%s replaces %s, a read of another Post that no link moved here", r.Path, r.Replaces)
+		if old.Post != r.Post {
+			crossed = append(crossed, crossing{r.Path, r.Replaces, old.Post, r.Post})
 		}
 		replaced[r.Replaces] = true
 	}
@@ -312,7 +348,7 @@ func dropReplaced(reads []Read, moved map[[2]content.PostID]bool) ([]Read, error
 			kept = append(kept, r)
 		}
 	}
-	return kept, nil
+	return kept, crossed, nil
 }
 
 type entered struct {

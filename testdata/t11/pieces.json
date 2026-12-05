@@ -1,0 +1,7 @@
+{
+  "batch": "t11",
+  "pieces": [
+    {"name": "K1", "job": "growth", "topic": "interviews", "posts": {"tiktok": "https://www.example.com/tiktok/h1/", "youtube": "https://example.com/youtube/k1"}},
+    {"name": "K2", "job": "trust", "posts": {"tiktok": "https://example.com/tiktok/a1"}}
+  ]
+}
