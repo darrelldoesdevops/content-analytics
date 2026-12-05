@@ -23,8 +23,8 @@
 <details class="fold"><summary>Evidence table</summary>
 <div class="scroll"><table class="tbl">
 <tr><th>Piece</th><th>Platform</th><th>Job</th>{{range .Columns}}<th>{{metric .}}</th>{{end}}</tr>
-{{range .Evidence}}<tr><td><a href="{{page .Post.Route}}" data-drawer>{{.Post.Piece}}</a></td><td>{{platform .Post.Platform}}</td><td>{{with .Post.Job}}{{.}}{{else}}{{template "missing" .Post.JobMissing}}{{end}}</td>
-{{range .Cells}}<td class="n">{{if .}}{{template "multiple" .}}<div class="faint">{{value .Value .Unit}}</div>{{else}}<span class="faint">—</span>{{end}}</td>{{end}}</tr>{{end}}
+{{range .Evidence}}{{$why := .Missing}}<tr><td><a href="{{page .Post.Route}}" data-drawer>{{.Post.Piece}}</a></td><td>{{platform .Post.Platform}}</td><td>{{with .Post.Job}}{{.}}{{else}}{{template "missing" .Post.JobMissing}}{{end}}</td>
+{{range .Cells}}<td class="n">{{if .}}{{template "multiple" .}}<div class="faint">{{value .Value .Unit}}</div>{{else if $why}}{{template "missing" $why}}{{else}}<span class="faint">—</span>{{end}}</td>{{end}}</tr>{{end}}
 </table></div>
 </details>
 <p><a href="{{.Labels}}" data-step2>Step 2: which Labels keep working?</a></p>

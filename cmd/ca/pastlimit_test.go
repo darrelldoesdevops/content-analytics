@@ -108,6 +108,25 @@ func TestPastLimitCheckInsAreNotDue(t *testing.T) {
 	})
 }
 
+func TestAPostWithNoNumbersShowsWhy(t *testing.T) {
+	data := batchData(t, t.TempDir())
+	body := shows(t, data, dec5, "/batches/t03/check-ins/7d",
+		`<text x="0" y="102.0" class="who"><tspan class="plat">TikTok</tspan> t03-Q3</text>
+<circle class="ring" cx="565.0" cy="98.0" r="6"/><text class="nrt" x="578.0" y="102.0">past limit</text>`,
+	)
+	q3 := body[strings.Index(body, `<td><a href="/pieces/t03-Q3" data-drawer>`):]
+	q3 = q3[:strings.Index(q3, "</tr>")]
+	if n := strings.Count(q3, `<td class="n"><span class="nr"><i class="ring"></i>past limit</span></td>`); n != 7 || strings.Contains(q3, "—") {
+		t.Errorf("t03-Q3's evidence row shows past limit in %d of 7 cells:\n%s", n, q3)
+	}
+	q1 := body[strings.Index(body, `<td><a href="/pieces/t03-Q1" data-drawer>t03-Q1</a></td><td>YouTube</td>`):]
+	if q1 = q1[:strings.Index(q1, "</tr>")]; strings.Contains(q1, "past limit") || !strings.Contains(q1, `<span class="faint">—</span>`) {
+		t.Errorf("a partly read Post's metric it has no number for shows a reason:\n%s", q1)
+	}
+	shows(t, data, dec5, "/batches/t02/check-ins/28d", `<text class="nrt" x="578.0" y="18.0">past limit</text>`)
+	shows(t, data, dec5, "/pieces/t03-Q3/drawer", `<td><div class="faint">past limit</div><div class="mrow lead"><span>views <span class="faint">—</span></span><span class="nr"><i class="ring"></i>past limit</span></div></td>`)
+}
+
 func TestPastLimitListsOldestFirst(t *testing.T) {
 	data := batchData(t, t.TempDir())
 	mustCa(t, time.Date(2026, 4, 20, 9, 0, 0, 0, content.Pacific), "import-sheet", "../../testdata/t01-sheet.csv", "--batch", "z01", "--data", data)

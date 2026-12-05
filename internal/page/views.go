@@ -72,8 +72,24 @@ type plot struct {
 }
 
 type evidenceRow struct {
-	Post  batchPost
-	Cells []*shownNumber
+	Post    batchPost
+	Cells   []*shownNumber
+	Missing *content.MissingReason
+}
+
+func postMissing(status string) *content.MissingReason {
+	var why content.MissingReason
+	switch status {
+	case content.MissingPastLimit.String():
+		why = content.MissingPastLimit
+	case content.MissingNoPublishTime.String():
+		why = content.MissingNoPublishTime
+	case string(content.DueNow), string(content.Upcoming):
+		why = content.MissingNotYetRead
+	default:
+		return nil
+	}
+	return &why
 }
 
 type postsView struct {
@@ -146,7 +162,7 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 	v.Chips = chips(metrics, v.Metric, nil)
 	v.Columns = metrics
 	for _, p := range read.Posts {
-		row := evidenceRow{Post: p}
+		row := evidenceRow{Post: p, Missing: postMissing(p.Status)}
 		for _, m := range metrics {
 			row.Cells = append(row.Cells, numberIn(p, m))
 		}
@@ -233,6 +249,8 @@ func strip(posts []batchPost, metric string) plot {
 			default:
 				row.Text = n.MultipleMissing.String()
 			}
+		} else if why := postMissing(p.Status); why != nil {
+			row.Text = why.String()
 		}
 		if n := numberIn(p, metric); n != nil {
 			row.Late = n.Late != nil && *n.Late

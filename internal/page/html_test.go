@@ -1,6 +1,7 @@
 package page
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"math"
@@ -445,6 +446,30 @@ func TestRailShowsPastLimitCheckInsInGrey(t *testing.T) {
 		}
 		if f.Nav != nil && path != "/" {
 			t.Errorf("%s: a past-limit or upcoming read is in the questions: %+v", path, f.Nav)
+		}
+	}
+}
+
+func TestAPostWithNoNumberGetsItsStatusAsTheReason(t *testing.T) {
+	for status, want := range map[string]string{
+		"past limit":      "past limit",
+		"no publish time": "no publish time",
+		"due":             "not yet read",
+		"upcoming":        "not yet read",
+		"partial":         "",
+		"read":            "",
+		"":                "",
+	} {
+		got := ""
+		if why := postMissing(status); why != nil {
+			got = why.String()
+		}
+		if got != want {
+			t.Errorf("postMissing(%q) = %q, want %q", status, got, want)
+		}
+		pl := strip([]batchPost{{Piece: "a", Platform: "tiktok", Status: status}}, "views")
+		if wantText := cmp.Or(want, "—"); pl.Rows[0].Text != wantText {
+			t.Errorf("a %q Post with no numbers is drawn as %q, want %q", status, pl.Rows[0].Text, wantText)
 		}
 	}
 }
