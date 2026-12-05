@@ -43,12 +43,14 @@ const busy = "_pragma=busy_timeout(5000)"
 
 // Summary is what a write left in the store. TakenOver maps each history
 // Batch's Post that a Piece this write registered took over to the Post
-// that took it.
+// that took it; Shared pairs each Post of such a Piece with every other Post
+// that has its link on its Platform.
 type Summary struct {
 	Posts     int
 	Numbers   int
 	Observed  int
 	TakenOver map[content.PostID]content.PostID
+	Shared    [][2]content.PostID
 }
 
 // ErrFileBuilt is a store.sqlite made before the store was the record.

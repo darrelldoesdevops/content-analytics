@@ -96,11 +96,11 @@ func Write(db *sql.DB, c Change, at time.Time) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	sum.TakenOver = takenBy(set, c.Parts.Registrations)
+	sum.TakenOver, sum.Shared = registeredLinks(set, c.Parts.Registrations)
 	return sum, tx.Commit()
 }
 
-func takenBy(set raw.Set, registrations [][]raw.PieceLabels) map[content.PostID]content.PostID {
+func registeredLinks(set raw.Set, registrations [][]raw.PieceLabels) (map[content.PostID]content.PostID, [][2]content.PostID) {
 	registered := map[content.PieceID]bool{}
 	for _, pieces := range registrations {
 		for _, p := range pieces {
@@ -108,17 +108,34 @@ func takenBy(set raw.Set, registrations [][]raw.PieceLabels) map[content.PostID]
 		}
 	}
 	pieceOf := map[content.PostID]content.PieceID{}
+	byLink := map[string][]content.PostID{}
 	for _, p := range set.Posts {
 		pieceOf[p.ID] = p.Piece
-	}
-	out := map[content.PostID]content.PostID{}
-	for from, to := range set.TakenOver {
-		if registered[pieceOf[to]] {
-			out[from] = to
+		if p.URL != "" {
+			byLink[linkOf(p)] = append(byLink[linkOf(p)], p.ID)
 		}
 	}
-	return out
+	taken := map[content.PostID]content.PostID{}
+	for from, to := range set.TakenOver {
+		if registered[pieceOf[to]] {
+			taken[from] = to
+		}
+	}
+	var shared [][2]content.PostID
+	for _, p := range set.Posts {
+		if !registered[p.Piece] {
+			continue
+		}
+		for _, other := range byLink[linkOf(p)] {
+			if other != p.ID {
+				shared = append(shared, [2]content.PostID{p.ID, other})
+			}
+		}
+	}
+	return taken, shared
 }
+
+func linkOf(p content.Post) string { return string(p.Platform) + " " + raw.LinkKey(p.URL) }
 
 func recTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
@@ -155,7 +172,7 @@ func insertParts(tx *sql.Tx, p raw.Parts, at time.Time) error {
 		if r.Replaces != "" {
 			if moved == nil {
 				var err error
-				if moved, err = recordedMoves(tx); err != nil {
+				if moved, err = recordedMoves(tx, p.Registrations); err != nil {
 					return err
 				}
 			}
@@ -231,15 +248,14 @@ func Knows(db *sql.DB, rel string) (bool, error) {
 	return false, nil
 }
 
-func recordedMoves(q queryer) (map[[2]content.PostID]bool, error) {
-	var p raw.Parts
-	if err := loadListed(q, &p); err != nil {
+func recordedMoves(q queryer, registrations [][]raw.PieceLabels) (map[[2]content.PostID]bool, error) {
+	p, err := loadParts(q)
+	if err != nil {
 		return nil, err
 	}
-	if err := loadLinks(q, &p); err != nil {
-		return nil, err
-	}
-	return raw.Moves(p.Listed, p.Links), nil
+	p.Registrations = append(p.Registrations, registrations...)
+	set, err := raw.Assemble(p)
+	return set.Moves, err
 }
 
 func readNamed(q queryer, path string, post content.PostID, moved map[[2]content.PostID]bool) (int64, error) {

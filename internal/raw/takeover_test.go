@@ -2,6 +2,7 @@ package raw
 
 import (
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/darrelldoesdevops/content-analytics/internal/content"
@@ -76,6 +77,32 @@ func TestHistoryTakeover(t *testing.T) {
 		}
 	})
 
+	t.Run("a read may replace one that moved with a takeover, and only that one", func(t *testing.T) {
+		typo := sheetRead(t, "h01-v1-tiktok", 47000)
+		typo.Path = "raw/manual/2026-01-20/typo.json"
+		other := sheetRead(t, "h01-v2-tiktok", 3000)
+		other.Path = "raw/manual/2026-01-20/other.json"
+		fix := sheetRead(t, "t11-K1-tiktok", 48000)
+		fix.Path, fix.Replaces = "raw/manual/2026-01-20/fix.json", typo.Path
+		parts := Parts{
+			Sheets:        []SheetPost{historyPost(t, "h01", "v1", h1, "2025-12-01T17:00:00-08:00"), historyPost(t, "h01", "v2", "https://example.com/tiktok/h2", "2025-12-08T17:00:00-08:00")},
+			Reads:         []Read{typo, other, fix},
+			Registrations: [][]PieceLabels{registered(t, "t11", "K1", tiktok(h1))},
+		}
+		set := assemble(t, parts)
+		if len(set.Reads) != 2 || readsOf(set, "t11-K1-tiktok") != 1 || readsOf(set, "h01-v2-tiktok") != 1 {
+			t.Fatalf("reads %+v", set.Reads)
+		}
+		if !set.Moves[[2]content.PostID{"h01-v1-tiktok", "t11-K1-tiktok"}] {
+			t.Fatalf("moves %v", set.Moves)
+		}
+		fix.Replaces = other.Path
+		parts.Reads = []Read{typo, other, fix}
+		if _, err := Assemble(parts); err == nil || !strings.Contains(err.Error(), "fix.json replaces raw/manual/2026-01-20/other.json, a read of another Post that no link moved here") {
+			t.Fatalf("a read replaced one of a Post nothing moved: %v", err)
+		}
+	})
+
 	t.Run("the taker keeps a publish time of its own", func(t *testing.T) {
 		own := sheetRead(t, "t11-K1-tiktok", 10)
 		own.Path, own.EnteredAt, own.PublishedAt = "raw/manual/2026-01-20/k1.json", at(t, "2026-01-20T11:00:00-08:00"), at(t, "2025-12-02T08:00:00-08:00")
@@ -132,4 +159,12 @@ func TestHistoryTakeover(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestDropReplacedNamesAMissingRead(t *testing.T) {
+	fix := sheetRead(t, "t11-K1-tiktok", 48000)
+	fix.Replaces = "raw/manual/2026-01-20/gone.json"
+	if _, err := dropReplaced([]Read{fix}, nil); err == nil || !strings.Contains(err.Error(), "replaces raw/manual/2026-01-20/gone.json, which is not a Raw read") {
+		t.Fatalf("got %v", err)
+	}
 }
