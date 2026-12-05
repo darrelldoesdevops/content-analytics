@@ -2,6 +2,9 @@ package main
 
 import (
 	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +33,9 @@ func TestRegisterTakesOverHistory(t *testing.T) {
 
 	out := mustCa(t, day, "register", "../../testdata/t11", "--data", data)
 	lineWith(t, out, "t11-K1-tiktok", "takes", "over", "h01-v1-tiktok,", "history", "Batch's", "Post,")
-	lineWith(t, out, "note:", "t11-K2-tiktok", "t01-A1-tiktok", "Batch", "t01", "https://example.com/tiktok/a1;")
+	if n := strings.Count(out, "takes over"); n != 1 {
+		t.Fatalf("register reported %d takeovers:\n%s", n, out)
+	}
 
 	t.Run("one Post per link, with the history Post's publish time and reads", func(t *testing.T) {
 		if got := storeRows(t, data, `SELECT id || '=' || COALESCE(published_at, '-') AS r FROM posts WHERE url LIKE '%tiktok/h1%' ORDER BY id`); got != "t11-K1-tiktok=2025-12-02T01:00:00Z" {
@@ -56,6 +61,21 @@ func TestRegisterTakesOverHistory(t *testing.T) {
 	t.Run("a release Batch's Post is not taken over", func(t *testing.T) {
 		if got := storeRows(t, data, `SELECT DISTINCT post_id AS r FROM numbers WHERE post_id IN ('t01-A1-tiktok', 't11-K2-tiktok')`); got != "t01-A1-tiktok" {
 			t.Fatalf("A1's TikTok reads are on %s", got)
+		}
+	})
+
+	t.Run("a later register reports only its own takeovers", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "t12")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "pieces.json"), []byte(`{"batch": "t12", "pieces": [{"name": "K3", "posts": {"tiktok": "https://example.com/tiktok/h2"}}]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out := mustCa(t, day.Add(time.Minute), "register", dir, "--labels", "../../testdata/labels.yaml", "--data", data)
+		lineWith(t, out, "t12-K3-tiktok", "takes", "over", "h01-v2-tiktok,")
+		if n := strings.Count(out, "takes over"); n != 1 {
+			t.Fatalf("register reported %d takeovers:\n%s", n, out)
 		}
 	})
 }

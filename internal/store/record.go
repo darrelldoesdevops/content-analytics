@@ -96,7 +96,28 @@ func Write(db *sql.DB, c Change, at time.Time) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
+	sum.TakenOver = takenBy(set, c.Parts.Registrations)
 	return sum, tx.Commit()
+}
+
+func takenBy(set raw.Set, registrations [][]raw.PieceLabels) map[content.PostID]content.PostID {
+	registered := map[content.PieceID]bool{}
+	for _, pieces := range registrations {
+		for _, p := range pieces {
+			registered[p.Piece] = true
+		}
+	}
+	pieceOf := map[content.PostID]content.PieceID{}
+	for _, p := range set.Posts {
+		pieceOf[p.ID] = p.Piece
+	}
+	out := map[content.PostID]content.PostID{}
+	for from, to := range set.TakenOver {
+		if registered[pieceOf[to]] {
+			out[from] = to
+		}
+	}
+	return out
 }
 
 func recTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

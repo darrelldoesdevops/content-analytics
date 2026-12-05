@@ -9,9 +9,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -448,6 +450,9 @@ func parseTime(s string) (time.Time, error) {
 
 func summary(out *printer, verb string, sum store.Summary) {
 	out.printf("%s the store: %d posts, %d numbers, %d observations read\n", verb, sum.Posts, sum.Numbers, sum.Observed)
+	for _, from := range slices.Sorted(maps.Keys(sum.TakenOver)) {
+		out.printf("%s takes over %s, a history Batch's Post, with its publish time and reads\n", sum.TakenOver[from], from)
+	}
 }
 
 func loadRecord(data string) (raw.Set, error) {
