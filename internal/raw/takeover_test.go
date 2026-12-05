@@ -161,8 +161,15 @@ func TestHistoryTakeover(t *testing.T) {
 	})
 }
 
-func TestDropReplacedNamesAMissingRead(t *testing.T) {
+func TestDropReplaced(t *testing.T) {
+	typo := sheetRead(t, "t11-K1-tiktok", 47000)
+	typo.Path = "raw/manual/2026-01-20/typo.json"
 	fix := sheetRead(t, "t11-K1-tiktok", 48000)
+	fix.Path, fix.Replaces = "raw/manual/2026-01-20/fix.json", typo.Path
+	kept, err := dropReplaced([]Read{typo, fix}, nil)
+	if err != nil || len(kept) != 1 || kept[0].Path != fix.Path {
+		t.Fatalf("kept %+v (%v)", kept, err)
+	}
 	fix.Replaces = "raw/manual/2026-01-20/gone.json"
 	if _, err := dropReplaced([]Read{fix}, nil); err == nil || !strings.Contains(err.Error(), "replaces raw/manual/2026-01-20/gone.json, which is not a Raw read") {
 		t.Fatalf("got %v", err)
