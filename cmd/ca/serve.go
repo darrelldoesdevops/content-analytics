@@ -24,7 +24,7 @@ import (
 func init() {
 	addCommand("serve", command{
 		synopsis: "ca serve [--port N]",
-		note:     "serve answers the decision page's screens as JSON on 127.0.0.1 only (default port 8047): /api/home, /api/pieces/{piece} and the Batch read, /api/batches/{batch}/check-ins/{check_in} and .../labels. Each step gives numbers_digest. Its one write, POST .../calls, saves a Call into store.sqlite and commits store.sql like any write, only if both steps still match the step1_digest and step2_digest it sends; --no-push only commits. It applies any migrations the store lacks when it starts",
+		note:     "serve answers the decision page on 127.0.0.1 only (default port 8047): open http://127.0.0.1:8047/ in a browser. Each screen is also JSON: /api/home, /api/pieces/{piece} and the Batch read, /api/batches/{batch}/check-ins/{check_in} and .../labels. Each step gives numbers_digest. Its one write, POST .../calls, saves a Call into store.sqlite and commits store.sql like any write, only if both steps still match the step1_digest and step2_digest it sends; --no-push only commits. It applies any migrations the store lacks when it starts",
 		line:     110,
 		noteLine: 60,
 		run:      serve,
@@ -49,7 +49,7 @@ func serve(fs *flag.FlagSet, data *string, args []string, out *printer, now func
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	out.printf("serving %s at http://%s/api/home; only a Call writes; Ctrl-C stops it\n", filepath.Join(*data, store.File), ln.Addr())
+	out.printf("serving %s at http://%s/ (JSON under /api); only a Call writes; Ctrl-C stops it\n", filepath.Join(*data, store.File), ln.Addr())
 	if out.err != nil {
 		return out.err
 	}

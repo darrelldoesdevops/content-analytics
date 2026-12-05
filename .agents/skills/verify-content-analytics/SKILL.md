@@ -5,7 +5,7 @@ description: Drive the content-analytics `ca` CLI the way Darrell does (ca pass,
 
 # Verify content-analytics
 
-The surface is one CLI, `ca` (`cmd/ca/`). Each drive is a short-lived command against a scratch data folder, except `ca serve`, which answers JSON on `127.0.0.1` until stopped ([features/serve.md](features/serve.md)); the HTML page comes later.
+The surface is one CLI, `ca` (`cmd/ca/`). Each drive is a short-lived command against a scratch data folder, except `ca serve`, which shows the decision page and answers JSON on `127.0.0.1` until stopped ([features/serve.md](features/serve.md)).
 
 Never drive the real `data/` and never use real numbers or tokens. Agent worktrees have no `data/`; work from `testdata/` only. Never run `launchd/install.sh` without `render`: it loads a LaunchAgent that schedules work.
 

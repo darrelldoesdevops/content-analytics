@@ -50,6 +50,11 @@ type reasonCounts []reasonCount
 
 func (r reasonCounts) IsZero() bool { return len(r) == 0 }
 
+func (r reasonCounts) String() string {
+	b, _ := r.MarshalText()
+	return string(b)
+}
+
 func (r reasonCounts) MarshalText() ([]byte, error) {
 	var parts []string
 	for _, c := range r {

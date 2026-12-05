@@ -1,5 +1,8 @@
-// Package page answers the decision page's screens as JSON, read from
-// data/store.sqlite: GET /api/home, GET /api/pieces/{piece}, and the Batch
+// Package page shows the decision page as HTML (GET /, the Batch read at
+// /batches/..., the Piece at /pieces/{piece} and its side drawer at
+// .../drawer, the packaging read placeholder at /posts/...), drawn by the
+// html/template files and CSS embedded from templates/ and assets/, and
+// answers the same screens as JSON, read from data/store.sqlite: GET /api/home, GET /api/pieces/{piece}, and the Batch
 // read in two steps, GET /api/batches/{batch}/check-ins/{check_in} ("which
 // Posts worked?") and .../labels ("which Labels keep working?"). Each GET
 // reads the store inside one read transaction, so a running Daily pass is
@@ -73,6 +76,7 @@ func Handler(dataDir string, now func() time.Time) *Server {
 		return read.step2, err
 	}))
 	s.mux.HandleFunc("POST /api/batches/{batch}/check-ins/{check_in}/calls", s.saveCall)
+	pages(s.mux, dataDir, now)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusNotFound, problem{fmt.Sprintf("no screen at %s; try /api/home", r.URL.Path)})
 	})

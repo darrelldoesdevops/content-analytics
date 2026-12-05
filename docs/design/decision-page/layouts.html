@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · decision page</title>
+<!-- PROTOTYPE, throw away. Three competing layouts of the decision page against real numbers, switched by ?variant=A|B|C. Calls are not saved. -->
+<style>
+:root{--ink:#1b1d22;--mute:#5d6470;--faint:#9aa1ad;--line:#e3e6eb;--bg:#f7f8fa;--card:#fff;--blue:#1f5fbf;--amber:#8a5a00}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+h1,h2,h3{margin:0;font-weight:650}
+h1{font-size:22px}h2{font-size:17px}h3{font-size:14px}
+a{color:var(--blue);cursor:pointer;text-decoration:none}a:hover{text-decoration:underline}
+.mute{color:var(--mute)}.faint{color:var(--faint)}.small{font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+.m{display:inline-block;min-width:44px;padding:1px 6px;border-radius:4px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.m.nr{background:none;color:var(--faint);font-weight:400;font-style:italic}
+table{border-collapse:collapse}
+td,th{padding:5px 8px;text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--mute);font-weight:600}
+tr+tr td{border-top:1px solid var(--line)}
+textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;min-height:56px}
+button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid #c9ced6;background:#fff;cursor:pointer}
+button.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pill{display:inline-block;padding:0 7px;border-radius:10px;background:#eceef2;color:var(--mute);font-size:12px}
+.legend{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--mute)}
+#switcher{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:999px;padding:6px 8px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.35);z-index:99;font-size:13px}
+#switcher button{background:#333;color:#fff;border:0;border-radius:999px;width:30px;height:30px;padding:0}
+#switcher span{min-width:210px;text-align:center}
+/* drawer for piece page */
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,96vw);background:#fff;box-shadow:-8px 0 30px rgba(0,0,0,.15);overflow:auto;padding:20px 24px 80px;transform:translateX(105%);transition:transform .18s;z-index:50}
+#drawer.open{transform:none}
+.pp-grid td{min-width:150px}
+.metric-row{display:flex;justify-content:space-between;gap:8px;padding:1px 0}
+.metric-row.lead{font-weight:600}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="drawer"></div>
+<div id="switcher"><button id="prev" title="previous (←)">←</button><span id="vlabel"></span><button id="next" title="next (→)">→</button></div>
+<script src="data.js"></script>
+<script>
+const D = window.DATA;
+const NOW = new Date(D.asOf + 'T20:00:00');
+const CK = {'24h':24,'7d':168,'28d':672};
+const CKS = ['24h','7d','28d'];
+const PLAT = {youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram'};
+const posts = [];
+D.pieces.forEach(pc => (pc.posts||[]).forEach(p => { p.piece = pc; p.t = new Date(p.published); posts.push(p); }));
+const pieceById = Object.fromEntries(D.pieces.map(p => [p.id, p]));
+const ageH = p => (NOW - p.t) / 36e5;
+
+const PER = {followsPerView:'follows',commentsPerView:'comments',savesPerView:'saves',sharesPerView:'shares',likesPerView:'likes',profileVisitsPerView:'profileVisits'};
+const MLABEL = {views:'views',followsPerView:'follows / view',commentsPerView:'comments / view',savesPerView:'saves / view',sharesPerView:'shares / view',likesPerView:'likes / view',profileVisitsPerView:'profile visits / view',hold3s:'3-second hold',fyShare:'For You share',searchShare:'search share',completion:'completion',avgWatchS:'avg watch s'};
+const LEAD = {growth:['views','followsPerView','hold3s','fyShare'],trust:['savesPerView','sharesPerView','commentsPerView','completion'],sales:['profileVisitsPerView','commentsPerView']};
+const ALL = ['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView','profileVisitsPerView','hold3s','fyShare','searchShare','completion','avgWatchS'];
+const BENCH = {commentsPerView:{v:.01,who:'Maria ~1%'},followsPerView:{v:.02,who:'Lana ~2%'},hold3s:{v:.5,who:'Lana ≥50%'},fyShare:{v:.7,who:'Lana >70%'},searchShare:{v:.05,who:'Lana ≥5%'},completion:{v:.4,who:'Lana 40–50% (≤30s)'}};
+const leadOf = pc => LEAD[pc.labels && pc.labels.job] || ['views','followsPerView','commentsPerView'];
+
+function val(o, m){
+  if (!o) return null;
+  if (o[m] != null) return o[m];
+  if (PER[m] && o[PER[m]] != null && o.views) return o[PER[m]] / o.views;
+  return null;
+}
+// Observation at a check-in. Falls back to a later "latest" read (marked approx) only for history.
+function obsAt(p, ck, allowApprox){
+  if (p.obs && p.obs[ck]) return {o:p.obs[ck], approx:false};
+  if (allowApprox && p.latest && (p.latest.readAgeH ?? ageH(p)) >= CK[ck]) return {o:p.latest, approx:true};
+  return null;
+}
+const med = a => { const s=[...a].sort((x,y)=>x-y), n=s.length; return n ? (n%2 ? s[(n-1)/2] : (s[n/2-1]+s[n/2])/2) : null; };
+const bcache = {};
+function baseline(platform, ck, m, excludeBatch){
+  const key = [platform,ck,m,excludeBatch].join('|');
+  if (bcache[key]) return bcache[key];
+  const cands = posts.filter(p => p.platform===platform && (!excludeBatch || p.piece.batch!==excludeBatch)).sort((a,b)=>b.t-a.t);
+  let vals=[], approx=0;
+  for (const p of cands){
+    if (vals.length>=30) break;
+    const r = obsAt(p, ck, true); if(!r) continue;
+    const v = val(r.o, m); if (v==null) continue;
+    vals.push(v); if (r.approx) approx++;
+  }
+  return bcache[key] = {med:med(vals), n:vals.length, approx};
+}
+function multiple(p, ck, m){
+  const r = obsAt(p, ck, false); if (!r) return {state: ageH(p) < CK[ck] ? 'not yet' : 'not read'};
+  const v = val(r.o, m); if (v==null) return {state:'not read'};
+  const b = baseline(p.platform, ck, m, p.piece.batch);
+  return {v, m, b, x: b.med ? v/b.med : null, zeroBase: b.med===0, readAgeH: r.o.readAgeH, late: r.o.readAgeH > CK[ck]*1.5};
+}
+// formatting
+const fmtN = n => n==null?'–': n>=1e6?(n/1e6).toFixed(1)+'M': n>=1e4?Math.round(n/1e3)+'k': n>=1e3?(n/1e3).toFixed(1)+'k': String(Math.round(n));
+const fmtV = (m,v) => v==null?'–': m==='views'?fmtN(v): m==='avgWatchS'?v.toFixed(1)+'s': (v*100).toFixed(v<.1?1:0)+'%';
+const fmtX = x => x==null?'–': (x>=10?Math.round(x):x.toFixed(1))+'×';
+// blue above 1×, yellow below; luminance carries the size
+function mstyle(x){
+  if (x==null) return '';
+  const t = Math.max(-1, Math.min(1, Math.log2(x)/2));
+  if (Math.abs(t) < .08) return 'background:#eceef2;color:#1b1d22';
+  if (t > 0){ const l = 92 - t*58; return `background:hsl(215,70%,${l}%);color:${l<55?'#fff':'#0d2a55'}`; }
+  const l = 88 + t*48; return `background:hsl(45,95%,${l}%);color:${l<52?'#fff':'#4a3200'}`;
+}
+const mchip = r => r.state ? `<span class="m nr">${r.state}</span>` : r.zeroBase ? `<span class="m" style="background:#eceef2;color:#5d6470;font-weight:400" title="Baseline is 0, so no Multiple">${fmtV(r.m,r.v)}</span>` : `<span class="m" style="${mstyle(r.x)}" title="${r.late?'Read late, at '+Math.round(r.readAgeH)+'h. ':''}${fmtN(r.v)} vs baseline ${r.b.med!=null?r.b.med.toPrecision(3):'–'} (n=${r.b.n}${r.b.approx?', '+r.b.approx+' from later reads':''})">${fmtX(r.x)}${r.late?'<sup title="read late">*</sup>':''}</span>`;
+const legend = () => `<span class="legend">* read late (past 1.5× the Check-in age) · below <span class="m" style="${mstyle(.25)}">0.25×</span><span class="m" style="${mstyle(.5)}">0.5×</span><span class="m" style="${mstyle(1)}">1×</span><span class="m" style="${mstyle(2)}">2×</span><span class="m" style="${mstyle(4)}">4×</span> above Baseline</span>`;
+const fmtD = d => new Date(String(d).length===10?d+'T12:00:00':d).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const pieceTitle = pc => pc.title || pc.id;
+
+// ---------- derived: checkout, batches, due items ----------
+function checkout(){
+  const c = D.checkout || {daily:[]};
+  const days = (c.daily||[]).filter(d => d.date >= (c.since||''));
+  const total = days.reduce((s,d)=>s+(d.visits||0),0);
+  const perDay = days.length ? total/days.length : 0;
+  const last=days.length?days[days.length-1].date:null; const gap=last?Math.round((new Date(D.asOf)-new Date(last))/864e5):0;
+  return {...c, days, total, gap, perDay, toGo: (c.goal||1000)-total, daysAtPace: perDay ? Math.ceil(((c.goal||1000)-total)/perDay) : null};
+}
+function batchPosts(b){ return posts.filter(p => p.piece.batch===b.id); }
+function batchState(b, ck){
+  const ps = batchPosts(b); const reached = ps.filter(p => ageH(p) >= CK[ck]); const read = reached.filter(p => obsAt(p,ck,false));
+  const last = ps.reduce((mx,p)=>p.t>mx?p.t:mx, new Date(0));
+  return {ps, reached:reached.length, read:read.length, total:ps.length, allAt:new Date(+last + CK[ck]*36e5)};
+}
+function dueItems(){
+  const out=[];
+  for (const b of D.batches||[]) for (const ck of CKS){
+    const s = batchState(b, ck); if (!s.total) continue;
+    const hrs = (NOW - s.allAt)/36e5;
+    if (s.reached===s.total && hrs < 24*5) out.push({kind:'batch', b, ck, s, when:s.allAt, status:'due'});
+    else if (s.reached < s.total && s.reached>0) out.push({kind:'batch', b, ck, s, when:s.allAt, status:'filling'});
+    else if (s.reached===0 && -hrs < 24*8) out.push({kind:'batch', b, ck, s, when:s.allAt, status:'upcoming'});
+  }
+  for (const pc of D.pieces) if (pc.packaging && pc.packaging.format!=='short') for (const p of pc.posts.filter(p=>p.platform==='youtube')) for (const ck of ['7d','28d']){
+    const hrs = ageH(p) - CK[ck];
+    if (hrs>=0 && hrs<24*5) out.push({kind:'pack', pc, p, ck, when:new Date(+p.t+CK[ck]*36e5), status:'due'});
+    else if (hrs<0 && hrs>-24*8) out.push({kind:'pack', pc, p, ck, when:new Date(+p.t+CK[ck]*36e5), status:'upcoming'});
+  }
+  const order={due:0,filling:1,upcoming:2};
+  return out.sort((a,b)=>order[a.status]-order[b.status] || a.when-b.when);
+}
+const dueTitle = d => d.kind==='batch' ? `${d.b.name||d.b.id} · Batch read at ${d.ck}` : `Packaging read · ${pieceTitle(d.pc)} at ${d.ck}`;
+const dueSub = d => d.kind==='batch'
+  ? (d.status==='due' ? `all ${d.s.total} Posts past ${d.ck} · ${d.s.read} read` : d.status==='filling' ? `${d.s.reached} of ${d.s.total} Posts past ${d.ck} · complete ${fmtD(d.when)}` : `opens ${fmtD(d.when)}`)
+  : (d.status==='due' ? `reached ${fmtD(d.when)}` : `opens ${fmtD(d.when)}`);
+
+// medians of multiples for a set of posts on one metric
+function medX(ps, ck, m){ const xs = ps.map(p=>multiple(p,ck,m)).filter(r=>r.x!=null).map(r=>r.x); return {x:med(xs), n:xs.length}; }
+function labelGroups(ck){
+  const dims=['job','topic','format','look','opening','cta']; const out=[];
+  for (const dim of dims){
+    const g={};
+    for (const p of posts){ const v=p.piece.labels&&p.piece.labels[dim]; if(!v) continue; (g[v]=g[v]||[]).push(p); }
+    for (const [v,ps] of Object.entries(g)){
+      const r = medX(ps, ck, 'views'); const f = medX(ps, ck, 'followsPerView');
+      out.push({dim, v, n:ps.length, views:r, follows:f});
+    }
+  }
+  return out;
+}
+
+// ---------- shared: checkout sparkline ----------
+function checkoutBars(w=260,h=44){
+  const c=checkout(); if(!c.days.length) return '<span class="faint">no checkout data</span>';
+  const mx=Math.max(c.floorPerDay||50, ...c.days.map(d=>d.visits||0))*1.1, bw=w/c.days.length;
+  const y=v=>h-(v/mx)*h;
+  return `<svg width="${w}" height="${h}" role="img" aria-label="checkout visits per day">${c.days.map((d,i)=>`<rect x="${i*bw+1}" y="${y(d.visits||0)}" width="${bw-2}" height="${h-y(d.visits||0)}" fill="#1f5fbf"><title>${d.date}: ${d.visits}</title></rect>`).join('')}<line x1="0" x2="${w}" y1="${y(c.floorPerDay||50)}" y2="${y(c.floorPerDay||50)}" stroke="#8a5a00" stroke-dasharray="4 3"/></svg>`;
+}
+
+// ---------- shared: piece page (Posts × Check-ins) ----------
+function piecePage(pc){
+  const lead = leadOf(pc);
+  const rows = pc.posts.map(p => `<tr><th style="min-width:90px">${PLAT[p.platform]}<div class="faint small">${fmtD(p.published)}${p.lengthS?' · '+p.lengthS+'s':''}</div>${p.url?`<a class="small" href="${p.url}" target="_blank">open</a>`:''}</th>${CKS.map(ck=>{
+    const ms = ck==='24h'?['views']:[...lead, ...ALL.filter(m=>!lead.includes(m))];
+    const cells = ms.map(m=>{const r=multiple(p,ck,m); if(r.state==='not read' && m!=='views' && !lead.includes(m)) return ''; return `<div class="metric-row ${lead.includes(m)?'lead':''}"><span>${MLABEL[m]} <span class="mute num">${r.v!=null?fmtV(m,r.v):''}</span>${BENCH[m]&&r.v!=null?` <span class="faint small" title="Benchmark, not a judgement">· ${BENCH[m].who}</span>`:''}</span>${mchip(r)}</div>`}).join('');
+    return `<td>${cells}</td>`}).join('')}</tr>`).join('');
+  const lab = pc.labels ? Object.entries(pc.labels).filter(([k,v])=>v).map(([k,v])=>`<span class="pill">${k}: ${v}</span>`).join(' ') : '';
+  const pk = pc.packaging ? `<h3 style="margin-top:18px">Packaging</h3><p class="num">${fmtN(pc.packaging.impressions)} impressions · ${pc.packaging.ctr!=null?(pc.packaging.ctr*100).toFixed(1)+'% CTR':'CTR not read'} · ${pc.packaging.avdS!=null?pc.packaging.avdS+'s avg view':'avg view not read'}${pc.packaging.homeImpressions!=null?' · '+fmtN(pc.packaging.homeImpressions)+' from Home':''}</p>` : '';
+  const b = (D.batches||[]).find(b=>b.id===pc.batch);
+  return `<div style="display:flex;justify-content:space-between;align-items:start"><div><div class="mute small">Piece${b?' · Batch '+(b.name||b.id):' · no Batch'}</div><h2>${pieceTitle(pc)}</h2></div><button onclick="closeDrawer()">Close</button></div>
+  <p>${lab}${pc.tactic?`<br><span class="mute">Tactic:</span> ${pc.tactic}`:''}</p>
+  <p class="small mute">Job leads: ${lead.map(m=>MLABEL[m]).join(' · ')}. Each Multiple is against that Platform's Baseline (median of its last 30 Posts at the same Check-in, this Batch left out). Hover a Multiple for the raw numbers.</p>
+  <div style="overflow:auto"><table class="pp-grid"><tr><th></th>${CKS.map(c=>`<th>${c}</th>`).join('')}</tr>${rows}</table></div>${pk}
+  <h3 style="margin-top:18px">Calls mentioning this Piece</h3><p class="faint">None yet.</p><p>${legend()}</p>`;
+}
+function openPiece(id){ const d=document.getElementById('drawer'); d.innerHTML=piecePage(pieceById[id]); d.classList.add('open'); }
+function closeDrawer(){ document.getElementById('drawer').classList.remove('open'); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeDrawer(); });
+const pieceLink = pc => `<a onclick="openPiece('${pc.id}')">${pieceTitle(pc)}</a>`;
+const callBox = (ctx) => `<textarea placeholder="Call for ${ctx}: what worked, what didn't, what to repeat. Name the metric that moved you."></textarea><div style="margin-top:6px;display:flex;gap:8px"><button class="pri" onclick="this.textContent='Saved (prototype: not kept)'">Save Call</button><span class="faint small" style="align-self:center">dated, kept with the numbers shown</span></div>`;
+function recentPieces(n=10){ return [...D.pieces].filter(pc=>pc.posts.length).sort((a,b)=>Math.max(...b.posts.map(p=>+new Date(p.published)))-Math.max(...a.posts.map(p=>+new Date(p.published)))).slice(0,n); }
+const readable = (ps, ck, ms) => ms.filter(m => ps.some(p => { const r=multiple(p,ck,m); return r.v!=null; }));
+function batchPostRows(b, ck, opts={}){
+  const ps = batchPosts(b).sort((a,c)=>a.piece.id.localeCompare(c.piece.id)||a.platform.localeCompare(c.platform));
+  return ps.map(p=>{ const lead=leadOf(p.piece); return `<tr><td>${pieceLink(p.piece)}</td><td class="mute">${PLAT[p.platform]}</td>${(opts.metrics||lead).map(m=>`<td>${mchip(multiple(p,ck,m))}</td>`).join('')}</tr>`; }).join('');
+}
+
+// ================= VARIANT A · Due list =================
+let BMb=null; const BM = ck => { const ms = ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView']; return BMb ? readable(batchPosts(BMb),ck,ms) : ms; };
+function VariantA(){
+  const c=checkout(), due=dueItems();
+  const item = (d,i) => {
+    BMb = d.b||null; const body = d.kind==='batch' ? `<div style="overflow:auto"><table><tr><th>Piece</th><th>Platform</th>${BM(d.ck).map(m=>`<th>${MLABEL[m]}</th>`).join('')}</tr>${batchPostRows(d.b,d.ck,{metrics:BM(d.ck)})}</table></div>`
+      : `<p class="num">${fmtN(d.pc.packaging.impressions)} impressions · ${d.pc.packaging.ctr!=null?(d.pc.packaging.ctr*100).toFixed(1)+'% CTR':'CTR not read'} · ${d.pc.packaging.avdS??'–'}s avg view</p>`;
+    return `<details ${i===0&&d.status==='due'?'open':''} style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px">
+      <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:12px"><span><b>${dueTitle(d)}</b><br><span class="mute small">${dueSub(d)}</span></span><span class="pill" style="${d.status==='due'?'background:#1b1d22;color:#fff':''}">${d.status}</span></summary>
+      <div style="margin-top:12px">${body}${d.status!=='upcoming'?`<div style="margin-top:12px">${callBox(dueTitle(d))}</div>`:''}</div></details>`;
+  };
+  return `<div style="max-width:780px;margin:0 auto;padding:28px 20px 90px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:8px">
+      <div><div class="small mute">Checkout visits since ${fmtD(c.since||D.asOf)}</div><b class="num" style="font-size:18px">${c.total}</b> <span class="mute">/ ${c.goal||1000} · ${c.perDay.toFixed(0)} a day${c.daysAtPace?` · ${c.daysAtPace} more days at this pace`:''}</span>${c.gap?`<div class="small faint">last ${c.gap} days not read</div>`:''}</div>
+      <div>${checkoutBars(200,36)}<div class="small faint" style="text-align:right">dashed: Maria's 50-a-day floor</div></div></div>
+    <h1 style="margin-bottom:4px">What needs a Call</h1><p class="mute" style="margin-top:0">${due.filter(d=>d.status==='due').length} due now · ${due.filter(d=>d.status!=='due').length} coming</p>
+    ${due.map(item).join('') || '<p class="faint">Nothing due.</p>'}
+    <h2 style="margin:28px 0 8px">Recent Pieces</h2>
+    <table style="width:100%">${recentPieces().map(pc=>`<tr><td>${pieceLink(pc)}</td><td class="mute small">${pc.batch||''}</td><td class="mute small">${pc.posts.map(p=>PLAT[p.platform][0]).join(' ')}</td><td>${pc.posts.map(p=>mchip(multiple(p,ageH(p)>=168?'7d':'24h','views'))).join(' ')}</td></tr>`).join('')}</table>
+    <p class="small mute">Views Multiple at the latest Check-in reached, one per Post. ${legend()}</p></div>`;
+}
+
+// ================= VARIANT B · Batch board =================
+let bState = {ck:null, batch:null};
+function VariantB(){
+  const bs = D.batches||[]; const b = bs.find(x=>x.id===bState.batch) || [...bs].reverse().find(x=>batchPosts(x).some(p=>Object.keys(p.obs||{}).length)) || bs[bs.length-1];
+  if (!b) return '<p>No Batch.</p>';
+  const avail = CKS.filter(ck=>batchState(b,ck).reached>0); const ck = bState.ck && avail.includes(bState.ck) ? bState.ck : avail[avail.length-1] || '24h';
+  const ps = batchPosts(b); const plats=[...new Set(ps.map(p=>p.platform))];
+  const msAll = ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView','profileVisitsPerView','hold3s','fyShare','completion']; const ms = readable(ps, ck, msAll).length ? readable(ps, ck, msAll) : ['views']; const unread = msAll.filter(m=>!ms.includes(m));
+  const prev = bs[bs.indexOf(b)-1];
+  const head = plats.map(pl=>{ const pp=ps.filter(p=>p.platform===pl); const r=medX(pp,ck,'views'); const pr=prev?medX(batchPosts(prev).filter(p=>p.platform===pl),ck,'views'):null;
+    return `<div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 16px;min-width:180px"><div class="mute small">${PLAT[pl]} · median views Multiple</div><div style="font-size:30px;font-weight:700" class="num">${fmtX(r.x)}</div><div class="small mute">${r.n} Posts read${pr&&pr.x!=null?` · previous Batch ${fmtX(pr.x)}`:' · no previous Batch: 1× is the Baseline'}</div></div>`; }).join('');
+  const pieces=[...new Set(ps.map(p=>p.piece))];
+  const grid = `<table style="background:#fff;border:1px solid var(--line);border-radius:8px"><tr><th>Piece</th><th>Job</th>${plats.map(pl=>ms.map((m,i)=>`<th style="${i===0?'border-left:2px solid var(--line)':''}" title="${MLABEL[m]}">${i===0?PLAT[pl]+'<br>':'<br>'}<span class="faint">${MLABEL[m].replace(' / view','/v')}</span></th>`).join('')).join('')}</tr>
+    ${pieces.map(pc=>{const lead=leadOf(pc); return `<tr><td style="max-width:260px">${pieceLink(pc)}</td><td class="small mute">${pc.labels&&pc.labels.job||'–'}</td>${plats.map(pl=>{const p=pc.posts.find(q=>q.platform===pl); return ms.map((m,i)=>`<td style="${i===0?'border-left:2px solid var(--line);':''}${lead.includes(m)?'':'opacity:.55'}">${p?mchip(multiple(p,ck,m)):'<span class="faint small">no Post</span>'}</td>`).join('')}).join('')}</tr>`}).join('')}</table>`;
+  const groups = labelGroups(ck==='24h'?'7d':ck);
+  const gtab = groups.length ? `<table style="background:#fff;border:1px solid var(--line);border-radius:8px;width:100%"><tr><th>Label</th><th>Posts</th><th>median views ×</th><th>median follows/view ×</th></tr>${groups.sort((a,c)=>a.dim.localeCompare(c.dim)||c.n-a.n).map(g=>`<tr style="${g.n<4?'color:var(--faint)':''}"><td>${g.dim}: <b>${g.v}</b></td><td class="num">${g.n}</td><td>${g.n<4?'too few':mchip(g.views.x!=null?{x:g.views.x,v:g.views.x,b:{n:g.views.n,med:1}}:{state:'not read'})}</td><td>${g.n<4?'too few':mchip(g.follows.x!=null?{x:g.follows.x,v:g.follows.x,b:{n:g.follows.n,med:1}}:{state:'not read'})}</td></tr>`).join('')}</table>` : '<p class="faint">No Pieces carry Labels yet.</p>';
+  const due = dueItems(); const c=checkout();
+  return `<div style="display:grid;grid-template-columns:1fr 300px;gap:24px;padding:24px 24px 90px;max-width:1500px;margin:0 auto">
+   <main style="min-width:0">
+    <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><h1>${b.name||b.id}</h1><span class="mute">${b.publishedFrom?fmtD(b.publishedFrom):''}–${b.publishedTo?fmtD(b.publishedTo):''} · ${pieces.length} Pieces · ${ps.length} Posts</span>
+      <span style="margin-left:auto">${bs.map(x=>`<button onclick="bState.batch='${x.id}';render()" style="${x===b?'background:#1b1d22;color:#fff':''}">${x.id}</button>`).join(' ')}</span></div>
+    ${b.strategy?`<p class="mute" style="margin:4px 0 0">${b.strategy}</p>`:''}
+    <div style="margin:16px 0 6px">${CKS.map(k=>`<button ${avail.includes(k)?'':'disabled'} onclick="bState.ck='${k}';render()" style="${k===ck?'background:#1b1d22;color:#fff':''}">${k}${batchState(b,k).reached<batchState(b,k).total?` (${batchState(b,k).reached}/${batchState(b,k).total})`:''}</button>`).join(' ')}</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 18px">${head}</div>
+    <div style="overflow:auto">${grid}</div><p class="small mute">${unread.length?'No reads in this Batch for: '+unread.map(m=>MLABEL[m]).join(', ')+'. ':''}Bright columns lead for that Piece's Job; faded ones are shown but don't lead. ${legend()}</p>
+    <h2 style="margin:26px 0 8px">By Label, all history at ${ck==='24h'?'7d':ck}</h2><p class="small mute" style="margin-top:0">Groups under 4 Posts get no summary.</p>${gtab}
+   </main>
+   <aside>
+    <div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:14px"><h3>Call for ${b.id} at ${ck}</h3><div style="margin-top:8px">${callBox(b.id+' at '+ck)}</div></div>
+    <div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:14px"><h3>Due</h3>${due.map(d=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b class="small">${dueTitle(d)}</b><div class="small mute">${d.status} · ${dueSub(d)}</div></div>`).join('')||'<p class="faint">Nothing due</p>'}</div>
+    <div style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px"><h3>Checkout pace</h3><div class="num" style="font-size:22px;font-weight:700">${c.total}<span class="mute" style="font-size:14px;font-weight:400"> / ${c.goal||1000}</span></div><div class="small mute">${c.perDay.toFixed(0)} a day · floor 50${c.gap?` · last ${c.gap} days not read`:''}</div>${checkoutBars(270,40)}</div>
+   </aside></div>`;
+}
+
+// ================= VARIANT C · One question at a time =================
+let cStep = 0;
+function questions(){
+  const due = dueItems().filter(d=>d.status!=='upcoming');
+  const qs = due.map(d=>({d}));
+  qs.push({checkout:true});
+  return qs;
+}
+function dotPlot(ps, ck, m, w=820){
+  const rows=[...new Set(ps.map(p=>p.platform))]; const rh=54, pad=110, h=rows.length*rh+30;
+  const xs = ps.map(p=>multiple(p,ck,m)).filter(r=>r.x!=null);
+  const lo=Math.min(.25,...xs.map(r=>r.x))/1.2, hi=Math.max(4,...xs.map(r=>r.x))*1.2;
+  const X = x => pad + (Math.log(x)-Math.log(lo))/(Math.log(hi)-Math.log(lo))*(w-pad-20);
+  const ticks=[.25,.5,1,2,4,8,16].filter(t=>t>=lo&&t<=hi);
+  let s=`<svg width="${w}" height="${h}" style="max-width:100%;overflow:visible">`;
+  s+=ticks.map(t=>`<line x1="${X(t)}" x2="${X(t)}" y1="0" y2="${h-24}" stroke="${t===1?'#1b1d22':'#e3e6eb'}" stroke-width="${t===1?1.5:1}"/><text x="${X(t)}" y="${h-8}" text-anchor="middle" font-size="11" fill="#5d6470">${t}×</text>`).join('');
+  rows.forEach((pl,i)=>{ const y=i*rh+rh/2; s+=`<text x="0" y="${y+4}" font-size="13" fill="#1b1d22">${PLAT[pl]}</text>`;
+    ps.filter(p=>p.platform===pl).forEach((p,j)=>{ const r=multiple(p,ck,m); if(r.x==null){ return; } const st=mstyle(r.x).match(/background:([^;]+)/)[1];
+      s+=`<g style="cursor:pointer" onclick="openPiece('${p.piece.id}')"><circle cx="${X(r.x)}" cy="${y+((j%3)-1)*9}" r="8" fill="${st}" stroke="#1b1d22" stroke-width="1"/><title>${pieceTitle(p.piece)} · ${fmtX(r.x)} (${fmtV(m,r.v)})</title></g>`; });
+    const nr = ps.filter(p=>p.platform===pl && multiple(p,ck,m).x==null).length; if(nr) s+=`<text x="0" y="${y+20}" font-size="11" fill="#9aa1ad">${nr} not read</text>`; });
+  return s+'</svg>';
+}
+function VariantC(){
+  const qs = questions(); cStep = Math.min(cStep, qs.length-1); const q = qs[cStep];
+  let inner='';
+  if (q.checkout){ const c=checkout();
+    inner = `<div class="mute">Glance · no Call</div><h1 style="font-size:30px;margin:6px 0 18px">Is checkout on pace?</h1>
+      <div style="display:flex;gap:40px;align-items:end"><div><div class="num" style="font-size:56px;font-weight:700;line-height:1">${c.total}</div><div class="mute">of ${c.goal||1000} since ${fmtD(c.since||D.asOf)}${c.gap?` · last ${c.gap} days not read`:''}</div></div>
+      <div><div class="num" style="font-size:32px;font-weight:700">${c.perDay.toFixed(0)}<span class="mute" style="font-size:15px;font-weight:400"> a day</span></div><div class="mute">Maria's floor: 50 a day${c.daysAtPace?` · ${c.daysAtPace} days to 1,000 at this pace`:''}</div></div></div>
+      <div style="margin-top:24px">${checkoutBars(820,90)}</div>`;
+  } else if (q.d.kind==='batch'){ const d=q.d; const ps=batchPosts(d.b);
+    const m = d.ck==='24h'?'views':(cState.m||'views');
+    const mopts = d.ck==='24h'?['views']:readable(ps,d.ck,['views','followsPerView','commentsPerView','savesPerView','sharesPerView','likesPerView','profileVisitsPerView']);
+    inner = `<div class="mute">${d.status==='due'?'Due now':'Filling in'} · ${dueSub(d)}</div><h1 style="font-size:30px;margin:6px 0 4px">${d.b.name||d.b.id} at ${d.ck}: what worked, and what do you repeat?</h1>
+      <p class="mute" style="margin-top:0">${d.b.strategy||''}</p>
+      <div style="margin:18px 0 8px">${mopts.map(k=>`<button onclick="cState.m='${k}';render()" style="${k===m?'background:#1b1d22;color:#fff':''}">${MLABEL[k]}</button>`).join(' ')}</div>
+      ${dotPlot(ps,d.ck,m)}<p class="small mute">Each dot is one Post, placed by its ${MLABEL[m]} Multiple against the Platform's Baseline. Click a dot for the Piece. ${BENCH[m]?'Benchmark: '+BENCH[m].who+'.':''}</p>
+      <details style="margin-top:10px"><summary class="mute" style="cursor:pointer">All Posts as a table</summary><div style="overflow:auto;margin-top:8px"><table><tr><th>Piece</th><th>Platform</th>${(d.ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView']).map(k=>`<th>${MLABEL[k]}</th>`).join('')}</tr>${batchPostRows(d.b,d.ck,{metrics:d.ck==='24h'?['views']:['views','followsPerView','commentsPerView','savesPerView']})}</table></div></details>`;
+  } else { const d=q.d;
+    inner = `<div class="mute">Packaging · ${dueSub(d)}</div><h1 style="font-size:30px;margin:6px 0 18px">Change the title or thumbnail of “${pieceTitle(d.pc)}”?</h1>${piecePage(d.pc).split('<h3 style="margin-top:18px">Calls')[0]}`;
+  }
+  return `<div style="max-width:900px;margin:0 auto;padding:30px 24px 110px">
+    <div style="display:flex;gap:6px;margin-bottom:26px">${qs.map((x,i)=>`<div onclick="cStep=${i};render()" title="${x.checkout?'Checkout pace':dueTitle(x.d)}" style="cursor:pointer;flex:1;height:6px;border-radius:3px;background:${i<cStep?'#1f5fbf':i===cStep?'#1b1d22':'#e3e6eb'}"></div>`).join('')}</div>
+    ${inner}
+    <div style="margin-top:28px;border-top:1px solid var(--line);padding-top:16px">${q.checkout?'':callBox(q.d?dueTitle(q.d):'')}
+      <div style="display:flex;justify-content:space-between;margin-top:14px"><button ${cStep===0?'disabled':''} onclick="cStep--;render()">Back</button><span class="mute small" style="align-self:center">${cStep+1} of ${qs.length}</span><button class="pri" ${cStep===qs.length-1?'disabled':''} onclick="cStep++;render()">Next question</button></div></div></div>`;
+}
+let cState = {};
+
+// ---------- switcher ----------
+const VARIANTS = {A:['Due list',VariantA], B:['Batch board',VariantB], C:['One question at a time',VariantC]};
+const keys = Object.keys(VARIANTS);
+let cur = new URLSearchParams(location.search).get('variant'); if(!VARIANTS[cur]) cur='A';
+function render(){ document.getElementById('app').innerHTML = VARIANTS[cur][1](); document.getElementById('vlabel').textContent = `${cur} (${VARIANTS[cur][0]})`; }
+function go(d){ cur = keys[(keys.indexOf(cur)+d+keys.length)%keys.length]; const u=new URL(location); u.searchParams.set('variant',cur); history.replaceState(null,'',u); closeDrawer(); render(); }
+document.getElementById('prev').onclick=()=>go(-1); document.getElementById('next').onclick=()=>go(1);
+document.addEventListener('keydown',e=>{ const t=e.target; if(t.matches&&t.matches('input,textarea,[contenteditable]')) return; if(e.key==='ArrowLeft') go(-1); if(e.key==='ArrowRight') go(1); });
+render();
+</script>
+</body>
+</html>
