@@ -13,7 +13,7 @@
 <div class="wrap">
 <nav class="rail" aria-label="Timeline">
 <h4>Timeline</h4>
-{{range .Rail}}<a class="ev {{.State}}" href="{{.Href}}"><span>{{day .When}}</span><b>{{.Label}}</b></a>
+{{range .Rail}}<a class="ev {{.State}}" href="{{.Href}}"><span>{{day $.AsOf .When}}</span><b>{{.Label}}</b></a>
 {{end}}</nav>
 <main class="main">
 {{with .Status}}<div class="status">{{range .}}<div><span>{{.Name}}</span>{{.Value}}</div>{{end}}</div>{{end}}
