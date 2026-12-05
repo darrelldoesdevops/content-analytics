@@ -16,10 +16,18 @@ setup:
         git clone {{ data_repo }} data
     fi
 
-# The one check command, the same locally and in CI
+# The one check command, the same locally and in CI. It runs in its own TMPDIR and deletes it when it ends
 check:
     #!/usr/bin/env bash
     set -euo pipefail
+    outer_tmp=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+    check_tmp=$(mktemp -d "$outer_tmp/just-check.XXXXXX")
+    touch "$check_tmp/.made-by-just-check"
+    trap 'trap "" INT TERM; TMPDIR=$outer_tmp "$check_tmp/rmtemp" "$check_tmp"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    export TMPDIR=$check_tmp
+    GO111MODULE=off go build -o "$check_tmp/rmtemp" ./tools/rmtemp/main.go
     ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
     if [ -n "$ignored" ]; then
         echo "Tracked files match .gitignore (credentials, Chrome profile or data/). Untrack them with git rm --cached:" >&2
@@ -82,7 +90,6 @@ check:
     golangci-lint run
     export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)"
     test_home=$(mktemp -d)
-    trap 'rm -rf "$test_home"' EXIT
     test_path=""
     IFS=: read -ra path_dirs <<< "$PATH"
     for d in "${path_dirs[@]}"; do

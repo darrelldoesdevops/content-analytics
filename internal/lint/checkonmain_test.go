@@ -162,7 +162,7 @@ func mainWithCheckTools(t *testing.T, env []string, root string) string {
 	t.Helper()
 	repo := t.TempDir()
 	files := gitIn(t, env, root, "ls-files", "-z", "--", "justfile", ".golangci.yml", ".github", "internal/lint", "testdata/protected", "testdata/prbody", "AGENTS.md", ".gitignore", ":!*.go")
-	files += gitIn(t, env, root, "ls-files", "-z", "--", "tools/mutate", ":!tools/mutate/*_test.go")
+	files += gitIn(t, env, root, "ls-files", "-z", "--", "tools/mutate", "tools/rmtemp", ":!tools/*/*_test.go")
 	for _, f := range strings.Split(strings.TrimSuffix(files, "\x00"), "\x00") {
 		data, err := os.ReadFile(filepath.Join(root, f))
 		if err != nil {
