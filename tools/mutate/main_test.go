@@ -295,15 +295,20 @@ func TestNoChangedLinesPass(t *testing.T) {
 
 func TestStopLeavesNoFolderOrTestRunning(t *testing.T) {
 	t.Parallel()
-	stopWhileATestRuns(t, slowTest)
+	stopWhileATestRuns(t, slowTest, syscall.SIGTERM)
+}
+
+func TestSecondCtrlCStillLeavesNoFolder(t *testing.T) {
+	t.Parallel()
+	stopWhileATestRuns(t, slowTest, syscall.SIGINT, syscall.SIGINT)
 }
 
 func TestStopWhileMutantsRunLeavesNoFolderOrTestRunning(t *testing.T) {
 	t.Parallel()
-	stopWhileATestRuns(t, strings.Replace(slowTest, "func TestSlow(t *testing.T) {\n", "func TestSlow(t *testing.T) {\n\tif Check(0.5, 0.8) {\n\t\treturn\n\t}\n", 1))
+	stopWhileATestRuns(t, strings.Replace(slowTest, "func TestSlow(t *testing.T) {\n", "func TestSlow(t *testing.T) {\n\tif Check(0.5, 0.8) {\n\t\treturn\n\t}\n", 1), syscall.SIGTERM)
 }
 
-func stopWhileATestRuns(t *testing.T, test string) {
+func stopWhileATestRuns(t *testing.T, test string, signals ...syscall.Signal) {
 	t.Helper()
 	dir := branch(t)
 	write(t, dir, "retention.go", checked)
@@ -333,19 +338,22 @@ func stopWhileATestRuns(t *testing.T, test string) {
 		_ = cmd.Process.Kill()
 		t.Fatalf("the slow test %d runs in this test's own process group; mutate must start each go test in a new group", pid)
 	}
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
+	for _, s := range signals {
+		if err := cmd.Process.Signal(s); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	select {
 	case err := <-exited:
 		if err == nil || !strings.Contains(out.String(), "stopped by a signal") {
-			t.Errorf("mutate after SIGTERM (%v):\n%s", err, out.String())
+			t.Errorf("mutate after %v (%v):\n%s", signals, err, out.String())
 		}
 	case <-time.After(time.Minute):
 		_ = cmd.Process.Kill()
-		t.Fatal("mutate still runs a minute after SIGTERM")
+		t.Fatalf("mutate still runs a minute after %v", signals)
 	}
 	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(-group, 0) == nil; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -354,8 +362,8 @@ func stopWhileATestRuns(t *testing.T, test string) {
 			break
 		}
 	}
-	isEmpty(t, tmp, "TMPDIR after SIGTERM")
-	isEmpty(t, cache, "the shared GOCACHE after SIGTERM")
+	isEmpty(t, tmp, fmt.Sprintf("TMPDIR after %v", signals))
+	isEmpty(t, cache, fmt.Sprintf("the shared GOCACHE after %v", signals))
 }
 
 func TestFailingTestsBeforeMutationFail(t *testing.T) {

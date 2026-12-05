@@ -1,15 +1,19 @@
 // Command rmtemp deletes a folder that just check made for one run, read-only
 // parts included. It refuses any other path: the folder must sit directly in
 // the temp folder, be named just-check.*, and hold the marker file just check
-// writes. It also refuses when the temp folder is /, HOME or a parent of HOME.
+// writes. It also refuses when the temp folder is /, HOME or a parent of HOME,
+// letter case aside on macOS. SIGINT and SIGTERM do not stop it.
 package main
 
 import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -18,6 +22,7 @@ const (
 )
 
 func main() {
+	signal.Ignore(os.Interrupt, syscall.SIGTERM)
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: rmtemp DIR...")
 		os.Exit(2)
@@ -94,6 +99,9 @@ func resolved(path string) []string {
 }
 
 func within(path, parent string) bool {
+	if runtime.GOOS == "darwin" {
+		path, parent = strings.ToLower(path), strings.ToLower(parent)
+	}
 	rel, err := filepath.Rel(parent, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }

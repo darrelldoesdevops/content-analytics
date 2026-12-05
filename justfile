@@ -23,10 +23,11 @@ check:
     outer_tmp=$(cd "${TMPDIR:-/tmp}" && pwd -P)
     check_tmp=$(mktemp -d "$outer_tmp/just-check.XXXXXX")
     touch "$check_tmp/.made-by-just-check"
-    trap 'trap "" INT TERM; TMPDIR=$outer_tmp go run ./tools/rmtemp "$check_tmp"' EXIT
+    trap 'trap "" INT TERM; TMPDIR=$outer_tmp "$check_tmp/rmtemp" "$check_tmp"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     export TMPDIR=$check_tmp
+    GO111MODULE=off go build -o "$check_tmp/rmtemp" ./tools/rmtemp/main.go
     ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
     if [ -n "$ignored" ]; then
         echo "Tracked files match .gitignore (credentials, Chrome profile or data/). Untrack them with git rm --cached:" >&2

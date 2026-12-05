@@ -5,7 +5,8 @@
 // may excuse a harmless change with //nomutant:<change> <reason> at its end.
 // Every build goes to a Go cache inside mutate's temp folder, so the shared
 // cache does not grow. The temp folder is deleted at the end of every run;
-// SIGINT or SIGTERM first stops every test run.
+// SIGINT or SIGTERM first stops every test run, and further ones wait for the
+// deletion, so only SIGKILL leaves the folder.
 package main
 
 import (
@@ -40,7 +41,6 @@ var (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	context.AfterFunc(ctx, stop)
 	err := run(ctx, os.Args[1:], os.Stdout)
 	stop()
 	if err != nil {

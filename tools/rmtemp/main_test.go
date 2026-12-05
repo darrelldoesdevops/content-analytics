@@ -1,11 +1,78 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/darrelldoesdevops/content-analytics/internal/testexec"
 )
+
+func TestMain(m *testing.M) { testexec.Main(m) }
+
+func TestSignalsWhileDeletingAreIgnored(t *testing.T) {
+	bin := testexec.Build(t, "rmtemp", ".")
+	root := t.TempDir()
+	tmp, home := checkFolder(t, root, "tmp", false), checkFolder(t, root, "home", false)
+	decoy := checkFolder(t, root, "decoy", true)
+	dir := checkFolder(t, tmp, "just-check.sig", true)
+	const files = 20000
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := testexec.Command(t, bin, dir)
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "HOME="+home)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+		if left, err := os.ReadDir(dir); err != nil || len(left) < files {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatal("rmtemp never started deleting")
+		}
+	}
+	for _, s := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGINT} {
+		_ = cmd.Process.Signal(s)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("rmtemp stopped on a signal while deleting: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("%s is still there after SIGINT, SIGTERM and SIGINT while deleting: %v", dir, err)
+	}
+	if _, err := os.Stat(filepath.Join(decoy, marker)); err != nil {
+		t.Errorf("the decoy outside the temp folder was touched: %v", err)
+	}
+}
+
+func TestHomeGuardIgnoresCaseOnMacOS(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS disks ignore case by default")
+	}
+	root, tmp := throwaway(t)
+	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "TMP", "home")
+	if _, err := os.Stat(home); err != nil {
+		t.Skipf("this disk tells case apart: %v", err)
+	}
+	t.Setenv("HOME", home)
+	arg := checkFolder(t, tmp, "just-check.case", true)
+	if err := remove(arg); err == nil || !strings.Contains(err.Error(), "refusing") {
+		t.Errorf("remove(%q) with HOME %s inside TMPDIR %s spelled in other case = %v; want a refusal", arg, home, tmp, err)
+	}
+}
 
 func throwaway(t *testing.T) (root, tmp string) {
 	t.Helper()
