@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
@@ -17,6 +18,7 @@ type homeScreen struct {
 	CheckoutPace   pace         `json:"checkout_pace"`
 	DueNow         []dueRead    `json:"due_now"`
 	Upcoming       []dueRead    `json:"upcoming"`
+	PastLimit      []dueRead    `json:"past_limit"`
 	LatestBatch    *batchStatus `json:"latest_batch"`
 	LastCall       *callLine    `json:"last_call"`
 	LastPieces     []pieceLine  `json:"last_pieces"`
@@ -109,7 +111,7 @@ type skipped struct {
 const lastPieces = 10
 
 func home(tx *sql.Tx, now time.Time) (homeScreen, error) {
-	out := homeScreen{AsOf: when(&now), DueNow: []dueRead{}, Upcoming: []dueRead{}, LastPieces: []pieceLine{}, SourcesSkipped: []skipped{}}
+	out := homeScreen{AsOf: when(&now), DueNow: []dueRead{}, Upcoming: []dueRead{}, PastLimit: []dueRead{}, LastPieces: []pieceLine{}, SourcesSkipped: []skipped{}}
 	var err error
 	if out.CheckoutPace, err = checkoutPace(tx); err != nil {
 		return out, err
@@ -129,6 +131,7 @@ func home(tx *sql.Tx, now time.Time) (homeScreen, error) {
 	}
 	byDue(out.DueNow)
 	byDue(out.Upcoming)
+	byDue(out.PastLimit)
 	if out.LatestBatch, err = latestBatch(tx, posts, now); err != nil {
 		return out, err
 	}
@@ -265,14 +268,69 @@ func batchReads(tx *sql.Tx, posts []store.PostRow, now time.Time, out *homeScree
 				continue
 			}
 			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: batchRoute(batch, c.Name), due: *due}
-			if now.Before(*due) {
-				out.Upcoming = append(out.Upcoming, r)
-			} else {
+			statuses, err := batchStatuses(tx, posts, batch, c, now)
+			if err != nil {
+				return err
+			}
+			switch checkInTiming(due, statuses, now) {
+			case string(content.DueNow):
 				out.DueNow = append(out.DueNow, r)
+			case string(content.PastLimit):
+				out.PastLimit = append(out.PastLimit, r)
+			default:
+				out.Upcoming = append(out.Upcoming, r)
 			}
 		}
 	}
 	return nil
+}
+
+func batchStatuses(tx *sql.Tx, posts []store.PostRow, batch string, c content.CheckIn, now time.Time) ([]string, error) {
+	var out []string
+	for _, p := range posts {
+		if p.Batch != batch {
+			continue
+		}
+		obs, err := store.Observations(tx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		status, _, _, _ := store.CheckInStatus(c, obs, now)
+		out = append(out, status)
+	}
+	return out, nil
+}
+
+func checkInTiming(due *time.Time, statuses []string, now time.Time) string {
+	switch {
+	case due == nil:
+		return content.MissingNoPublishTime.String()
+	case now.Before(*due):
+		return string(content.Upcoming)
+	case anyRead(statuses):
+		return string(content.DueNow)
+	case pastLimit(statuses):
+		return string(content.PastLimit)
+	}
+	return string(content.Upcoming)
+}
+
+func anyRead(statuses []string) bool {
+	return slices.Contains(statuses, string(content.Read)) || slices.Contains(statuses, "partial")
+}
+
+func pastLimit(statuses []string) bool {
+	limit := false
+	for _, s := range statuses {
+		switch s {
+		case content.MissingPastLimit.String():
+			limit = true
+		case content.MissingNoPublishTime.String():
+		default:
+			return false
+		}
+	}
+	return limit
 }
 
 func batches(posts []store.PostRow) []string {

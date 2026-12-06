@@ -1,6 +1,7 @@
 package page
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"math"
@@ -64,9 +65,9 @@ func TestFormats(t *testing.T) {
 		{oneDecimal(v(38)), "38.0"},
 		{oneDecimal((*float64)(nil)), ""},
 		{oneDecimal(3), ""},
-		{fmtDay(nil), "—"},
-		{fmtDay(new("2026-12-06T02:00:00Z")), "Dec 5"},
-		{fmtDay(new("soon")), "soon"},
+		{fmtDay(new("2026-12-05T17:00:00Z"), nil), "—"},
+		{fmtDay(new("2026-12-05T17:00:00Z"), new("2026-12-06T02:00:00Z")), "Dec 5"},
+		{fmtDay(new("2026-12-05T17:00:00Z"), new("soon")), "soon"},
 		{platformName("youtube"), "YouTube"},
 		{platformName("tiktok"), "TikTok"},
 		{platformName("instagram"), "Instagram"},
@@ -132,17 +133,18 @@ func TestRailFollowsTheQuestions(t *testing.T) {
 func TestReadStatus(t *testing.T) {
 	now := time.Date(2026, 12, 5, 9, 0, 0, 0, content.Pacific)
 	for _, c := range []struct {
-		due   *string
-		posts []string
-		want  []fact
+		due    *string
+		timing string
+		posts  []string
+		want   []fact
 	}{
-		{new("2026-12-03T03:00:00Z"), []string{"read", "partial", "not yet read", "read"}, []fact{{"Posts read", "2 of 4, 1 partly"}, {"Opened", "Dec 2"}, {"Status", "due"}}},
-		{new("2026-12-24T03:00:00Z"), []string{"read"}, []fact{{"Posts read", "1 of 1"}, {"Opened", "Dec 23"}, {"Status", "upcoming"}}},
-		{new("soon"), nil, []fact{{"Posts read", "0 of 0"}, {"Opened", "soon"}, {"Status", "due"}}},
-		{nil, []string{"no publish time"}, []fact{{"Posts read", "0 of 1"}, {"Opened", "—"}, {"Status", "no publish time"}}},
+		{new("2026-12-03T03:00:00Z"), "due", []string{"read", "partial", "not yet read", "read"}, []fact{{"Posts read", "2 of 4, 1 partly"}, {"Opened", "Dec 2"}, {"Status", "due"}}},
+		{new("2026-12-24T03:00:00Z"), "upcoming", []string{"read"}, []fact{{"Posts read", "1 of 1"}, {"Opened", "Dec 23"}, {"Status", "upcoming"}}},
+		{new("soon"), "due", nil, []fact{{"Posts read", "0 of 0"}, {"Opened", "soon"}, {"Status", "due"}}},
+		{nil, "no publish time", []string{"no publish time"}, []fact{{"Posts read", "0 of 1"}, {"Opened", "—"}, {"Status", "no publish time"}}},
 	} {
 		var f frame
-		readStatus(&f, "t05", "7d", c.due, c.posts, now)
+		readStatus(&f, batchScreen{Batch: "t05", CheckIn: "7d", DueAt: c.due, timing: c.timing}, c.posts, now)
 		if want := append([]fact{{"Batch", "t05"}, {"Check-in", "7d"}}, c.want...); !reflect.DeepEqual(f.Status, want) {
 			t.Errorf("readStatus(%v) = %v, want %v", c.posts, f.Status, want)
 		}
@@ -326,5 +328,192 @@ func TestHomeWithNothingYet(t *testing.T) {
 	}
 	if strings.Contains(body, "Start with the first question") {
 		t.Error("home offers a first question with nothing due")
+	}
+}
+
+func TestDaysShowTheYearWhenItIsNotThisYear(t *testing.T) {
+	jan1 := new("2027-01-01T08:00:00Z")
+	for _, c := range []struct {
+		asOf, day *string
+		want      string
+	}{
+		{jan1, new("2027-01-01T08:00:00Z"), "Jan 1"},
+		{jan1, new("2027-01-01T07:59:00Z"), "Dec 31, 2026"},
+		{new("2026-12-05T17:00:00Z"), new("2025-12-08T17:00:00Z"), "Dec 8, 2025"},
+		{new("2026-12-05T17:00:00Z"), new("2027-01-04T17:00:00Z"), "Jan 4, 2027"},
+		{nil, new("2026-12-06T02:00:00Z"), "Dec 5, 2026"},
+		{new("soon"), new("2026-12-06T02:00:00Z"), "Dec 5, 2026"},
+	} {
+		if got := fmtDay(c.asOf, c.day); got != c.want {
+			t.Errorf("fmtDay(%v, %v) = %q, want %q", c.asOf, c.day, got, c.want)
+		}
+	}
+}
+
+func TestRoundingMatchesTheJSONHalfAwayFromZero(t *testing.T) {
+	v := float
+	for _, c := range [][2]string{
+		{fmtMultiple(v(1.95)), "2.0×"},
+		{fmtMultiple(v(1.25)), "1.3×"},
+		{fmtMultiple(v(12.5)), "13×"},
+		{fmtMultiple(v(0.045)), "0.05×"},
+		{fmtMultiple(v(0.015)), "0.02×"},
+		{fmtValue(0.625, content.UnitPercent), "0.63%"},
+		{fmtValue(1.005, content.UnitPercent), "1.01%"},
+		{fmtValue(0.0125, content.UnitProportion), "1.3%"},
+		{fmtValue(0.00145, content.UnitProportion), "0.1%"},
+		{fmtValue(0.1455, content.UnitProportion), "14.6%"},
+		{fmtValue(6.5, content.UnitSeconds), "7s"},
+		{fmtValue(2.675, content.UnitTimes), "2.68"},
+		{fmtValue(-2.675, content.UnitTimes), "-2.68"},
+		{fmtValue(2.5, content.UnitCount), "2.5"},
+		{fmtValue(0.125, content.UnitCount), "0.13"},
+		{oneDecimal(38.25), "38.3"},
+		{oneDecimal(v(0.05)), "0.1"},
+		{fixed(math.Inf(1), 1, 2), "+Inf"},
+		{fixed(math.NaN(), 100, 1), "NaN"},
+	} {
+		if c[0] != c[1] {
+			t.Errorf("got %q, want %q", c[0], c[1])
+		}
+	}
+}
+
+func TestPastLimitWhenNoPostCanBeRead(t *testing.T) {
+	for _, c := range []struct {
+		statuses        []string
+		read, pastLimit bool
+	}{
+		{[]string{"past limit", "past limit"}, false, true},
+		{[]string{"past limit", "no publish time"}, false, true},
+		{[]string{"no publish time"}, false, false},
+		{nil, false, false},
+		{[]string{"past limit", "due"}, false, false},
+		{[]string{"due", "past limit"}, false, false},
+		{[]string{"past limit", "upcoming"}, false, false},
+		{[]string{"past limit", "partial"}, true, false},
+		{[]string{"read", "past limit"}, true, false},
+		{[]string{"due", "read"}, true, false},
+	} {
+		if got := anyRead(c.statuses); got != c.read {
+			t.Errorf("anyRead(%v) = %v, want %v", c.statuses, got, c.read)
+		}
+		if got := pastLimit(c.statuses); got != c.pastLimit {
+			t.Errorf("pastLimit(%v) = %v, want %v", c.statuses, got, c.pastLimit)
+		}
+	}
+}
+
+func TestOneRuleSaysWhetherACheckInIsDue(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, content.Pacific)
+	before, after := now.Add(-time.Hour), now.Add(time.Hour)
+	for _, c := range []struct {
+		due      *time.Time
+		statuses []string
+		want     string
+	}{
+		{nil, []string{"read"}, "no publish time"},
+		{&after, []string{"read"}, "upcoming"},
+		{&now, []string{"partial"}, "due"},
+		{&before, []string{"past limit", "partial"}, "due"},
+		{&before, []string{"read"}, "due"},
+		{&before, []string{"past limit", "past limit"}, "past limit"},
+		{&before, []string{"past limit", "no publish time"}, "past limit"},
+		{&before, []string{"past limit", "due"}, "upcoming"},
+		{&before, []string{"due"}, "upcoming"},
+		{&before, nil, "upcoming"},
+	} {
+		if got := checkInTiming(c.due, c.statuses, now); got != c.want {
+			t.Errorf("checkInTiming(%v, %v) = %q, want %q", c.due, c.statuses, got, c.want)
+		}
+	}
+}
+
+func TestReadStatusOpenedInAnotherYear(t *testing.T) {
+	var f frame
+	readStatus(&f, batchScreen{Batch: "t02", CheckIn: "28d", DueAt: new("2025-12-09T01:00:00Z"), timing: "past limit"}, []string{"past limit", "partial"}, time.Date(2026, 12, 5, 9, 0, 0, 0, content.Pacific))
+	if want := []fact{{"Batch", "t02"}, {"Check-in", "28d"}, {"Posts read", "0 of 2, 1 partly"}, {"Opened", "Dec 8, 2025"}, {"Status", "past limit"}}; !reflect.DeepEqual(f.Status, want) {
+		t.Errorf("readStatus = %v, want %v", f.Status, want)
+	}
+}
+
+func TestRailShowsPastLimitCheckInsInGrey(t *testing.T) {
+	h := homeScreen{
+		AsOf:      new("2026-12-05T17:00:00Z"),
+		DueNow:    []dueRead{{Read: "batch", Batch: "t05", CheckIn: "7d", Route: "/api/batches/t05/check-ins/7d"}},
+		Upcoming:  []dueRead{{Read: "batch", Batch: "t05", CheckIn: "28d", Route: "/api/batches/t05/check-ins/28d"}},
+		PastLimit: []dueRead{{Read: "batch", Batch: "t02", CheckIn: "28d", DueAt: new("2026-03-09T01:00:00Z"), Route: "/api/batches/t02/check-ins/28d"}},
+	}
+	for path, want := range map[string][2]string{
+		"/":                                    {"upcoming", "past"},
+		"/batches/t02/check-ins/28d":           {"upcoming", "past now"},
+		"/batches/t02/check-ins/28d/labels":    {"upcoming", "past now"},
+		"/batches/t05/check-ins/28d/labels":    {"upcoming now", "past"},
+		"/batches/t02/check-ins/28d/elsewhere": {"upcoming", "past"},
+	} {
+		f := framed(h, path)
+		if len(f.Rail) != 5 {
+			t.Fatalf("%s: rail %+v, want Home, two steps, one upcoming and one past limit", path, f.Rail)
+		}
+		up, past := f.Rail[3], f.Rail[4]
+		if up.State != want[0] || past != (stop{When: h.PastLimit[0].DueAt, Label: "t02 · 28d", Href: "/batches/t02/check-ins/28d", State: want[1]}) {
+			t.Errorf("%s: upcoming %+v and past limit %+v, want states %v", path, up, past, want)
+		}
+		if f.Nav != nil && path != "/" {
+			t.Errorf("%s: a past-limit or upcoming read is in the questions: %+v", path, f.Nav)
+		}
+	}
+}
+
+func TestAPostWithNoNumberGetsItsStatusAsTheReason(t *testing.T) {
+	for status, want := range map[string]string{
+		"past limit":      "past limit",
+		"no publish time": "no publish time",
+		"due":             "not yet read",
+		"upcoming":        "not yet read",
+		"partial":         "",
+		"read":            "",
+		"":                "",
+	} {
+		got := ""
+		if why := postMissing(status); why != nil {
+			got = why.String()
+		}
+		if got != want {
+			t.Errorf("postMissing(%q) = %q, want %q", status, got, want)
+		}
+		pl := strip([]batchPost{{Piece: "a", Platform: "tiktok", Status: status}}, "views")
+		if wantText := cmp.Or(want, "—"); pl.Rows[0].Text != wantText {
+			t.Errorf("a %q Post with no numbers is drawn as %q, want %q", status, pl.Rows[0].Text, wantText)
+		}
+	}
+}
+
+func TestHomeSaysWhenAPostsReadsCannotBeOpened(t *testing.T) {
+	dir := emptyStore(t)
+	db, err := store.OpenRecord(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Recompute(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO pieces (id, batch, name) VALUES ('t09-A1', 't09', 'A1')`,
+		`INSERT INTO posts (id, piece_id, platform, published_at, age_from) VALUES ('t09-A1-tiktok', 't09-A1', 'tiktok', '2026-11-01T17:00:00Z', 'published')`,
+		`INSERT INTO observations (post_id, check_in, metric, due_at, status) VALUES ('t09-A1-tiktok', '7d', 'views', 'not a time', 'not_yet_read')`,
+		`INSERT INTO pieces (id, batch, name) VALUES ('t10-B1', 't10', 'B1')`,
+		`INSERT INTO posts (id, piece_id, platform, published_at, age_from) VALUES ('t10-B1-tiktok', 't10-B1', 'tiktok', '2026-12-01T17:00:00Z', 'published')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, _, body := serveOne(t, dir, homePage)
+	if code != http.StatusInternalServerError || !strings.Contains(body, `parsing time &#34;not a time&#34;`) {
+		t.Errorf("%d, want 500 naming the time it could not read:\n%s", code, body)
 	}
 }

@@ -32,12 +32,12 @@ func homePage(_ *sql.Tx, _ *http.Request, _ time.Time, f frame) (any, error) {
 	v.Status = []fact{{"Status", status}}
 	if len(h.Upcoming) > 0 {
 		u := h.Upcoming[0]
-		v.Status = append(v.Status, fact{"Next", fmtDay(u.DueAt) + " · " + u.Batch + " " + u.CheckIn})
+		v.Status = append(v.Status, fact{"Next", fmtDay(h.AsOf, u.DueAt) + " · " + u.Batch + " " + u.CheckIn})
 	}
 	if b := h.LatestBatch; b != nil {
 		v.Status = append(v.Status, fact{"Latest Batch", fmt.Sprintf("%s · %d Pieces · %d Posts", b.Batch, b.Pieces, b.Posts)})
 	}
-	v.Status = append(v.Status, fact{"As of", fmtDay(h.AsOf)})
+	v.Status = append(v.Status, fact{"As of", fmtDay(h.AsOf, h.AsOf)})
 	return v, nil
 }
 
@@ -72,8 +72,24 @@ type plot struct {
 }
 
 type evidenceRow struct {
-	Post  batchPost
-	Cells []*shownNumber
+	Post    batchPost
+	Cells   []*shownNumber
+	Missing *content.MissingReason
+}
+
+func postMissing(status string) *content.MissingReason {
+	var why content.MissingReason
+	switch status {
+	case content.MissingPastLimit.String():
+		why = content.MissingPastLimit
+	case content.MissingNoPublishTime.String():
+		why = content.MissingNoPublishTime
+	case string(content.DueNow), string(content.Upcoming):
+		why = content.MissingNotYetRead
+	default:
+		return nil
+	}
+	return &why
 }
 
 type postsView struct {
@@ -87,9 +103,10 @@ type postsView struct {
 	Medians    []batchMedian
 	Benchmarks []benchmark
 	Labels     string
+	PastLimit  bool
 }
 
-func readStatus(f *frame, batch, checkIn string, due *string, posts []string, now time.Time) {
+func readStatus(f *frame, screen batchScreen, posts []string, now time.Time) {
 	read, partly := 0, 0
 	for _, s := range posts {
 		switch s {
@@ -103,14 +120,7 @@ func readStatus(f *frame, batch, checkIn string, due *string, posts []string, no
 	if partly > 0 {
 		postsRead += fmt.Sprintf(", %d partly", partly)
 	}
-	status := content.MissingNoPublishTime.String()
-	if due != nil {
-		status = "due"
-		if t, _ := time.Parse(time.RFC3339, *due); now.Before(t) {
-			status = "upcoming"
-		}
-	}
-	f.Status = []fact{{"Batch", batch}, {"Check-in", checkIn}, {"Posts read", postsRead}, {"Opened", fmtDay(due)}, {"Status", status}}
+	f.Status = []fact{{"Batch", screen.Batch}, {"Check-in", screen.CheckIn}, {"Posts read", postsRead}, {"Opened", fmtDay(when(&now), screen.DueAt)}, {"Status", screen.timing}}
 }
 
 func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error) {
@@ -134,7 +144,8 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 			}
 		}
 	}
-	readStatus(&v.frame, read.Batch, read.CheckIn, read.DueAt, statuses, now)
+	readStatus(&v.frame, read, statuses, now)
+	v.PastLimit = read.timing == string(content.PastLimit)
 	if len(both.step2.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}
@@ -142,7 +153,7 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 	v.Chips = chips(metrics, v.Metric, nil)
 	v.Columns = metrics
 	for _, p := range read.Posts {
-		row := evidenceRow{Post: p}
+		row := evidenceRow{Post: p, Missing: postMissing(p.Status)}
 		for _, m := range metrics {
 			row.Cells = append(row.Cells, numberIn(p, m))
 		}
@@ -229,6 +240,8 @@ func strip(posts []batchPost, metric string) plot {
 			default:
 				row.Text = n.MultipleMissing.String()
 			}
+		} else if why := postMissing(p.Status); why != nil {
+			row.Text = why.String()
 		}
 		if n := numberIn(p, metric); n != nil {
 			row.Late = n.Late != nil && *n.Late
@@ -251,6 +264,7 @@ type labelsView struct {
 
 type callForm struct {
 	Due         bool
+	PastLimit   bool
 	Seen        bool
 	Step1       string
 	Route       string
@@ -269,7 +283,7 @@ func labelsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error
 	v := labelsView{frame: f, Read: read, Posts: pageRoute(batchRoute(read.Batch, read.CheckIn))}
 	v.Title = read.Batch + " · " + read.CheckIn + " · which Labels keep working?"
 	seen := r.URL.Query().Get("step1")
-	v.Call = callForm{Due: step1.due != nil && !now.Before(*step1.due), Seen: digestShape.MatchString(seen), Step1: v.Posts, Route: read.CallRoute, Step1Digest: seen, Step2Digest: read.NumbersDigest, Calls: read.Calls}
+	v.Call = callForm{Due: step1.timing == string(content.DueNow), PastLimit: step1.timing == string(content.PastLimit), Seen: digestShape.MatchString(seen), Step1: v.Posts, Route: read.CallRoute, Step1Digest: seen, Step2Digest: read.NumbersDigest, Calls: read.Calls}
 	var statuses []string
 	for _, p := range step1.Posts {
 		statuses = append(statuses, p.Status)
@@ -279,7 +293,7 @@ func labelsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error
 			}
 		}
 	}
-	readStatus(&v.frame, read.Batch, read.CheckIn, step1.DueAt, statuses, now)
+	readStatus(&v.frame, step1, statuses, now)
 	if len(read.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}

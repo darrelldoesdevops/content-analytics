@@ -3,7 +3,7 @@
 <p class="mute">Batch {{.Read.Batch}} at {{.Read.CheckIn}}{{with .Read.PreviousBatch}}, set against Batch {{.}}{{end}}.</p>
 
 <div class="h2">Impact · each Post against its Platform's Baseline</div>
-{{with .Chips}}<div class="chips">{{range .}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}">{{metric .Name}}</a>{{end}}</div>{{else}}<p class="nr">No Post in this Batch has a read at {{$.Read.CheckIn}} yet.</p>{{end}}
+{{with .Chips}}<div class="chips">{{range .}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}">{{metric .Name}}</a>{{end}}</div>{{else}}{{if $.PastLimit}}<p class="nr">Past limit: no Post in this Batch was read in time for {{$.Read.CheckIn}}, and a later read cannot count.</p>{{else}}<p class="nr">No Post in this Batch has a read at {{$.Read.CheckIn}} yet.</p>{{end}}{{end}}
 {{with .Plot}}<svg class="plot" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Multiples against 1×">
 {{range .Ticks}}<line class="{{if .One}}one{{else}}tick{{end}}" x1="{{n .X}}" x2="{{n .X}}" y1="0" y2="{{n $.Plot.Axis}}"/><text class="axis" x="{{n .X}}" y="{{n $.Plot.LabelY}}" text-anchor="middle">{{.Label}}</text>
 {{end}}{{range .Rows}}<a href="{{.Href}}" data-drawer>
@@ -23,8 +23,8 @@
 <details class="fold"><summary>Evidence table</summary>
 <div class="scroll"><table class="tbl">
 <tr><th>Piece</th><th>Platform</th><th>Job</th>{{range .Columns}}<th>{{metric .}}</th>{{end}}</tr>
-{{range .Evidence}}<tr><td><a href="{{page .Post.Route}}" data-drawer>{{.Post.Piece}}</a></td><td>{{platform .Post.Platform}}</td><td>{{with .Post.Job}}{{.}}{{else}}{{template "missing" .Post.JobMissing}}{{end}}</td>
-{{range .Cells}}<td class="n">{{if .}}{{template "multiple" .}}<div class="faint">{{value .Value .Unit}}</div>{{else}}<span class="faint">—</span>{{end}}</td>{{end}}</tr>{{end}}
+{{range .Evidence}}{{$why := .Missing}}<tr><td><a href="{{page .Post.Route}}" data-drawer>{{.Post.Piece}}</a></td><td>{{platform .Post.Platform}}</td><td>{{with .Post.Job}}{{.}}{{else}}{{template "missing" .Post.JobMissing}}{{end}}</td>
+{{range .Cells}}<td class="n">{{if .}}{{template "multiple" .}}<div class="faint">{{value .Value .Unit}}</div>{{else if $why}}{{template "missing" $why}}{{else}}<span class="faint">—</span>{{end}}</td>{{end}}</tr>{{end}}
 </table></div>
 </details>
 <p><a href="{{.Labels}}" data-step2>Step 2: which Labels keep working?</a></p>

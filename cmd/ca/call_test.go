@@ -369,6 +369,7 @@ func TestCallsAcrossBatchesAndCheckIns(t *testing.T) {
 	_, data := dataClone(t)
 	batchData(t, data)
 	late := time.Date(2026, 12, 30, 17, 30, 45, 123456789, content.Pacific)
+	mustCa(t, late, "read", "t05-R1", "tiktok", "--views", "9000", "--at", "2026-12-22 09:00", "--data", data)
 	h, _ := callServer(t, data, late)
 
 	labels := map[string]string{}

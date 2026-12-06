@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
@@ -89,6 +90,10 @@ func (s *Server) saveCall(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
+		if tooBig := (*http.MaxBytesError)(nil); errors.As(err, &tooBig) {
+			reply(w, http.StatusBadRequest, problem{fmt.Sprintf("a Call is too large: keep it under %d KB of text", tooBig.Limit>>10)})
+			return
+		}
 		reply(w, http.StatusBadRequest, problem{"a Call is {worked, did_not_work, to_repeat, moved_by, step1_digest, step2_digest}: " + err.Error()})
 		return
 	}
@@ -152,7 +157,11 @@ func stillShown(ctx context.Context, db *sql.DB, c *store.Call, sent [2]string, 
 	if err != nil {
 		return err
 	}
-	if read.step1.due == nil || now.Before(*read.step1.due) {
+	switch read.step1.timing {
+	case string(content.PastLimit):
+		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is past limit: no Post was read in time, so it takes no Call", c.CheckIn, c.Batch)}
+	case string(content.DueNow):
+	default:
 		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is not due yet, so it takes no Call", c.CheckIn, c.Batch)}
 	}
 	for i, d := range [2]string{read.step1.NumbersDigest, read.step2.NumbersDigest} {
