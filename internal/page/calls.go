@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darrelldoesdevops/content-analytics/internal/content"
 	"github.com/darrelldoesdevops/content-analytics/internal/store"
 )
 
@@ -156,15 +157,12 @@ func stillShown(ctx context.Context, db *sql.DB, c *store.Call, sent [2]string, 
 	if err != nil {
 		return err
 	}
-	if read.step1.due == nil || now.Before(*read.step1.due) {
-		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is not due yet, so it takes no Call", c.CheckIn, c.Batch)}
-	}
-	var statuses []string
-	for _, p := range read.step1.Posts {
-		statuses = append(statuses, p.Status)
-	}
-	if pastLimit(statuses) {
+	switch read.step1.timing {
+	case string(content.PastLimit):
 		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is past limit: no Post was read in time, so it takes no Call", c.CheckIn, c.Batch)}
+	case string(content.DueNow):
+	default:
+		return &refusal{http.StatusConflict, fmt.Errorf("the %s read of %s is not due yet, so it takes no Call", c.CheckIn, c.Batch)}
 	}
 	for i, d := range [2]string{read.step1.NumbersDigest, read.step2.NumbersDigest} {
 		if d != sent[i] {

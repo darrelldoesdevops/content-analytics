@@ -133,17 +133,18 @@ func TestRailFollowsTheQuestions(t *testing.T) {
 func TestReadStatus(t *testing.T) {
 	now := time.Date(2026, 12, 5, 9, 0, 0, 0, content.Pacific)
 	for _, c := range []struct {
-		due   *string
-		posts []string
-		want  []fact
+		due    *string
+		timing string
+		posts  []string
+		want   []fact
 	}{
-		{new("2026-12-03T03:00:00Z"), []string{"read", "partial", "not yet read", "read"}, []fact{{"Posts read", "2 of 4, 1 partly"}, {"Opened", "Dec 2"}, {"Status", "due"}}},
-		{new("2026-12-24T03:00:00Z"), []string{"read"}, []fact{{"Posts read", "1 of 1"}, {"Opened", "Dec 23"}, {"Status", "upcoming"}}},
-		{new("soon"), nil, []fact{{"Posts read", "0 of 0"}, {"Opened", "soon"}, {"Status", "due"}}},
-		{nil, []string{"no publish time"}, []fact{{"Posts read", "0 of 1"}, {"Opened", "—"}, {"Status", "no publish time"}}},
+		{new("2026-12-03T03:00:00Z"), "due", []string{"read", "partial", "not yet read", "read"}, []fact{{"Posts read", "2 of 4, 1 partly"}, {"Opened", "Dec 2"}, {"Status", "due"}}},
+		{new("2026-12-24T03:00:00Z"), "upcoming", []string{"read"}, []fact{{"Posts read", "1 of 1"}, {"Opened", "Dec 23"}, {"Status", "upcoming"}}},
+		{new("soon"), "due", nil, []fact{{"Posts read", "0 of 0"}, {"Opened", "soon"}, {"Status", "due"}}},
+		{nil, "no publish time", []string{"no publish time"}, []fact{{"Posts read", "0 of 1"}, {"Opened", "—"}, {"Status", "no publish time"}}},
 	} {
 		var f frame
-		readStatus(&f, "t05", "7d", c.due, c.posts, now)
+		readStatus(&f, batchScreen{Batch: "t05", CheckIn: "7d", DueAt: c.due, timing: c.timing}, c.posts, now)
 		if want := append([]fact{{"Batch", "t05"}, {"Check-in", "7d"}}, c.want...); !reflect.DeepEqual(f.Status, want) {
 			t.Errorf("readStatus(%v) = %v, want %v", c.posts, f.Status, want)
 		}
@@ -403,22 +404,36 @@ func TestPastLimitWhenNoPostCanBeRead(t *testing.T) {
 	}
 }
 
-func TestReadStatusPastLimit(t *testing.T) {
-	now := time.Date(2026, 12, 5, 9, 0, 0, 0, content.Pacific)
+func TestOneRuleSaysWhetherACheckInIsDue(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, content.Pacific)
+	before, after := now.Add(-time.Hour), now.Add(time.Hour)
 	for _, c := range []struct {
-		due   *string
-		posts []string
-		want  []fact
+		due      *time.Time
+		statuses []string
+		want     string
 	}{
-		{new("2026-03-09T01:00:00Z"), []string{"past limit", "past limit"}, []fact{{"Posts read", "0 of 2"}, {"Opened", "Mar 8"}, {"Status", "past limit"}}},
-		{new("2025-12-09T01:00:00Z"), []string{"past limit", "partial"}, []fact{{"Posts read", "0 of 2, 1 partly"}, {"Opened", "Dec 8, 2025"}, {"Status", "due"}}},
-		{new("2026-12-03T03:00:00Z"), []string{"past limit", "due"}, []fact{{"Posts read", "0 of 2"}, {"Opened", "Dec 2"}, {"Status", "due"}}},
+		{nil, []string{"read"}, "no publish time"},
+		{&after, []string{"read"}, "upcoming"},
+		{&now, []string{"partial"}, "due"},
+		{&before, []string{"past limit", "partial"}, "due"},
+		{&before, []string{"read"}, "due"},
+		{&before, []string{"past limit", "past limit"}, "past limit"},
+		{&before, []string{"past limit", "no publish time"}, "past limit"},
+		{&before, []string{"past limit", "due"}, "upcoming"},
+		{&before, []string{"due"}, "upcoming"},
+		{&before, nil, "upcoming"},
 	} {
-		var f frame
-		readStatus(&f, "t02", "28d", c.due, c.posts, now)
-		if want := append([]fact{{"Batch", "t02"}, {"Check-in", "28d"}}, c.want...); !reflect.DeepEqual(f.Status, want) {
-			t.Errorf("readStatus(%v) = %v, want %v", c.posts, f.Status, want)
+		if got := checkInTiming(c.due, c.statuses, now); got != c.want {
+			t.Errorf("checkInTiming(%v, %v) = %q, want %q", c.due, c.statuses, got, c.want)
 		}
+	}
+}
+
+func TestReadStatusOpenedInAnotherYear(t *testing.T) {
+	var f frame
+	readStatus(&f, batchScreen{Batch: "t02", CheckIn: "28d", DueAt: new("2025-12-09T01:00:00Z"), timing: "past limit"}, []string{"past limit", "partial"}, time.Date(2026, 12, 5, 9, 0, 0, 0, content.Pacific))
+	if want := []fact{{"Batch", "t02"}, {"Check-in", "28d"}, {"Posts read", "0 of 2, 1 partly"}, {"Opened", "Dec 8, 2025"}, {"Status", "past limit"}}; !reflect.DeepEqual(f.Status, want) {
+		t.Errorf("readStatus = %v, want %v", f.Status, want)
 	}
 }
 

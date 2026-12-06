@@ -106,7 +106,7 @@ type postsView struct {
 	PastLimit  bool
 }
 
-func readStatus(f *frame, batch, checkIn string, due *string, posts []string, now time.Time) {
+func readStatus(f *frame, screen batchScreen, posts []string, now time.Time) {
 	read, partly := 0, 0
 	for _, s := range posts {
 		switch s {
@@ -120,16 +120,7 @@ func readStatus(f *frame, batch, checkIn string, due *string, posts []string, no
 	if partly > 0 {
 		postsRead += fmt.Sprintf(", %d partly", partly)
 	}
-	status := content.MissingNoPublishTime.String()
-	if due != nil {
-		status = "due"
-		if t, _ := time.Parse(time.RFC3339, *due); now.Before(t) {
-			status = "upcoming"
-		} else if pastLimit(posts) {
-			status = content.MissingPastLimit.String()
-		}
-	}
-	f.Status = []fact{{"Batch", batch}, {"Check-in", checkIn}, {"Posts read", postsRead}, {"Opened", fmtDay(when(&now), due)}, {"Status", status}}
+	f.Status = []fact{{"Batch", screen.Batch}, {"Check-in", screen.CheckIn}, {"Posts read", postsRead}, {"Opened", fmtDay(when(&now), screen.DueAt)}, {"Status", screen.timing}}
 }
 
 func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error) {
@@ -153,8 +144,8 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 			}
 		}
 	}
-	readStatus(&v.frame, read.Batch, read.CheckIn, read.DueAt, statuses, now)
-	v.PastLimit = pastLimit(statuses)
+	readStatus(&v.frame, read, statuses, now)
+	v.PastLimit = read.timing == string(content.PastLimit)
 	if len(both.step2.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}
@@ -292,7 +283,7 @@ func labelsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error
 	v := labelsView{frame: f, Read: read, Posts: pageRoute(batchRoute(read.Batch, read.CheckIn))}
 	v.Title = read.Batch + " · " + read.CheckIn + " · which Labels keep working?"
 	seen := r.URL.Query().Get("step1")
-	v.Call = callForm{Due: step1.due != nil && !now.Before(*step1.due), Seen: digestShape.MatchString(seen), Step1: v.Posts, Route: read.CallRoute, Step1Digest: seen, Step2Digest: read.NumbersDigest, Calls: read.Calls}
+	v.Call = callForm{Due: step1.timing == string(content.DueNow), PastLimit: step1.timing == string(content.PastLimit), Seen: digestShape.MatchString(seen), Step1: v.Posts, Route: read.CallRoute, Step1Digest: seen, Step2Digest: read.NumbersDigest, Calls: read.Calls}
 	var statuses []string
 	for _, p := range step1.Posts {
 		statuses = append(statuses, p.Status)
@@ -302,8 +293,7 @@ func labelsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error
 			}
 		}
 	}
-	readStatus(&v.frame, read.Batch, read.CheckIn, step1.DueAt, statuses, now)
-	v.Call.PastLimit = pastLimit(statuses)
+	readStatus(&v.frame, step1, statuses, now)
 	if len(read.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +94,34 @@ func TestPastLimitCheckInsAreNotDue(t *testing.T) {
 		}
 		if got := reads(t, home, "due_now") + reads(t, home, "past_limit"); strings.Contains(got, "t05 28d") {
 			t.Errorf("t05 28d is due or past limit with its Spans open and nothing read:\n%s", got)
+		}
+		shows(t, data, dec24, "/batches/t05/check-ins/28d",
+			`<div><span>Posts read</span>0 of 7</div><div><span>Opened</span>Dec 23</div><div><span>Status</span>upcoming</div>`,
+			`<a class="ev upcoming now" href="/batches/t05/check-ins/28d">`,
+		)
+		labels := shows(t, data, dec24, "/batches/t05/check-ins/28d/labels?step1="+strings.Repeat("a", 64),
+			`<div><span>Status</span>upcoming</div>`,
+			`<p class="nr">This read is not due yet, so it takes no Call.</p>`,
+		)
+		if strings.Contains(labels, "<form") {
+			t.Error("a Check-in Home lists as upcoming offers a Call form")
+		}
+		before, err := os.ReadFile(filepath.Join(data, "store.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, _ := callServer(t, data, dec24)
+		d := digests(t, h, "/api/batches/t05/check-ins/28d")
+		code, body := postCall(t, h, "/api/batches/t05/check-ins/28d/calls", "application/json", callBody(`"worked": "x"`, d))
+		if code != http.StatusConflict || body["error"] != "the 28d read of t05 is not due yet, so it takes no Call" {
+			t.Errorf("%d %v, want 409 saying it is not due yet", code, body)
+		}
+		after, err := os.ReadFile(filepath.Join(data, "store.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := callCount(t, data); n != 0 || string(after) != string(before) {
+			t.Fatalf("a refused Call wrote: %d Calls, store.sql changed %v", n, string(after) != string(before))
 		}
 	})
 

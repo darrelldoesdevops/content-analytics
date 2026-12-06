@@ -268,18 +268,14 @@ func batchReads(tx *sql.Tx, posts []store.PostRow, now time.Time, out *homeScree
 				continue
 			}
 			r := dueRead{Read: "batch", Batch: batch, CheckIn: c.Name, DueAt: when(due), Route: batchRoute(batch, c.Name), due: *due}
-			if now.Before(*due) {
-				out.Upcoming = append(out.Upcoming, r)
-				continue
-			}
 			statuses, err := batchStatuses(tx, posts, batch, c, now)
 			if err != nil {
 				return err
 			}
-			switch {
-			case anyRead(statuses):
+			switch checkInTiming(due, statuses, now) {
+			case string(content.DueNow):
 				out.DueNow = append(out.DueNow, r)
-			case pastLimit(statuses):
+			case string(content.PastLimit):
 				out.PastLimit = append(out.PastLimit, r)
 			default:
 				out.Upcoming = append(out.Upcoming, r)
@@ -303,6 +299,20 @@ func batchStatuses(tx *sql.Tx, posts []store.PostRow, batch string, c content.Ch
 		out = append(out, status)
 	}
 	return out, nil
+}
+
+func checkInTiming(due *time.Time, statuses []string, now time.Time) string {
+	switch {
+	case due == nil:
+		return content.MissingNoPublishTime.String()
+	case now.Before(*due):
+		return string(content.Upcoming)
+	case anyRead(statuses):
+		return string(content.DueNow)
+	case pastLimit(statuses):
+		return string(content.PastLimit)
+	}
+	return string(content.Upcoming)
 }
 
 func anyRead(statuses []string) bool {

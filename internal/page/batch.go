@@ -25,7 +25,7 @@ type batchScreen struct {
 	Posts           []batchPost           `json:"posts"`
 	Next            string                `json:"next"`
 	NumbersDigest   string                `json:"numbers_digest"`
-	due             *time.Time
+	timing          string
 }
 
 type batchMedian struct {
@@ -149,7 +149,7 @@ func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, e
 		return batchScreen{}, err
 	}
 	due := lastDue(posts, batch, c)
-	out := batchScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, DueAt: when(due), due: due, Posts: []batchPost{}, Next: batchRoute(batch, c.Name) + "/labels"}
+	out := batchScreen{AsOf: when(&now), Batch: batch, CheckIn: c.Name, DueAt: when(due), Posts: []batchPost{}, Next: batchRoute(batch, c.Name) + "/labels"}
 	out.PreviousBatch = previousBatch(posts, batch)
 	if out.Medians, err = medians(tx, posts, batch, out.PreviousBatch, c, now); err != nil {
 		return out, err
@@ -166,13 +166,16 @@ func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, e
 	if out.CheckoutVisits == nil {
 		out.CheckoutMissing = content.MissingNoPublishTime
 	}
+	var statuses []string
 	for _, p := range mine {
 		bp, err := postRead(tx, p, c, now)
 		if err != nil {
 			return out, err
 		}
 		out.Posts = append(out.Posts, bp)
+		statuses = append(statuses, bp.Status)
 	}
+	out.timing = checkInTiming(due, statuses, now)
 	return out, nil
 }
 
