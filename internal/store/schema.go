@@ -60,7 +60,7 @@ var contract = []tableDoc{
 		{"age_from", "What ages are measured from: published (published_at), planned (planned_publish_at) or unknown.", plain},
 		{"post_type", "What the Platform says the Post is: short, long_form or live, from the latest listing that said; NULL when the Platform has not said.", plain},
 	}},
-	{"numbers", "Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours) stay here.", []columnDoc{
+	{"numbers", "Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours that is not a late read) stay here.", []columnDoc{
 		{"post_id", "posts.id.", plain},
 		{"metric", "metrics.name.", plain},
 		{"value", "The running total (or average, or percent) the platform showed.", content.UnitOfMetric},
@@ -71,16 +71,16 @@ var contract = []tableDoc{
 		{"age_hours", "Post age at as_of, from the time posts.age_from names; NULL when unknown.", content.UnitHours},
 		{"raw_path", "The Raw read it came from, relative to data/.", plain},
 	}},
-	{"observations", "One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and no later than its limit_hours, with the age it was actually read at.", []columnDoc{
+	{"observations", "One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and no later than its limit_hours, with the age it was actually read at. When there is none, it holds the first late read: a number typed with ca read (source manual) after the limit, within as long again as the Check-in's span (up to 72h, 11d or 42d).", []columnDoc{
 		{"post_id", "posts.id.", plain},
 		{"check_in", "check_ins.name.", plain},
 		{"metric", "metrics.name.", plain},
 		{"due_at", "When the Check-in falls due; NULL when the publish time is unknown.", timeUnit},
-		{"status", "read; not_yet_read (exists on the Platform, no number between the Check-in's age and its limit_hours yet); not_on_platform (the Platform has no such number).", plain},
+		{"status", "read; not_yet_read (exists on the Platform, no number between the Check-in's age and its limit_hours yet, and no late read); not_on_platform (the Platform has no such number).", plain},
 		{"value", "The number; NULL unless status is read. Never 0 for a missing number.", content.UnitOfMetric},
 		{"read_at", "When the number was actually read; NULL unless read.", timeUnit},
 		{"as_of", "The moment the number stands at; NULL unless read.", timeUnit},
-		{"age_hours", "Post age at as_of, which can be later than the Check-in's age but never past its limit_hours; NULL unless read.", content.UnitHours},
+		{"age_hours", "Post age at as_of, which can be later than the Check-in's age; past its limit_hours only for a late read, shown as \"late, Nh past limit\"; NULL unless read.", content.UnitHours},
 		{"kind", "poll or daily; NULL unless read.", plain},
 		{"source", "api, studio_export or manual; NULL unless read.", plain},
 		{"raw_path", "The Raw read it came from, relative to data/; NULL unless read.", plain},
@@ -91,7 +91,7 @@ var contract = []tableDoc{
 		{"unit", "percent (0-100): the numerator per 100 views.", plain},
 		{"meaning", "What the rate is.", plain},
 	}},
-	{"multiples", "One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recent Posts of the same type published before this one (by planned date when no publish time is known) with that metric known at the same Check-in, leaving out the Post's Batch. A Post with no type is compared with every Post on its Platform. Newer Posts never enter it, so a Multiple does not shift as they arrive. Not-read Observations never enter a Baseline.", []columnDoc{
+	{"multiples", "One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recent Posts of the same type published before this one (by planned date when no publish time is known) with that metric known at the same Check-in, leaving out the Post's Batch. A Post with no type is compared with every Post on its Platform. Newer Posts never enter it, so a Multiple does not shift as they arrive. Not-read Observations and late reads never enter a Baseline; a late read, and a per-view rate resting on one, still gets its own Multiple.", []columnDoc{
 		{"post_id", "posts.id.", plain},
 		{"check_in", "check_ins.name.", plain},
 		{"metric", "metrics.name or per_view_metrics.name.", plain},

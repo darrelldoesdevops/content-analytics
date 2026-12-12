@@ -56,6 +56,7 @@ type plotRow struct {
 	Text     string
 	Tone     string
 	Late     bool
+	LateMark string
 	Multiple bool
 }
 
@@ -104,6 +105,7 @@ type postsView struct {
 	Benchmarks []benchmark
 	Labels     string
 	PastLimit  bool
+	LateUntil  *string
 }
 
 func readStatus(f *frame, screen batchScreen, posts []string, now time.Time) {
@@ -145,7 +147,7 @@ func postsPage(tx *sql.Tx, r *http.Request, now time.Time, f frame) (any, error)
 		}
 	}
 	readStatus(&v.frame, read, statuses, now)
-	v.PastLimit = read.timing == string(content.PastLimit)
+	v.PastLimit, v.LateUntil = read.timing == string(content.PastLimit), read.lateUntil
 	if len(both.step2.Calls) > 0 {
 		v.Status[len(v.Status)-1].Value = "called"
 	}
@@ -245,6 +247,9 @@ func strip(posts []batchPost, metric string) plot {
 		}
 		if n := numberIn(p, metric); n != nil {
 			row.Late = n.Late != nil && *n.Late
+			if n.PastLimitHours != nil {
+				row.LateMark = content.LateMark(*n.PastLimitHours)
+			}
 		}
 		row.TextX = row.X + 13
 		pl.Rows = append(pl.Rows, row)

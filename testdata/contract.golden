@@ -33,7 +33,7 @@ posts	planned_publish_at	UTC, RFC 3339	Scheduled publish time; NULL when unknown
 posts	published_at	UTC, RFC 3339	Actual publish time; NULL when not yet confirmed.
 posts	age_from		What ages are measured from: published (published_at), planned (planned_publish_at) or unknown.
 posts	post_type		What the Platform says the Post is: short, long_form or live, from the latest listing that said; NULL when the Platform has not said.
-numbers			Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours) stay here.
+numbers			Every number from every Raw read, one row per Post, metric and moment. Observations are chosen from these; reads that serve no Check-in (for example the sheet's 72h, or a read past a Check-in's limit_hours that is not a late read) stay here.
 numbers	post_id		posts.id.
 numbers	metric		metrics.name.
 numbers	value	metrics.unit	The running total (or average, or percent) the platform showed.
@@ -43,16 +43,16 @@ numbers	read_at	UTC, RFC 3339	When the number was read.
 numbers	as_of	UTC, RFC 3339	The moment the number stands at: read_at for a poll, midnight Pacific after the last day for a daily bucket.
 numbers	age_hours	hours	Post age at as_of, from the time posts.age_from names; NULL when unknown.
 numbers	raw_path		The Raw read it came from, relative to data/.
-observations			One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and no later than its limit_hours, with the age it was actually read at.
+observations			One row per Post, Check-in and metric judged at that Check-in. A read row holds the first number at or after the Check-in's age and no later than its limit_hours, with the age it was actually read at. When there is none, it holds the first late read: a number typed with ca read (source manual) after the limit, within as long again as the Check-in's span (up to 72h, 11d or 42d).
 observations	post_id		posts.id.
 observations	check_in		check_ins.name.
 observations	metric		metrics.name.
 observations	due_at	UTC, RFC 3339	When the Check-in falls due; NULL when the publish time is unknown.
-observations	status		read; not_yet_read (exists on the Platform, no number between the Check-in's age and its limit_hours yet); not_on_platform (the Platform has no such number).
+observations	status		read; not_yet_read (exists on the Platform, no number between the Check-in's age and its limit_hours yet, and no late read); not_on_platform (the Platform has no such number).
 observations	value	metrics.unit	The number; NULL unless status is read. Never 0 for a missing number.
 observations	read_at	UTC, RFC 3339	When the number was actually read; NULL unless read.
 observations	as_of	UTC, RFC 3339	The moment the number stands at; NULL unless read.
-observations	age_hours	hours	Post age at as_of, which can be later than the Check-in's age but never past its limit_hours; NULL unless read.
+observations	age_hours	hours	Post age at as_of, which can be later than the Check-in's age; past its limit_hours only for a late read, shown as "late, Nh past limit"; NULL unless read.
 observations	kind		poll or daily; NULL unless read.
 observations	source		api, studio_export or manual; NULL unless read.
 observations	raw_path		The Raw read it came from, relative to data/; NULL unless read.
@@ -61,7 +61,7 @@ per_view_metrics	name		Per-view metric name, as used in multiples.metric.
 per_view_metrics	numerator		metrics.name divided by views.
 per_view_metrics	unit		percent (0-100): the numerator per 100 views.
 per_view_metrics	meaning		What the rate is.
-multiples			One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recent Posts of the same type published before this one (by planned date when no publish time is known) with that metric known at the same Check-in, leaving out the Post's Batch. A Post with no type is compared with every Post on its Platform. Newer Posts never enter it, so a Multiple does not shift as they arrive. Not-read Observations never enter a Baseline.
+multiples			One row per read Observation and per per-view rate whose two numbers are read: its Baseline and Multiple. The Baseline is the median of the same Platform's 30 most recent Posts of the same type published before this one (by planned date when no publish time is known) with that metric known at the same Check-in, leaving out the Post's Batch. A Post with no type is compared with every Post on its Platform. Newer Posts never enter it, so a Multiple does not shift as they arrive. Not-read Observations and late reads never enter a Baseline; a late read, and a per-view rate resting on one, still gets its own Multiple.
 multiples	post_id		posts.id.
 multiples	check_in		check_ins.name.
 multiples	metric		metrics.name or per_view_metrics.name.

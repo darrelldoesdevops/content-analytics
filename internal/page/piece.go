@@ -54,6 +54,7 @@ type number struct {
 	ReadAt              *string               `json:"read_at,omitempty"`
 	AgeReadHours        *float64              `json:"age_read_hours,omitempty"`
 	Late                *bool                 `json:"late,omitempty"`
+	PastLimitHours      *float64              `json:"past_limit_hours,omitempty"`
 	Source              string                `json:"source,omitempty"`
 	Baseline            *float64              `json:"baseline"`
 	BaselinePosts       int                   `json:"baseline_posts"`
@@ -234,7 +235,7 @@ func readIn(obs []store.ObservationRow, checkIn, metric string) bool {
 }
 
 func judge(n *number, m store.MultipleRow) {
-	n.Baseline, n.BaselinePosts = m.Baseline, m.BaselinePosts
+	n.Baseline, n.BaselinePosts, n.PastLimitHours = m.Baseline, m.BaselinePosts, m.PastLimitHours
 	if m.BaselineType == "" {
 		n.BaselineTypeMissing = content.MissingTypeUnknown
 	} else {

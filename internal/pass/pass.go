@@ -367,7 +367,7 @@ func numbersOf(reads []raw.Read) []content.Number {
 	var out []content.Number
 	for _, r := range reads {
 		for m, v := range r.Numbers.All() {
-			out = append(out, content.Number{Post: r.Post, Metric: m, Value: v, Kind: r.Kind, Source: r.Source, ReadAt: r.ReadAt, AsOf: r.AsOf, RawPath: r.Path})
+			out = append(out, r.Number(m, v))
 		}
 	}
 	return out

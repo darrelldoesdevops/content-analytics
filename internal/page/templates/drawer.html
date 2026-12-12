@@ -16,5 +16,5 @@
 {{range .}}<p class="mono">{{.CheckIn}} · {{range $i, $n := .Numbers}}{{if $i}} · {{end}}{{metric $n.Metric}} {{if $n.Value}}{{value $n.Value $n.Unit}}{{else}}{{template "missing" $n.ValueMissing}}{{end}}{{end}}</p>{{end}}{{end}}
 <h3>Calls on this Piece's Batch</h3>
 {{range .Piece.Calls}}{{template "said" .}}{{else}}<p class="nr">None yet.</p>{{end}}
-<p class="legend"><span class="mx x-b2">2×</span> above Baseline · <span class="mx x-y2">0.5×</span> below · <i class="ring"></i> not read or no Multiple · * read late</p>
+<p class="legend"><span class="mx x-b2">2×</span> above Baseline · <span class="mx x-y2">0.5×</span> below · <i class="ring"></i> not read or no Multiple · * read late · late, Nh past limit: read after the limit, left out of other Posts' Baselines</p>
 </div>{{end}}
