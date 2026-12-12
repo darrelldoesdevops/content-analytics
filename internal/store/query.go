@@ -36,6 +36,8 @@ type ObservationRow struct {
 	Kind    string
 	Source  string
 	RawPath string
+	// PastLimitHours is set only for a late read.
+	PastLimitHours *float64
 }
 
 func Posts(db Queryer, filter string) ([]PostRow, error) {
@@ -67,7 +69,7 @@ func Posts(db Queryer, filter string) ([]PostRow, error) {
 func Observations(db Queryer, post string) ([]ObservationRow, error) {
 	rows, err := db.Query(`
 		SELECT o.post_id, o.check_in, o.metric, o.due_at, o.status, o.value, o.read_at, o.age_hours,
-		       COALESCE(o.kind, ''), COALESCE(o.source, ''), COALESCE(o.raw_path, '')
+		       COALESCE(o.kind, ''), COALESCE(o.source, ''), COALESCE(o.raw_path, ''), o.as_of
 		FROM observations o
 		JOIN check_ins c ON c.name = o.check_in
 		JOIN metrics m ON m.name = o.metric
@@ -80,9 +82,9 @@ func Observations(db Queryer, post string) ([]ObservationRow, error) {
 	var out []ObservationRow
 	for rows.Next() {
 		var r ObservationRow
-		var due, readAt sql.NullString
+		var due, readAt, asOf sql.NullString
 		var value, age sql.NullFloat64
-		if err := rows.Scan(&r.Post, &r.CheckIn, &r.Metric, &due, &r.Status, &value, &readAt, &age, &r.Kind, &r.Source, &r.RawPath); err != nil {
+		if err := rows.Scan(&r.Post, &r.CheckIn, &r.Metric, &due, &r.Status, &value, &readAt, &age, &r.Kind, &r.Source, &r.RawPath, &asOf); err != nil {
 			return nil, err
 		}
 		if r.Due, err = parseStamp(due); err != nil {
@@ -97,9 +99,26 @@ func Observations(db Queryer, post string) ([]ObservationRow, error) {
 		if age.Valid {
 			r.Age = &age.Float64
 		}
+		at, err := parseStamp(asOf)
+		if err != nil {
+			return nil, err
+		}
+		r.PastLimitHours = pastLimit(r.CheckIn, r.Due, at)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func pastLimit(checkIn string, due, asOf *time.Time) *float64 {
+	if due == nil || asOf == nil {
+		return nil
+	}
+	for _, c := range content.CheckIns {
+		if c.Name == checkIn {
+			return c.SpanDue(*due).HoursPastLimit(*asOf)
+		}
+	}
+	return nil
 }
 
 type MultipleRow struct {
@@ -111,9 +130,23 @@ type MultipleRow struct {
 	BaselinePosts int
 	Multiple      *float64
 	BaselineType  string
+	// PastLimitHours is set when the number rests on a late read.
+	PastLimitHours *float64
 }
 
 func Multiples(db Queryer, post string) ([]MultipleRow, error) {
+	obs, err := Observations(db, post)
+	if err != nil {
+		return nil, err
+	}
+	late := map[[2]string]*float64{}
+	for _, o := range obs {
+		late[[2]string{o.CheckIn, o.Metric}] = o.PastLimitHours
+	}
+	numerators := map[string]string{}
+	for _, pv := range content.PerViews() {
+		numerators[string(pv.Name)] = string(pv.Of)
+	}
 	rows, err := db.Query(`
 		SELECT x.check_in, x.metric, pv.name IS NOT NULL, x.value, x.baseline, x.baseline_posts, x.multiple, COALESCE(x.baseline_type, '')
 		FROM multiples x
@@ -138,6 +171,10 @@ func Multiples(db Queryer, post string) ([]MultipleRow, error) {
 		}
 		if multiple.Valid {
 			r.Multiple = &multiple.Float64
+		}
+		r.PastLimitHours = late[[2]string{r.CheckIn, r.Metric}]
+		if of, ok := numerators[r.Metric]; ok {
+			r.PastLimitHours = content.LatestPastLimit(late[[2]string{r.CheckIn, "views"}], late[[2]string{r.CheckIn, of}])
 		}
 		out = append(out, r)
 	}

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -229,24 +231,47 @@ func (c CheckIn) Hours() (age, limit float64) { return c.age.Hours(), c.limit.Ho
 func CountedSince(now time.Time) time.Time { return now.Add(-CheckIns[len(CheckIns)-1].limit) }
 
 // Span is when reads count for one Post at one Check-in: from Due, when the
-// Post reaches the Check-in's age, to Limit, both included.
+// Post reaches the Check-in's age, to Limit, both included. After Limit comes
+// the late window, as long as the Span, up to LateUntil included: a late read
+// typed in it still counts, marked late.
 type Span struct {
-	Due   time.Time
-	Limit time.Time
+	Due       time.Time
+	Limit     time.Time
+	LateUntil time.Time
 }
 
 // SpanFrom is the Check-in's Span for a Post whose age counts from origin.
 func (c CheckIn) SpanFrom(origin time.Time) Span {
-	return Span{Due: origin.Add(c.age), Limit: origin.Add(c.limit)}
+	return c.SpanDue(origin.Add(c.age))
 }
 
 // SpanDue is the Check-in's Span for a Post that reaches its age at due.
 func (c CheckIn) SpanDue(due time.Time) Span {
-	return Span{Due: due, Limit: due.Add(c.limit - c.age)}
+	length := c.limit - c.age
+	return Span{Due: due, Limit: due.Add(length), LateUntil: due.Add(2 * length)}
 }
 
 // Counts reports whether a read as of t counts for the Check-in.
 func (s Span) Counts(t time.Time) bool { return !t.Before(s.Due) && !t.After(s.Limit) }
+
+// CountsLate reports whether t falls in the late window: after Limit, up to
+// LateUntil included.
+func (s Span) CountsLate(t time.Time) bool { return t.After(s.Limit) && !t.After(s.LateUntil) }
+
+// HoursPastLimit is how far t is past Limit, rounded up to a whole hour, when
+// t falls in the late window; nil otherwise.
+func (s Span) HoursPastLimit(t time.Time) *float64 {
+	if !s.CountsLate(t) {
+		return nil
+	}
+	h := math.Ceil(t.Sub(s.Limit).Hours())
+	return &h
+}
+
+// LateMark is the words shown beside a late read's number or Multiple.
+func LateMark(hoursPastLimit float64) string {
+	return "late, " + strconv.FormatFloat(hoursPastLimit, 'f', -1, 64) + "h past limit"
+}
 
 // Timing is where a moment falls against a Span.
 type Timing string
@@ -308,6 +333,8 @@ func (n Numbers) All() iter.Seq2[Metric, float64] {
 	}
 }
 
+// Number is one number of one Raw read. Typed is true when Darrell typed it
+// with ca read; only a typed manual number can count as a late read.
 type Number struct {
 	Post    PostID
 	Metric  Metric
@@ -317,7 +344,10 @@ type Number struct {
 	ReadAt  time.Time
 	AsOf    time.Time
 	RawPath string
+	Typed   bool
 }
+
+func (n *Number) mayBeLate() bool { return n.Typed && n.Source == Manual }
 
 type Status string
 
@@ -327,13 +357,16 @@ const (
 	NotOnPlatform Status = "not_on_platform"
 )
 
+// Observation is one Post's number at one Check-in. PastLimitHours is set
+// only for a late read: how many hours past the limit it was read.
 type Observation struct {
-	Post    PostID
-	CheckIn CheckIn
-	Metric  Metric
-	Due     *time.Time
-	Status  Status
-	Number  *Number
+	Post           PostID
+	CheckIn        CheckIn
+	Metric         Metric
+	Due            *time.Time
+	Status         Status
+	Number         *Number
+	PastLimitHours *float64
 }
 
 var sourceRank = map[Source]int{API: 0, StudioExport: 1, Manual: 2}
@@ -349,8 +382,8 @@ func Observe(post Post, numbers []Number) []Observation {
 		}
 		for _, m := range c.Metrics() {
 			o := Observation{Post: post.ID, CheckIn: c, Metric: m, Due: due}
-			if best := firstWithin(numbers, post.ID, m, origin, c); best != nil {
-				o.Status, o.Number = Read, best
+			if best, late := firstWithin(numbers, post.ID, m, origin, c); best != nil {
+				o.Status, o.Number, o.PastLimitHours = Read, best, late
 			} else if post.Has(m) {
 				o.Status = NotYetRead
 			} else {
@@ -362,22 +395,32 @@ func Observe(post Post, numbers []Number) []Observation {
 	return out
 }
 
-func firstWithin(numbers []Number, post PostID, m Metric, origin *time.Time, c CheckIn) *Number {
+func firstWithin(numbers []Number, post PostID, m Metric, origin *time.Time, c CheckIn) (*Number, *float64) {
 	if origin == nil {
-		return nil
+		return nil, nil
 	}
 	span := c.SpanFrom(*origin)
-	var best *Number
+	var best, late *Number
 	for i := range numbers {
 		n := &numbers[i]
-		if n.Post != post || n.Metric != m || !span.Counts(n.AsOf) {
+		if n.Post != post || n.Metric != m {
 			continue
 		}
-		if best == nil || earlier(n, best) {
-			best = n
+		switch {
+		case span.Counts(n.AsOf):
+			if best == nil || earlier(n, best) {
+				best = n
+			}
+		case n.mayBeLate() && span.CountsLate(n.AsOf):
+			if late == nil || earlier(n, late) {
+				late = n
+			}
 		}
 	}
-	return best
+	if best != nil || late == nil {
+		return best, nil
+	}
+	return late, span.HoursPastLimit(late.AsOf)
 }
 
 func earlier(a, b *Number) bool {

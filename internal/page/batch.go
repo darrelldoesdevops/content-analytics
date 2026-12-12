@@ -26,6 +26,7 @@ type batchScreen struct {
 	Next            string                `json:"next"`
 	NumbersDigest   string                `json:"numbers_digest"`
 	timing          string
+	lateUntil       *string
 }
 
 type batchMedian struct {
@@ -176,6 +177,11 @@ func batchRead(tx *sql.Tx, batch, checkIn string, now time.Time) (batchScreen, e
 		statuses = append(statuses, bp.Status)
 	}
 	out.timing = checkInTiming(due, statuses, now)
+	if due != nil {
+		if s := c.SpanDue(*due); s.CountsLate(now) {
+			out.lateUntil = when(&s.LateUntil)
+		}
+	}
 	return out, nil
 }
 

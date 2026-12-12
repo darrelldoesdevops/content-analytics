@@ -29,8 +29,12 @@ When reads count for one **Post** at one **Check-in**: from the moment the Post 
 _Avoid_: Window, range, period
 
 **Observation**:
-One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A read taken more than 48 hours, 9 days or 35 days after publishing does not count for the 24-hour, 7-day or 28-day Check-in; if nothing was read in time, that Check-in stays missing. A number not yet read is missing, never zero.
+One **Post**'s numbers at one **Check-in**, taken from the first read after the Check-in's age and kept with the age at which they were actually read. A read taken more than 48 hours, 9 days or 35 days after publishing does not count for the 24-hour, 7-day or 28-day Check-in unless it is a **Late read**; if nothing was read in time, that Check-in stays missing. A number not yet read is missing, never zero.
 _Avoid_: Reading, measurement, data point
+
+**Late read**:
+A number Darrell typed after a **Check-in**'s limit, no later than as long again as its **Span** (72 hours, 11 days or 42 days after publishing). It counts only when nothing was read inside the Span, shows "late, Nh past limit" and never enters another **Post**'s **Baseline**.
+_Avoid_: missed, overdue
 
 **Missing reason**:
 Why a number is missing, shown beside it, from a fixed list: `not yet read`, `past limit`, `no baseline yet`, `no publish time`, `views is 0`, `not registered`, `type unknown`, `too few` (a Label group of fewer than 4 Posts, which gets no median Multiple) or `never read` (a source with no read at all, in `ca pass`). Only a checkout day Vercel refused gives Vercel's own words instead. A new reason joins the list in code and here first.
