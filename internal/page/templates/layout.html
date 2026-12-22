@@ -38,6 +38,6 @@
 
 {{define "missing"}}<span class="nr"><i class="ring"></i>{{.}}</span>{{end}}
 
-{{define "late"}}{{if late .Late}}<sup title="read late, at {{n .AgeReadHours}} hours">*</sup>{{end}}{{end}}
+{{define "late"}}{{with .PastLimitHours}} <span class="faint">{{lateMark .}}</span>{{else}}{{if late .Late}}<sup title="read late, at {{n .AgeReadHours}} hours">*</sup>{{end}}{{end}}{{end}}
 
 {{define "multiple"}}{{if .Multiple}}<span class="mx {{tone .Multiple}}">{{x .Multiple}}{{template "late" .}}</span>{{else if .Value}}{{template "missing" .MultipleMissing}}{{template "late" .}}{{else}}{{template "missing" .ValueMissing}}{{end}}{{end}}

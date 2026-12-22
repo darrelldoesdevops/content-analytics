@@ -7,6 +7,7 @@
 - `show-summary` prints one line per Post and Check-in: due time, status (`upcoming`, `due`, `partial`, `read`, `past limit`), views and read count.
 - `show-detail` prints each read Observation with value, read time, age, kind and source for a single Piece or Post.
 - `show-missing` shows `—` for a number not read and `(nothing read yet)` for a Post with no reads.
+- `show-late` ends the summary line, the detail row and each Multiples row of a Late read with `late, Nh past limit`.
 
 ## How to get to it (user POV)
 

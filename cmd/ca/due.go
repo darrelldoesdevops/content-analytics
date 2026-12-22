@@ -37,6 +37,8 @@ type browserRead struct {
 	PublishedAt string   `json:"published_at,omitempty"`
 	PlannedAt   string   `json:"planned_at,omitempty"`
 	Limit       string   `json:"limit"`
+	Late        string   `json:"late,omitempty"`
+	LateUntil   string   `json:"late_until,omitempty"`
 	Numbers     []string `json:"numbers"`
 	Command     string   `json:"command"`
 }
@@ -84,15 +86,19 @@ func due(fs *flag.FlagSet, data *string, args []string, out *printer, now time.T
 		if r.Post.Published != nil {
 			published = clock(r.Post.Published) + " PT"
 		}
-		limit := r.Limit()
-		out.printf("\n%s %s %s\n", r.Post.Piece, r.Post.Platform, r.CheckIn.Name)
-		for _, line := range [][2]string{
+		limit, until, late := r.Limit(), r.Ends(), ""
+		lines := [][2]string{
 			{"open", reads[i].Link},
 			{"published", published},
 			{"numbers", strings.Join(reads[i].Numbers, " ")},
 			{"limit", clock(&limit) + " PT"},
-			{"record", reads[i].Command},
-		} {
+		}
+		if reads[i].Late != "" {
+			late = ", " + reads[i].Late
+			lines = append(lines, [2]string{"until", clock(&until) + " PT, as a late read"})
+		}
+		out.printf("\n%s %s %s%s\n", r.Post.Piece, r.Post.Platform, r.CheckIn.Name, late)
+		for _, line := range append(lines, [2]string{"record", reads[i].Command}) {
 			out.printf("  %-10s%s\n", line[0], line[1])
 		}
 	}
@@ -104,6 +110,9 @@ var tiktokVideo = regexp.MustCompile(`/video/(\d+)`)
 func toBrowserRead(w pass.Wanted) browserRead {
 	p := w.Post
 	r := browserRead{Piece: string(p.Piece), Platform: string(p.Platform), Post: string(p.ID), CheckIn: w.CheckIn.Name, Link: p.URL, Limit: rfc3339(w.Limit())}
+	if w.PastLimitHours != nil {
+		r.Late, r.LateUntil = content.LateMark(*w.PastLimitHours), rfc3339(w.Ends())
+	}
 	if m := tiktokVideo.FindStringSubmatch(p.URL); p.Platform == content.TikTok && m != nil {
 		r.Link = "https://www.tiktok.com/tiktokstudio/analytics/" + m[1]
 	}

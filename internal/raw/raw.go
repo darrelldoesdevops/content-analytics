@@ -36,6 +36,12 @@ type Read struct {
 	Numbers     content.Numbers
 }
 
+// Number is one of the read's numbers, typed when ca read wrote the read
+// under raw/manual/.
+func (r Read) Number(m content.Metric, v float64) content.Number {
+	return content.Number{Post: r.Post, Metric: m, Value: v, Kind: r.Kind, Source: r.Source, ReadAt: r.ReadAt, AsOf: r.AsOf, RawPath: r.Path, Typed: strings.HasPrefix(r.Path, "raw/manual/")}
+}
+
 // Set is the record put together. Strays are the listed Posts that matched
 // no known link on their Platform, each the only Post of its own Piece;
 // Links are every Link given, in record order; TakenOver maps each history

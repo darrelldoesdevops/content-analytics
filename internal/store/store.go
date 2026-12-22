@@ -335,7 +335,7 @@ func collectNumbers(reads []raw.Read, posts map[content.PostID]content.Post) ([]
 			return nil, fmt.Errorf("%s: no Post %s in any batch sheet", r.Path, r.Post)
 		}
 		for m, v := range r.Numbers.All() {
-			n := content.Number{Post: r.Post, Metric: m, Value: v, Kind: r.Kind, Source: r.Source, ReadAt: r.ReadAt, AsOf: r.AsOf, RawPath: r.Path}
+			n := r.Number(m, v)
 			k := numberKey{r.Post, m, r.AsOf.UnixNano(), r.Kind, r.Source}
 			if i, ok := index[k]; ok {
 				out[i] = n

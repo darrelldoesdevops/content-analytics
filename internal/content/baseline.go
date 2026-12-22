@@ -1,6 +1,7 @@
 package content
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -47,16 +48,19 @@ func PerViews() []PerView { return perViews }
 // its Baseline and Multiple. Type is the Post's type, the only type its
 // Baseline takes; empty when the type is unknown and the Baseline takes every
 // type. Baseline is nil when no other Post has the number; Multiple is nil
-// when there is no baseline yet.
+// when there is no baseline yet. PastLimitHours is set when the number, or
+// either part of a per-view rate, is a late read; such a number never enters
+// another Post's Baseline.
 type Judged struct {
-	Post          PostID
-	CheckIn       string
-	Metric        Metric
-	Value         float64
-	Type          PostType
-	Baseline      *float64
-	BaselinePosts int
-	Multiple      *float64
+	Post           PostID
+	CheckIn        string
+	Metric         Metric
+	Value          float64
+	Type           PostType
+	Baseline       *float64
+	BaselinePosts  int
+	Multiple       *float64
+	PastLimitHours *float64
 }
 
 type slot struct {
@@ -71,9 +75,27 @@ type group struct {
 }
 
 type known struct {
-	post   Post
-	origin time.Time
-	value  float64
+	post      Post
+	origin    time.Time
+	value     float64
+	pastLimit *float64
+}
+
+// LatestPastLimit is the most hours past the limit among the parts of a
+// number, such as a per-view rate's two reads; nil when none is a late read.
+func LatestPastLimit(hours ...*float64) *float64 {
+	var out *float64
+	for _, h := range hours {
+		if h == nil {
+			continue
+		}
+		v := *h
+		if out != nil {
+			v = math.Max(v, *out)
+		}
+		out = &v
+	}
+	return out
 }
 
 // Judge gives every read Observation, and every per-view number whose two
@@ -88,6 +110,7 @@ func Judge(posts []Post, obs []Observation) []Judged {
 		byID[p.ID] = p
 	}
 	values := map[slot]*Numbers{}
+	late := map[slot]map[Metric]*float64{}
 	var slots []slot
 	for _, o := range obs {
 		if o.Status != Read || o.Number == nil {
@@ -96,9 +119,11 @@ func Judge(posts []Post, obs []Observation) []Judged {
 		s := slot{o.Post, o.CheckIn.Name}
 		if values[s] == nil {
 			values[s] = &Numbers{}
+			late[s] = map[Metric]*float64{}
 			slots = append(slots, s)
 		}
 		values[s].Set(o.Metric, o.Number.Value)
+		late[s][o.Metric] = o.PastLimitHours
 	}
 
 	groups := map[group][]known{}
@@ -108,17 +133,18 @@ func Judge(posts []Post, obs []Observation) []Judged {
 		if !ok || origin == nil {
 			continue
 		}
-		nums := values[s]
+		nums, pastLimit := values[s], late[s]
 		if views, ok := nums.Get("views"); ok && views > 0 {
 			for _, pv := range perViews {
 				if v, ok := nums.Get(pv.Of); ok {
 					nums.Set(pv.Name, v*100/views)
+					pastLimit[pv.Name] = LatestPastLimit(pastLimit["views"], pastLimit[pv.Of])
 				}
 			}
 		}
 		for m, v := range nums.All() {
 			g := group{p.Platform, s.checkIn, m}
-			groups[g] = append(groups[g], known{p, *origin, v})
+			groups[g] = append(groups[g], known{p, *origin, v, pastLimit[m]})
 		}
 	}
 
@@ -147,13 +173,13 @@ func Judge(posts []Post, obs []Observation) []Judged {
 }
 
 func judge(g group, e known, entries []known) Judged {
-	j := Judged{Post: e.post.ID, CheckIn: g.checkIn, Metric: g.metric, Value: e.value, Type: e.post.Type}
+	j := Judged{Post: e.post.ID, CheckIn: g.checkIn, Metric: g.metric, Value: e.value, Type: e.post.Type, PastLimitHours: e.pastLimit}
 	var others []float64
 	for _, o := range entries {
 		if len(others) == BaselineSize {
 			break
 		}
-		if !o.origin.Before(e.origin) || (e.post.Batch != "" && o.post.Batch == e.post.Batch) || (e.post.Type != "" && o.post.Type != e.post.Type) {
+		if o.pastLimit != nil || !o.origin.Before(e.origin) || (e.post.Batch != "" && o.post.Batch == e.post.Batch) || (e.post.Type != "" && o.post.Type != e.post.Type) {
 			continue
 		}
 		others = append(others, o.value)

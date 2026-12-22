@@ -356,7 +356,7 @@ func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) err
 	}
 	defer func() { _ = db.Close() }()
 	rows, err := db.Query(`
-		SELECT o.check_in, o.metric, o.value, o.raw_path, o.due_at, n.as_of
+		SELECT o.check_in, o.metric, o.value, o.raw_path, o.due_at, o.as_of, n.as_of
 		FROM observations o
 		JOIN numbers n ON n.post_id = o.post_id AND n.metric = o.metric AND n.raw_path = ?
 		JOIN check_ins c ON c.name = o.check_in
@@ -366,12 +366,12 @@ func warnAlreadyServed(out *printer, data, rel string, nums content.Numbers) err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var checkIn, metric, path, dueAt, asOf string
+		var checkIn, metric, path, dueAt, observedAsOf, asOf string
 		var value float64
-		if err := rows.Scan(&checkIn, &metric, &value, &path, &dueAt, &asOf); err != nil {
+		if err := rows.Scan(&checkIn, &metric, &value, &path, &dueAt, &observedAsOf, &asOf); err != nil {
 			return err
 		}
-		counts, err := countsFor(checkIn, dueAt, asOf)
+		counts, err := countsFor(checkIn, dueAt, observedAsOf, asOf)
 		if err != nil {
 			return err
 		}
@@ -404,18 +404,19 @@ func warnJustBeforeDue(out *printer, p content.Post, e raw.Entry) {
 	}
 }
 
-func countsFor(checkIn, dueAt, asOf string) (bool, error) {
-	due, err := time.Parse(time.RFC3339, dueAt)
-	if err != nil {
-		return false, err
-	}
-	at, err := time.Parse(time.RFC3339, asOf)
-	if err != nil {
-		return false, err
+func countsFor(checkIn, dueAt, observedAsOf, asOf string) (bool, error) {
+	var times [3]time.Time
+	for i, s := range []string{dueAt, observedAsOf, asOf} {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return false, err
+		}
+		times[i] = t
 	}
 	for _, c := range content.CheckIns {
 		if c.Name == checkIn {
-			return c.SpanDue(due).Counts(at), nil
+			span := c.SpanDue(times[0])
+			return span.Counts(times[2]) || (span.CountsLate(times[1]) && span.CountsLate(times[2])), nil
 		}
 	}
 	return false, nil
@@ -644,7 +645,7 @@ func show(out *printer, data, filter string, now time.Time) error {
 				continue
 			}
 			read++
-			table.printf("  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", o.CheckIn, o.Metric, number(o.Value), clock(o.ReadAt), hours(o.Age), o.Kind, o.Source)
+			table.printf("  %s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", o.CheckIn, o.Metric, number(o.Value), clock(o.ReadAt), hours(o.Age), o.Kind, o.Source, lateCell(o.PastLimitHours))
 		}
 		if read == 0 {
 			table.printf("  (nothing read yet)\n")
@@ -698,9 +699,16 @@ func multiplesTable(out *printer, db *sql.DB, post store.PostRow) error {
 		if platform.Typed() {
 			typ = content.BaselineOf(content.PostType(r.BaselineType))
 		}
-		table.printf("  %s\t%s\t%s%s\t%s\t%s\t%s\n", r.CheckIn, r.Metric, decimal(r.Value), unit, baseline, typ, multiple)
+		table.printf("  %s\t%s\t%s%s\t%s\t%s\t%s%s\n", r.CheckIn, r.Metric, decimal(r.Value), unit, baseline, typ, multiple, lateCell(r.PastLimitHours))
 	}
 	return flush(tw, table)
+}
+
+func lateCell(pastLimit *float64) string {
+	if pastLimit == nil {
+		return ""
+	}
+	return "\t" + content.LateMark(*pastLimit)
 }
 
 func decimal(v float64) string {
@@ -726,14 +734,14 @@ func flush(tw *tabwriter.Writer, p *printer) error {
 }
 
 func summaryLine(post string, c content.CheckIn, obs []store.ObservationRow, now time.Time) string {
-	views, viewsAge := "—", "—"
+	views, viewsAge, late := "—", "—", ""
 	for _, o := range obs {
 		if o.CheckIn == c.Name && o.Status == string(content.Read) && o.Metric == "views" {
-			views, viewsAge = number(o.Value), hours(o.Age)
+			views, viewsAge, late = number(o.Value), hours(o.Age), lateCell(o.PastLimitHours)
 		}
 	}
 	status, read, exists, due := store.CheckInStatus(c, obs, now)
-	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%d/%d", post, c.Name, clock(due), status, views, viewsAge, read, exists)
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%d/%d%s", post, c.Name, clock(due), status, views, viewsAge, read, exists, late)
 }
 
 func clock(t *time.Time) string {

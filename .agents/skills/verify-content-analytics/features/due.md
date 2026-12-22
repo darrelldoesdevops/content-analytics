@@ -6,7 +6,8 @@
 
 - `due-list` prints the due items most urgent first, with the TikTok Studio analytics link built from the Post's video id.
 - `due-json` gives the same as JSON with `--json`; an empty list is `[]`.
-- `due-per-number` lists an item while any of its browser-only numbers is unread, asking only for those; an API read never removes it. Never lists one past its limit or not yet due.
+- `due-per-number` lists an item while any of its browser-only numbers is unread, asking only for those; an API read never removes it. Never lists one not yet due.
+- `due-late` keeps an item past its limit listed until the end of its late window (as long again as its Span), headed `, late, Nh past limit`, with an `until` line; `--json` adds `late` and `late_until`. A late read typed then counts, marked late.
 
 ## How to get to it (user POV)
 
@@ -22,6 +23,7 @@ Preconditions:
 - **JSON.** Add `--json`; four objects with `piece`, `check_in`, `link`, `limit`, `numbers`, `command`.
 - **Read-only.** `shasum "$DATA/store.sqlite" "$DATA/store.sql"` is the same before and after.
 - **Recorded.** `CA_NOW="2026-01-13 09:00" "$RUN/ca" read d01-D5 tiktok --views 700 --published-at "2026-01-11 17:05" --no-push --data "$DATA"`, then list again: `3 browser reads due`, no D5.
+- **Late.** On a fresh seed, `CA_NOW="2026-01-15 09:00" "$RUN/ca" due --browser --data "$DATA"` says `4 browser reads due`, each `late, 16h past limit`, D4 24h first (its late window ends Jan 15 17:00). `CA_NOW="2026-01-15 09:00" "$RUN/ca" read d01-D1 tiktok --views 5000 --no-push --data "$DATA"` prints `late, 16h past limit` beside the 7d views, and D1 tiktok leaves the list. At `2026-01-16 17:04` nothing is listed.
 
 ## Gotchas
 

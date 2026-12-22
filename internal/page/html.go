@@ -34,6 +34,7 @@ var funcs = template.FuncMap{
 	"n":        oneDecimal,
 	"count":    count,
 	"late":     func(b *bool) bool { return b != nil && *b },
+	"lateMark": func(h *float64) string { return content.LateMark(*h) },
 }
 
 var layouts = map[string]*template.Template{}
